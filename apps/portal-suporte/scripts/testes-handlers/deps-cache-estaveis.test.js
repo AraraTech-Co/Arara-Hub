@@ -21,7 +21,9 @@ const { handler: lista, contexto } = carregarHandlerEContexto('432 whatsapp GET 
 
 const AGORA = Date.now()
 const iso = (h) => new Date(AGORA - h * 3600000).toISOString()
-const CONV = { id: 'c1', remote_jid: '5519999990001@s.whatsapp.net', status: 'open', updated_at: iso(1), created_at: iso(2) }
+// A conversa cita um chamado e um contato: desde 28/11 os dois vêm por id
+// (wa-lista-deps-por-id.py), e é a busca que conta como leitura.
+const CONV = { id: 'c1', remote_jid: '5519999990001@s.whatsapp.net', status: 'open', ticket_id: 'T1', company_contact_id: 'K1', updated_at: iso(1), created_at: iso(2) }
 
 const ESTAVEIS = ['Profile', 'WaDepartment', 'Company', 'WaCloseReason', 'WaTag']
 const VOLATEIS = ['CompanyContact', 'Ticket', 'WaConversationTag']
@@ -32,6 +34,11 @@ function cenario({ slug = 'portal-suporte' } = {}) {
   const tabela = (nome) => ({
     findMany: async () => { contar(nome); return [] },
     findById: async () => null,
+  })
+  // Nas voláteis, a busca por id também é leitura.
+  const volatil = (nome) => ({
+    findMany: async () => { contar(nome); return [] },
+    findById: async () => { contar(nome); return null },
   })
   const models = {
     Sessao: { findById: async () => null },
@@ -45,7 +52,7 @@ function cenario({ slug = 'portal-suporte' } = {}) {
     WaConversationEvents: { findMany: async () => [], create: async (e) => e },
   }
   for (const n of ESTAVEIS) if (!models[n]) models[n] = tabela(n)
-  for (const n of VOLATEIS) models[n] = tabela(n)
+  for (const n of VOLATEIS) models[n] = volatil(n)
 
   const ctx = {
     params: {}, query: {}, body: {}, headers: {},
