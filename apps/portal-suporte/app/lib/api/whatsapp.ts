@@ -370,10 +370,19 @@ export const whatsappApi = {
    * conta default. O SERVIDOR filtra: conversa de conta sem grant não vem,
    * mesmo que a tela peça.
    */
-  listConversations: (conta?: string | null) =>
-    api.get<{ data: WAConversation[] }>(
-      conta ? `/api/whatsapp?conta=${encodeURIComponent(conta)}` : '/api/whatsapp',
-    ),
+  /**
+   * Sem `arquivadas`, vêm só as abertas e as encerradas dos últimos 7 dias: a
+   * encerrada mais velha é arquivada pelo servidor e sai da leitura. Quem
+   * precisa do histórico (o botão "Ver arquivadas", o detalhe do chamado, as
+   * métricas) pede `arquivadas: true`.
+   */
+  listConversations: (conta?: string | null, opcoes?: { arquivadas?: boolean }) => {
+    const q = new URLSearchParams()
+    if (conta) q.set('conta', conta)
+    if (opcoes?.arquivadas) q.set('arquivadas', '1')
+    const s = q.toString()
+    return api.get<{ data: WAConversation[] }>(s ? `/api/whatsapp?${s}` : '/api/whatsapp')
+  },
 
   /** GET /api/whatsapp/contas — contas ativas que a pessoa pode ver (Fase 3c). */
   listContas: () => api.get<{ data: { id: string; nome: string; setor?: string | null }[] }>(

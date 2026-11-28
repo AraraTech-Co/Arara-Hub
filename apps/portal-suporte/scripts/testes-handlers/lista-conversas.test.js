@@ -17,18 +17,19 @@ const iso = (horasAtras) => new Date(AGORA - horasAtras * 3600_000).toISOString(
 // (está em `metaKeys` em lib/models.ts), não campo.
 const chavesDeCampo = (arg) => Object.keys(arg || {}).filter((k) => k !== 'mascararCampos')
 
-function ctxDe({ conversas, mensagens, filtroStatusFunciona = true, varredura = null, consultas = [] }) {
+function ctxDe({ conversas, mensagens, falhaEm = null, varredura = null, consultas = [] }) {
   const TETO = 500
   const Conv = {
     findMany: async (arg) => {
       const chaves = Object.keys(arg || {})
       consultas.push(arg || {})
+      if (falhaEm && falhaEm(arg || {})) throw new Error('leitura falhou')
       if (chaves.length === 0) {
         // A varredura é truncada pelo teto, como em produção.
         return (varredura || conversas).slice(0, TETO)
       }
-      if (!filtroStatusFunciona) return []
-      return conversas.filter((c) => c.status === arg.status).slice(0, TETO)
+      // Igualdade exata em cada campo, como a camada (lib/models.ts).
+      return conversas.filter((c) => chaves.every((k) => c[k] === arg[k])).slice(0, TETO)
     },
     update: async () => {},
   }
@@ -82,22 +83,22 @@ function ctxDe({ conversas, mensagens, filtroStatusFunciona = true, varredura = 
     total: ids.length, achou: ids.includes('c550'),
   })
 
-  // A correção não pode custar nada enquanto a tabela couber: partir por status
-  // em toda leitura trocaria 1 consulta por várias, sem necessidade.
+  // Desde 28/11/2026 (scripts/wa-arquivar-conversas.py) a lista lê só as
+  // abertas e as resolvidas: a encerrada há mais de 7 dias é arquivada e sai da
+  // leitura. Nada de varredura inteira nem das encerradas.
   const cabe = []
   await handler(ctxDe({ conversas: muitas.slice(0, 120), mensagens: [], consultas: cabe }))
-  ok('tabela que cabe no teto: UMA consulta de conversas',
-    cabe.filter((a) => !Object.keys(a).length || 'status' in a).length === 1,
-    cabe.filter((a) => !Object.keys(a).length || 'status' in a).length)
+  ok('a lista lê as abertas e as resolvidas, e só',
+    JSON.stringify(cabe) === JSON.stringify([{ status: 'open' }, { phase: 'resolvido' }]), cabe)
 
-  // ── 2. filtro por status quebrado não pode esvaziar a lista ───────────────
-  r = await handler(ctxDe({ conversas: muitas, mensagens: [], filtroStatusFunciona: false }))
-  ok('filtro inútil cai na varredura, não em lista vazia',
-    (r.body.data || []).length === 500, (r.body.data || []).length)
+  // ── 2. leitura que falha não derruba a outra ──────────────────────────────
+  r = await handler(ctxDe({ conversas: muitas, mensagens: [], falhaEm: (a) => a.phase === 'resolvido' }))
+  ids = (r.body.data || []).map((c) => c.id)
+  ok('as resolvidas falharam: a aberta continua na lista', ids.includes('c550') && ids.length === 1, ids)
 
   // ── 3. fechada antiga sem prévia: "indisponível", não "sem mensagens" ─────
   const conversas = [
-    { id: 'antiga', status: 'closed', remote_jid: '5519111@s.whatsapp.net', contact_name: 'Antiga', updated_at: iso(200), created_at: iso(300) },
+    { id: 'antiga', status: 'closed', phase: 'resolvido', remote_jid: '5519111@s.whatsapp.net', contact_name: 'Antiga', updated_at: iso(200), created_at: iso(300) },
     { id: 'nova', status: 'open', remote_jid: '5519222@s.whatsapp.net', contact_name: 'Nova', updated_at: iso(0.1), created_at: iso(0.2) },
     { id: 'aberta_fora', status: 'open', remote_jid: '5519333@s.whatsapp.net', contact_name: 'Fora da janela', updated_at: iso(100), created_at: iso(150) },
   ]

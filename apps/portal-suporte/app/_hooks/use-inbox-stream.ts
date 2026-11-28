@@ -112,7 +112,7 @@ function porLer(lista: WAInboxConversation[]): Map<string, number> {
  * impede mensagem de uma conta de aparecer na aba de outra — e o servidor
  * continua sendo a verdade, recusando conta sem grant.
  */
-export function useInboxStream(conta?: string | null): UseInboxStreamResult {
+export function useInboxStream(conta?: string | null, arquivadas = false): UseInboxStreamResult {
   const [conversations, setConversations] = useState<WAInboxConversation[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -128,7 +128,7 @@ export function useInboxStream(conta?: string | null): UseInboxStreamResult {
     // erro sobe para o polling marcar 'offline', mas a lista precisa sair do
     // estado de carregamento — senão fica um spinner eterno sem explicação.
     try {
-      const res = await whatsappApi.listConversations(conta ?? null)
+      const res = await whatsappApi.listConversations(conta ?? null, { arquivadas })
       const lista = (res.data ?? []).map(fromLegacy).sort(byUpdatedAtDesc)
 
       const agora = porLer(lista)
@@ -164,7 +164,7 @@ export function useInboxStream(conta?: string | null): UseInboxStreamResult {
     } finally {
       setLoading(false)
     }
-  }, [conta])
+  }, [conta, arquivadas])
 
   // Trocar de conta LIMPA a lista antes do próximo ciclo. Sem isto, o `merge`
   // manteria as conversas da aba anterior na tela por alguns segundos — que é
@@ -180,10 +180,23 @@ export function useInboxStream(conta?: string | null): UseInboxStreamResult {
     setLoading(true)
   }, [conta])
 
+  // Ligar "Ver arquivadas" traz conversas que o ciclo anterior não tinha. Sem
+  // zerar `anterior`, uma arquivada com não lida pareceria mensagem nova e
+  // tocaria o aviso. A lista não é esvaziada: as que já estão na tela seguem.
+  const arquivadasAnterior = useRef(arquivadas)
+  useEffect(() => {
+    if (arquivadasAnterior.current === arquivadas) return
+    arquivadasAnterior.current = arquivadas
+    anterior.current = null
+  }, [arquivadas])
+
   // `chave: conta` pelo mesmo motivo da conversa: o efeito acima esvazia a
   // lista ao trocar de aba de conta, e sem a chave nada consultava até o
   // próximo tique — até 10 s de lista vazia.
-  const status = usePolling(carregar, { intervalMs: INTERVALO_MS, chave: conta ?? null })
+  const status = usePolling(carregar, {
+    intervalMs: INTERVALO_MS,
+    chave: `${conta ?? ''}|${arquivadas ? 'arquivadas' : ''}`,
+  })
 
   return { conversations, loading, status, refresh: carregar }
 }

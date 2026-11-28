@@ -36,6 +36,7 @@ const ABERTAS = {
   'POST /webhooks/whatsapp': '410 — rota aposentada',
   'POST /tickets/acompanhar': 'relógio interno (webhook_secret)',
   'POST /whatsapp/plantao/varrer': 'relógio interno, prova de origem própria',
+  'POST /whatsapp/manutencao/arquivar': 'relógio interno, prova de origem própria',
   'GET /rate/:token': 'avaliação pelo link do e-mail',
   'POST /rate/:token': 'avaliação pelo link do e-mail',
   'POST /tickets/public/reply': 'resposta do cliente pelo link do chamado',

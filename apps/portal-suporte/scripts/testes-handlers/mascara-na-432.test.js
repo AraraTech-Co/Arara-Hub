@@ -77,7 +77,9 @@ function massa() {
     // 'a3' é aberta e suas mensagens ficam FORA da janela das 500 mais recentes:
     // a prévia vem do bloco `_faltam` (leitura por conversa).
     { id: 'a3', status: 'open', remote_jid: '5519333@s.whatsapp.net', contact_name: 'Tres', updated_at: iso(100), created_at: iso(150) },
-    { id: 'f1', status: 'closed', remote_jid: '5519444@s.whatsapp.net', contact_name: 'Fechada', updated_at: iso(10), created_at: iso(20) },
+    // Encerrada recente: a lista lê as resolvidas (desde 28/11/2026, a encerrada
+    // há mais de 7 dias é arquivada e sai da leitura).
+    { id: 'f1', status: 'closed', phase: 'resolvido', remote_jid: '5519444@s.whatsapp.net', contact_name: 'Fechada', updated_at: iso(10), created_at: iso(20) },
   ]
   const mensagens = []
   // as de 'a3', antigas, com anexo e com valores falsos misturados

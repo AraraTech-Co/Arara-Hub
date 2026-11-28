@@ -46,6 +46,19 @@ const ROTA_VARRER = '/whatsapp/plantao/varrer'
 const ROTA_INBOUND = '/whatsapp/inbound'
 
 /**
+ * Arquivamento das conversas encerradas há mais de 7 dias (28/11/2026). Uma
+ * vez por hora basta: a rota arquiva até 100 por chamada, e a lista da inbox
+ * deixa de ler a conversa assim que ela é arquivada.
+ *
+ * A hora conta a partir do boot, não do relógio de parede: o primeiro
+ * arquivamento sai uma hora depois de a API subir. Deploy reinicia a conta,
+ * e isso só adia o arquivamento, sem perder nada.
+ */
+const ROTA_ARQUIVAR = '/whatsapp/manutencao/arquivar'
+const INTERVALO_ARQUIVAR_MS = 60 * 60 * 1000
+let ultimoArquivamento = Date.now()
+
+/**
  * Token que prova que a chamada veio daqui de dentro.
  *
  * Fica em `globalThis` como propriedade não enumerável e não gravável: os
@@ -199,6 +212,24 @@ export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
           }
         } catch (err) {
           app.log.error({ err }, '[agendador] tarefa "sem-resposta" falhou')
+        }
+
+        // Por último e no seu próprio try, como as outras: falhar aqui não
+        // atrasa aviso nem fluxo. O carimbo vai ANTES da chamada, para que uma
+        // falha espere a hora seguinte em vez de repetir a cada minuto.
+        if (Date.now() - ultimoArquivamento >= INTERVALO_ARQUIVAR_MS) {
+          ultimoArquivamento = Date.now()
+          try {
+            const r = await chamar(ROTA_ARQUIVAR, {})
+            const d = (r as {
+              body?: { data?: { arquivadas?: number; falhas?: number; restantes?: number; falhas_de_leitura?: number } }
+            })?.body?.data
+            if (d?.arquivadas || d?.falhas || d?.falhas_de_leitura) {
+              app.log.info(d, '[agendador] conversas encerradas arquivadas')
+            }
+          } catch (err) {
+            app.log.error({ err }, '[agendador] arquivamento das conversas falhou')
+          }
         }
       } catch (err) {
         app.log.error({ err }, '[agendador] falhou')
