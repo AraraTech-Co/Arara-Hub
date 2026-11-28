@@ -122,7 +122,11 @@ function rotaControlada() {
   })
   // O tick tem DUAS tarefas: a varredura do plantão e a de "sem resposta",
   // que entra pelo webhook porque o motor do fluxo vive lá.
-  espiao.rotas = [controlado('/whatsapp/plantao/varrer'), controlado('/whatsapp/inbound')]
+  espiao.rotas = [
+    controlado('/whatsapp/plantao/varrer'),
+    controlado('/whatsapp/inbound'),
+    controlado('/whatsapp/manutencao/arquivar'),
+  ]
 }
 
 /** Resolve todas as chamadas pendentes, para o tick terminar. */
@@ -134,6 +138,7 @@ function resolverTudo(valor = { body: { data: {} } }) {
 const vezes = (path) => espiao.chamadas.filter((c) => c.path === path).length
 const VARRER = '/whatsapp/plantao/varrer'
 const INBOUND = '/whatsapp/inbound'
+const ARQUIVAR = '/whatsapp/manutencao/arquivar'
 
 /** A chamada pendente mais recente (a que o tick está esperando). */
 const pendente = () => espiao.chamadas.filter((c) => !c.pronto).pop()
@@ -277,6 +282,55 @@ async function rodar() {
   await respira()
   responder()
   await tick6
+
+  // ── Arquivamento das conversas, de hora em hora (28/11/2026) ─────────────
+  // A hora conta do boot: todos os ticks de cima rodaram dentro dela.
+  ok('na primeira hora depois do boot, nenhum tick arquiva', vezes(ARQUIVAR) === 0, vezes(ARQUIVAR))
+  const relogioReal = Date.now
+  try {
+    Date.now = () => relogioReal() + 61 * 60_000
+    espiao.tick = null
+    iniciarAgendadorPortalSuporte(appFalso())
+    const t1 = espiao.tick()
+    await respira()
+    const doPlantao = responder()
+    await respira()
+    responder()
+    await respira()
+    ok('passada uma hora, o tick chama o arquivamento', vezes(ARQUIVAR) === 1, espiao.chamadas.map((c) => c.path))
+    ok('  depois das outras tarefas', espiao.chamadas[espiao.chamadas.length - 1].path === ARQUIVAR,
+      espiao.chamadas.slice(-3).map((c) => c.path))
+    const doArquivo = pendente()
+    ok('  com a mesma prova de origem',
+      !!doArquivo && doArquivo.ctx.agendadorInterno === doPlantao.ctx.agendadorInterno, doArquivo && doArquivo.ctx)
+    responder({ body: { data: { arquivadas: 7, falhas: 0, restantes: 3, falhas_de_leitura: 0 } } })
+    await t1
+    ok('  e deixa no log quantas arquivou',
+      espiao.logs.info.some((a) => JSON.stringify(a).includes('arquivadas') && JSON.stringify(a).includes('7')), espiao.logs.info)
+
+    const t2 = espiao.tick()
+    await respira(); responder(); await respira(); responder(); await respira()
+    ok('o tick seguinte, na mesma hora, não arquiva de novo', vezes(ARQUIVAR) === 1, vezes(ARQUIVAR))
+    // Se arquivou (o defeito), responde para o tick terminar e o teste seguir.
+    if (pendente()) responder()
+    await t2
+
+    Date.now = () => relogioReal() + 122 * 60_000
+    const t3 = espiao.tick()
+    await respira(); responder(); await respira(); responder(); await respira()
+    ok('na hora seguinte arquiva outra vez', vezes(ARQUIVAR) === 2, vezes(ARQUIVAR))
+    quebrar(new Error('banco fora'))
+    await t3
+    ok('  e a falha vai para o log, sem travar o relógio',
+      espiao.logs.error.some((a) => JSON.stringify(a).includes('arquivamento')), espiao.logs.error)
+    const t4 = espiao.tick()
+    await respira()
+    ok('  o tick seguinte entra normalmente', pendente() && pendente().path === VARRER, pendente() && pendente().path)
+    responder(); await respira(); responder(); await t4
+    ok('  e a falha não faz repetir a cada minuto', vezes(ARQUIVAR) === 2, vezes(ARQUIVAR))
+  } finally {
+    Date.now = relogioReal
+  }
 
   // ── Rota ausente: fala, em vez de ficar quieto ───────────────────────────
   espiao.rotas = []

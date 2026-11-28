@@ -48,6 +48,12 @@ interface ConversationListProps {
    */
   abaPedida?: InboxTab
   pedidoDeAba?: number
+  /**
+   * Conversa encerrada há mais de 7 dias é arquivada pelo servidor e não vem na
+   * lista. Na aba Concluídas, o botão liga e desliga a leitura completa.
+   */
+  verArquivadas?: boolean
+  onVerArquivadas?: (ver: boolean) => void
 }
 
 // Rótulos curtos de propósito: as quatro abas precisam caber numa coluna de
@@ -85,6 +91,8 @@ export function ConversationList({
   contas = [],
   contaAtiva = null,
   onContaAtiva,
+  verArquivadas = false,
+  onVerArquivadas,
 }: ConversationListProps) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<InboxTab>('fila')
@@ -364,6 +372,23 @@ export function ConversationList({
               )
             })}
           </ul>
+        )}
+        {tab === 'finalizadas' && onVerArquivadas && (
+          <div className="flex flex-col items-center gap-1 px-6 py-4 text-center">
+            <p className="max-w-[30ch] text-xs leading-relaxed text-muted-foreground">
+              {verArquivadas
+                ? 'Mostrando também as arquivadas.'
+                : 'Conversas concluídas há mais de 7 dias ficam arquivadas.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => onVerArquivadas(!verArquivadas)}
+              aria-pressed={verArquivadas}
+              className="text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+            >
+              {verArquivadas ? 'Ocultar arquivadas' : 'Ver arquivadas'}
+            </button>
+          </div>
         )}
       </div>
     </div>

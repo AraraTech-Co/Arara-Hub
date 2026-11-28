@@ -66,17 +66,33 @@ export function InboxClient() {
     return () => { vivo = false }
   }, [])
 
-  const { conversations, loading: listLoading, status: streamStatus } = useInboxStream(contaAtiva)
+  // ── Arquivadas (28/11/2026) ──────────────────────────────────────────────
+  // A encerrada há mais de 7 dias é arquivada pelo servidor e não vem no ciclo
+  // de 10 s. "Ver arquivadas", na aba Concluídas, liga a leitura completa
+  // enquanto estiver ativo.
+  const [verArquivadas, setVerArquivadas] = useState(false)
+  const { conversations, loading: listLoading, status: streamStatus } = useInboxStream(contaAtiva, verArquivadas)
   const { messages, loading: threadLoading, refresh: refreshThread, naoLidasAoAbrir, historico: historicoThread, falhou: threadFalhou } =
     useConversationStream(selectedId)
 
+  // A conversa pedida pelo link, até a primeira carga dizer se ela veio.
+  const linkDireto = useRef<string | null>(null)
   // Link direto para uma conversa (/inbox?c=<id>) — é o que faz o "Ver conversa"
   // da notificação abrir a conversa certa em vez de só a inbox.
   // Lido do window em vez de useSearchParams para não exigir Suspense na página.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('c')
-    if (id) setSelectedId(id)
+    if (id) { setSelectedId(id); linkDireto.current = id }
   }, [])
+  // Link para conversa arquivada: ela não vem na primeira carga, e sem ela a
+  // conversa abriria sem cabeçalho nem ações. Terminada a primeira carga, se a
+  // conversa do link não está na lista, liga as arquivadas uma vez.
+  useEffect(() => {
+    const id = linkDireto.current
+    if (!id || listLoading) return
+    linkDireto.current = null
+    if (!conversations.some((c) => c.id === id)) setVerArquivadas(true)
+  }, [listLoading, conversations])
 
   // Presença real do servidor. Sem isto o toggle assumia `offline` no mount e
   // mostrava o atendente como offline mesmo estando online.
@@ -396,6 +412,8 @@ export function InboxClient() {
             onContaAtiva={(id) => { setContaAtiva(id); setSelectedId(null) }}
             abaPedida={abaPedida}
             pedidoDeAba={pedidoDeAba}
+            verArquivadas={verArquivadas}
+            onVerArquivadas={setVerArquivadas}
           />
         </div>
 

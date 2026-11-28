@@ -141,7 +141,8 @@ export function WhatsAppAnalyticsClient({
       // As conversas são obrigatórias; os motivos são complemento e não podem
       // derrubar a tela se a rota falhar.
       const [convs, analytics] = await Promise.all([
-        whatsappApi.listConversations(),
+        // Com as arquivadas: o período escolhido pode ir além de 7 dias.
+        whatsappApi.listConversations(null, { arquivadas: true }),
         whatsappApi
           .getAnalytics({ from: from.toISOString(), to: to.toISOString() })
           .catch(() => null),

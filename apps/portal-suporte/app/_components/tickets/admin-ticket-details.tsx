@@ -160,7 +160,8 @@ export function AdminTicketDetails({ ticket, agents, companies = [], userRole = 
 
   useEffect(() => {
     let cancelado = false;
-    whatsappApi.listConversations()
+    // Com as arquivadas: chamado antigo vem de conversa antiga.
+    whatsappApi.listConversations(null, { arquivadas: true })
       .then((r) => {
         if (cancelado) return;
         const achada = (r.data ?? []).find((c) => c.ticket?.id === ticket.id);

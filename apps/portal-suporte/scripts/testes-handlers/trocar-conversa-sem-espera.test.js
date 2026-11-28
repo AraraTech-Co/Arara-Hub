@@ -144,7 +144,10 @@ function aplicarEfeitos() {
   const hook = semComentarios(fs.readFileSync(path.join(APP, 'app/_hooks/use-polling.ts'), 'utf8'))
 
   ok('a conversa passa o id como chave', /chave:\s*conversationId/.test(conversa), 'use-conversation-stream')
-  ok('a inbox passa a conta como chave', /chave:\s*conta\s*\?\?\s*null/.test(inbox), 'use-inbox-stream')
+  // A chave junta a conta e o "Ver arquivadas": trocar qualquer um dos dois
+  // tem de consultar na hora.
+  ok('a inbox passa a conta e as arquivadas como chave',
+    /chave:\s*`\$\{conta \?\? ''\}\|\$\{arquivadas \?/.test(inbox), 'use-inbox-stream')
   ok('e a chave está nas dependências do efeito',
     /\[enabled,\s*intervalMs,\s*chave\]/.test(hook), hook.match(/\}, \[[^\]]*\]\)/g))
 
