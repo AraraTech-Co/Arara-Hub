@@ -297,12 +297,12 @@ const MUTACOES = [
     [['(await _todasAsConversas(ctx, Conv, true))', '(await Conv.findMany({ limit: 500, offset: 0 }))']]],
   // O caminho da mensagem passa a tolerar a 1ª página pelo argumento.
   ['caminho da mensagem tolera a 1ª página',
-    [['var all = await _todasAsConversas(ctx, Conv, false);', 'var all = await _todasAsConversas(ctx, Conv, true);']]],
+    [[': await _todasAsConversas(ctx, Conv, false);', ': await _todasAsConversas(ctx, Conv, true);']]],
   // O ajudante volta para DENTRO do handler: o rodízio deixa de enxergá-lo, o
   // `catch` engole o ReferenceError e a conta de abertas dá zero.
   ['ajudante fora do alcance do rodízio',
     [['async function _todasAsConversas(ctx, _Cv, _toleraPrimeira) {', 'async function _naoChamadaAqui(ctx, _Cv, _toleraPrimeira) {'],
-     ['  var all = await _todasAsConversas(ctx, Conv, false);', '  var all = await _naoChamadaAqui(ctx, Conv, false);']]],
+     [': await _todasAsConversas(ctx, Conv, false);', ': await _naoChamadaAqui(ctx, Conv, false);']]],
   // `offset` sem multiplicar pela página: as janelas se sobrepõem e o fim da
   // tabela nunca é alcançado.
   ['offset sem multiplicar pela página',
