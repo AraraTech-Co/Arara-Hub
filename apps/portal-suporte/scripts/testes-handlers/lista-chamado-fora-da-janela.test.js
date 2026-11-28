@@ -12,6 +12,11 @@
 //    tempestade de requisições a cada 10 s;
 //  - tabela cortada: o chamado de fora da janela aparece.
 //
+// Desde 28/11/2026 este caminho vale só para a lista GRANDE: com até 150 ids
+// distintos de chamado, a lista busca por id (lista-deps-por-id.test.js). Por
+// isso todo cenário daqui leva 151 conversas de enchimento, cada uma com o seu
+// chamado DENTRO da janela, que não geram consulta por id.
+//
 // Roda com: node lista-chamado-fora-da-janela.test.js
 const { carregarHandler, reply, ok, fim } = require('./_carregar.js')
 
@@ -36,9 +41,9 @@ function cenario({ quantosChamados, idDoVinculo = 'T_VINCULO', dentroDaJanela = 
   if (dentroDaJanela) todos.unshift(vinculo)
   else todos.push(vinculo)          // mais velho de todos: cai fora do corte
 
-  const convs = conversas || [
+  const convs = (conversas || [
     { id: 'c1', remote_jid: '5519999990001@s.whatsapp.net', status: 'open', ticket_id: idDoVinculo, updated_at: iso(1), created_at: iso(2) },
-  ]
+  ]).concat(enchimento())
   const estado = { porId: [], leiturasInteiras: 0 }
 
   const vazio = { findMany: async () => [], findById: async () => null }
@@ -63,6 +68,17 @@ function cenario({ quantosChamados, idDoVinculo = 'T_VINCULO', dentroDaJanela = 
     estado,
     ctx: { params: {}, query: {}, body: {}, headers: {}, user: { id: 'u1' }, app: { slug: 'portal-suporte' }, models, reply: reply() },
   }
+}
+
+// 151 conversas encerradas, mais velhas que as do cenário, citando T0..T150:
+// passam do teto de busca por id e ficam dentro da janela de leitura.
+function enchimento() {
+  const lista = []
+  for (let i = 0; i <= 150; i++) {
+    lista.push({ id: 'enc' + i, remote_jid: '55198888' + String(10000 + i) + '@s.whatsapp.net',
+      status: 'closed', phase: 'resolvido', ticket_id: 'T' + i, updated_at: iso(200 + i), created_at: iso(300 + i) })
+  }
+  return lista
 }
 
 const primeira = (r) => ((r.body && r.body.data) || [])[0] || null
