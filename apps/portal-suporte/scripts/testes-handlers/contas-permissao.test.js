@@ -198,7 +198,6 @@ function cenario(perfil, conta) {
     '/whatsapp/plantao/varrer': 'varredura do relógio: atravessa contas por desenho',
     '/whatsapp/conversa/nova': 'a conversa ainda não existe; valida a conta pedida no corpo',
     '/whatsapp/manutencao/unir-duplicatas': 'manutenção, exige admin',
-    '/whatsapp/manutencao/previas': 'relógio interno com prova de origem própria: preenche a prévia de todas as contas',
   }
   // Exceções por VERBO + caminho, mais estreitas que as de cima (que valem para
   // o caminho inteiro). Cada uma é VERIFICADA, não só declarada: ver abaixo.
@@ -255,13 +254,9 @@ function cenario(perfil, conta) {
   // mensagem), em segundo plano, para gravar o nome do grupo sem atropelar um
   // nome digitado. O webhook já estava em `EXCECOES` por caminho, com o motivo
   // escrito; a lista entra por verbo+caminho e se autoverifica.
-  // A 518 (preenchimento da prévia, 30/11/2026) relê por id a conversa que ela
-  // mesma leu da tabela, para não sobrescrever a prévia gravada por mensagem
-  // nova; só o agendador a chama, e ela não lê id nenhum da entrada.
-  ok('  e as únicas exceções são a lista de conversas, o webhook de entrada e o preenchimento da prévia',
-    excecoes === 3 && excecoesVistas.size === 3 &&
-      excecoesVistas.has('GET /whatsapp') && excecoesVistas.has('/whatsapp/inbound') &&
-      excecoesVistas.has('/whatsapp/manutencao/previas'),
+  ok('  e as únicas exceções são a lista de conversas e o webhook de entrada',
+    excecoes === 2 && excecoesVistas.size === 2 &&
+      excecoesVistas.has('GET /whatsapp') && excecoesVistas.has('/whatsapp/inbound'),
     { excecoes, vistas: [...excecoesVistas] })
 
   // ══ A ORDEM: autorização antes da validação do corpo ══════════════════

@@ -130,7 +130,6 @@ function rotaControlada() {
     controlado('/whatsapp/plantao/varrer'),
     controlado('/whatsapp/inbound'),
     controlado('/whatsapp/manutencao/arquivar'),
-    controlado('/whatsapp/manutencao/previas'),
   ]
 }
 
@@ -144,7 +143,6 @@ const vezes = (path) => espiao.chamadas.filter((c) => c.path === path).length
 const VARRER = '/whatsapp/plantao/varrer'
 const INBOUND = '/whatsapp/inbound'
 const ARQUIVAR = '/whatsapp/manutencao/arquivar'
-const PREVIAS = '/whatsapp/manutencao/previas'
 
 /** A chamada pendente mais recente (a que o tick está esperando). */
 const pendente = () => espiao.chamadas.filter((c) => !c.pronto).pop()
@@ -197,7 +195,6 @@ async function rodar() {
     while (pendente()) { responder(); await respira() }
     await t
     ok('no primeiro tick da subida, o arquivamento não roda', vezes(ARQUIVAR) === 0, vezes(ARQUIVAR))
-    ok('no primeiro tick da subida, as prévias não rodam', vezes(PREVIAS) === 0, vezes(PREVIAS))
     espiao.chamadas.length = 0
     espiao.push.length = 0
   }
@@ -314,30 +311,25 @@ async function rodar() {
   // ── Arquivamento das conversas, de hora em hora (28/11/2026) ─────────────
   // A conta é do boot: todos os ticks de cima rodaram nos primeiros minutos.
   ok('logo depois do boot, nenhum tick arquiva', vezes(ARQUIVAR) === 0, vezes(ARQUIVAR))
-  ok('  nem preenche prévias', vezes(PREVIAS) === 0, vezes(PREVIAS))
   const relogioReal = Date.now
   try {
-    // Primeira rodada cedo: 5 min o arquivamento, 10 min as prévias.
+    // Primeira rodada cedo: 5 min depois da subida.
     const tickAos = async (min) => {
       Date.now = () => relogioReal() + min * 60_000
       const t = espiao.tick()
       await respira()
       while (pendente()) { responder(); await respira() }
       await t
-      return vezes(ARQUIVAR) + ',' + vezes(PREVIAS)
+      return vezes(ARQUIVAR)
     }
     espiao.tick = null
     iniciarAgendadorPortalSuporte(appFalso())
     let conta = await tickAos(4)
-    ok('aos 4 min da subida, nenhuma das duas rodou', conta === '0,0', conta)
+    ok('aos 4 min da subida, o arquivamento ainda não rodou', conta === 0, conta)
     conta = await tickAos(6)
-    ok('aos 6 min, só o arquivamento rodou', conta === '1,0', conta)
-    conta = await tickAos(9)
-    ok('aos 9 min, as prévias ainda não', conta === '1,0', conta)
-    conta = await tickAos(11)
-    ok('aos 11 min, as prévias rodaram, uma vez', conta === '1,1', conta)
+    ok('aos 6 min, o arquivamento rodou', conta === 1, conta)
     conta = await tickAos(50)
-    ok('e depois da primeira, só de hora em hora', conta === '1,1', conta)
+    ok('e depois da primeira, só de hora em hora', conta === 1, conta)
 
     Date.now = () => relogioReal() + 72 * 60_000
     espiao.tick = null
@@ -355,25 +347,13 @@ async function rodar() {
     ok('  com a mesma prova de origem',
       !!doArquivo && doArquivo.ctx.agendadorInterno === doPlantao.ctx.agendadorInterno, doArquivo && doArquivo.ctx)
     responder({ body: { data: { arquivadas: 7, falhas: 0, restantes: 3, falhas_de_leitura: 0 } } })
-    await respira()
-    // ── Prévias das conversas, de hora em hora (30/11/2026) ──
-    ok('passada uma hora, o tick chama o preenchimento das prévias', vezes(PREVIAS) === 2, espiao.chamadas.map((c) => c.path))
-    ok('  depois do arquivamento', espiao.chamadas[espiao.chamadas.length - 1].path === PREVIAS,
-      espiao.chamadas.slice(-2).map((c) => c.path))
-    const dasPrevias = pendente()
-    ok('  com a mesma prova de origem',
-      !!dasPrevias && dasPrevias.ctx.agendadorInterno === doPlantao.ctx.agendadorInterno, dasPrevias && dasPrevias.ctx)
-    responder({ body: { data: { preenchidas: 12, sem_mensagem: 1, falhas: 0, restantes: 18, falhas_de_leitura: 0 } } })
     await t1
-    ok('  e deixa no log quantas preencheu',
-      espiao.logs.info.some((a) => JSON.stringify(a).includes('preenchidas') && JSON.stringify(a).includes('12')), espiao.logs.info)
     ok('  e deixa no log quantas arquivou',
       espiao.logs.info.some((a) => JSON.stringify(a).includes('arquivadas') && JSON.stringify(a).includes('7')), espiao.logs.info)
 
     const t2 = espiao.tick()
     await respira(); responder(); await respira(); responder(); await respira()
     ok('o tick seguinte, na mesma hora, não arquiva de novo', vezes(ARQUIVAR) === 2, vezes(ARQUIVAR))
-    ok('  nem preenche de novo', vezes(PREVIAS) === 2, vezes(PREVIAS))
     // Se arquivou (o defeito), responde para o tick terminar e o teste seguir.
     while (pendente()) { responder(); await respira() }
     await t2
@@ -383,20 +363,17 @@ async function rodar() {
     await respira(); responder(); await respira(); responder(); await respira()
     ok('na hora seguinte arquiva outra vez', vezes(ARQUIVAR) === 3, vezes(ARQUIVAR))
     quebrar(new Error('banco fora'))
-    await respira()
-    ok('  a falha do arquivamento não impede o preenchimento', vezes(PREVIAS) === 3, vezes(PREVIAS))
-    quebrar(new Error('banco fora'))
     await t3
-    ok('  e a falha do preenchimento também vai para o log',
-      espiao.logs.error.some((a) => JSON.stringify(a).includes('prévias')), espiao.logs.error)
     ok('  e a falha vai para o log, sem travar o relógio',
       espiao.logs.error.some((a) => JSON.stringify(a).includes('arquivamento')), espiao.logs.error)
     const t4 = espiao.tick()
     await respira()
     ok('  o tick seguinte entra normalmente', pendente() && pendente().path === VARRER, pendente() && pendente().path)
     responder(); await respira(); responder(); await t4
-    ok('  e a falha não faz repetir a cada minuto', vezes(ARQUIVAR) === 3 && vezes(PREVIAS) === 3,
-      { arquivar: vezes(ARQUIVAR), previas: vezes(PREVIAS) })
+    ok('  e a falha não faz repetir a cada minuto', vezes(ARQUIVAR) === 3, vezes(ARQUIVAR))
+    ok('o relógio só chamou as três tarefas que conhece',
+      espiao.chamadas.every((c) => [VARRER, INBOUND, ARQUIVAR].includes(c.path))
+      && !espiao.logs.error.some((a) => JSON.stringify(a).includes('registry')), espiao.chamadas.map((c) => c.path))
   } finally {
     Date.now = relogioReal
   }
