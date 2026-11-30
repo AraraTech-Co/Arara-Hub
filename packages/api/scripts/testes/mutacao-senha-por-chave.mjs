@@ -42,6 +42,10 @@ const M = [
   [S, '  try {\n    // Profile.id === users.id.', '  await R.update(rid, { usado: false });\n  try {\n    // Profile.id === users.id.'],
   [S, 'try {\n    // Profile.id === users.id.\n    await ctx.users.setPassword(String(perfil.id), senha);\n  } catch (e) {', 'try {\n    await ctx.users.setPassword(String(perfil.id), senha);\n  } catch (e) { await R.update(rid, { usado: false });'],
   [S, 'peça outro código', 'fale com o suporte'],
+  [S, 'status(502).send({ error: "A troca', 'status(503).send({ error: "A troca'],
+  [S, 'status(502).send({ error: "Não foi possível confirmar o código', 'status(503).send({ error: "Não foi possível confirmar o código'],
+  [S, 'status(502).send({\n      error: "Não foi possível confirmar a troca', 'status(503).send({\n      error: "Não foi possível confirmar a troca'],
+  ['../../apps/portal-suporte/app/(auth)/auth/forgot-password/page.tsx', 'status === 503', 'status === 502'],
   [H1, 'return {\n      ok: false,\n      status: 500,', reserva],
   [H2, 'return {\n      ok: false,\n      status: 500,', reserva],
 ];

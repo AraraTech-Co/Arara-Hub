@@ -3,6 +3,7 @@
 //   DATABASE_URL=postgresql://...@127.0.0.1:PORTA/cad_teste npx tsx scripts/testes/senha-por-chave-real.test.mjs
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 const alvoDb = new URL(process.env.DATABASE_URL || 'postgresql://ausente/x');
 if (!['127.0.0.1', 'localhost'].includes(alvoDb.hostname) || alvoDb.pathname !== '/cad_teste' || [...alvoDb.searchParams.keys()].some((k) => k !== 'schema')) {
@@ -147,7 +148,7 @@ test('falha ao gravar a senha: código consumido, mensagem manda pedir outro', a
   await quebrar('users');
   const r = await redefine();
   await p.$executeRawUnsafe('DROP TRIGGER cg_q ON users');
-  assert.equal(r.s, 503);
+  assert.equal(r.s, 502);
   assert.match(r.b.error, /peça outro código/);
   assert.doesNotMatch(JSON.stringify(r.b), /segredo-interno|Controller runtime/);
   assert.equal((await linha()).usado, true);
@@ -158,18 +159,34 @@ test('falha ao consumir o código: senha não muda', async () => {
   await pedido();
   await quebrar('model_records');
   const r = await redefine();
-  assert.equal(r.s, 503);
+  assert.equal(r.s, 502);
   assert.match(r.b.error, /confirmar o código/);
   assert.equal(await vale('u-comum', ANTIGA), true);
 });
-test('sem o recurso de senha no runtime: 503 sem consumir o código', async () => {
+test('sem o recurso de senha no runtime: 502 sem consumir o código', async () => {
   const { PortalSuporteRoutes } = await import('../../src/apps/portal-suporte/index.ts');
   const rota = PortalSuporteRoutes.find((x) => x.method === 'POST' && x.path === '/auth/senha/redefinir');
   const ups = [];
   const models = { Profile: { findMany: async () => [{ id: 'u-comum', email: 'u-comum@x.test' }] }, SenhaReset: { findById: async () => ({ codigo: '123456', usado: false, expira_em: new Date(Date.now() + 6e5).toISOString() }), update: async (...a) => ups.push(a) } };
   const r = await rota.handler({ models, body: { email: 'u-comum@x.test', codigo: '123456', senha: NOVA }, headers: {} });
-  assert.equal(r.status, 503);
+  assert.equal(r.status, 502);
   assert.deepEqual(ups, []);
+});
+
+test('nenhum status do redefinir é o que a tela mostra como "equipe avisada"', () => {
+  const ler = (x) => fs.readFileSync(new URL(x, import.meta.url), 'utf8');
+  const tela = ler('../../../../apps/portal-suporte/app/(auth)/auth/forgot-password/page.tsx').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const bloco = tela.match(/const redefinir = async[\s\S]*?catch \(err\) \{([\s\S]*?)setErro\(/);
+  assert.ok(bloco, 'achou o catch do redefinir');
+  const encaminhados = [...bloco[1].matchAll(/status\s*===\s*(\d{3})/g)].map((m) => m[1]);
+  assert.deepEqual(encaminhados, ['503'], 'a tela mudou: releia o tratamento de status');
+  const linhas = ler('../../src/apps/portal-suporte/routes.generated.ts').split('\n');
+  const i = linhas.findIndex((l) => / POST \/auth\/senha\/redefinir /.test(l));
+  const lit = linhas.slice(i).find((l) => l.startsWith('    handler: compileController('));
+  const codigo = JSON.parse(lit.slice(lit.indexOf('"'), lit.lastIndexOf('"') + 1));
+  const usados = [...codigo.matchAll(/status\((\d{3})\)/g)].map((m) => m[1]);
+  assert.equal(usados.filter((x) => x === '502').length, 3);
+  for (const x of encaminhados) assert.ok(!usados.includes(x), x);
 });
 
 // ── Horas: sem reserva por HTTP ──
