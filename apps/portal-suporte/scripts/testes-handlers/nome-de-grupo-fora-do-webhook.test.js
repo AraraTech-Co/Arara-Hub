@@ -157,7 +157,12 @@ function manual() {
 const aTempo = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r('__TRAVOU__'), ms))])
 const folga = () => new Promise((r) => setTimeout(r, 30))
 // Os ids sorteados mudam de ordem entre as duas execuções; o conteúdo, não.
-const norm = (x) => JSON.stringify(x).replace(/\b([a-z]{2,8}_)[0-9a-z]{6,}\b/g, '$1#')
+// Chaves em ordem: o estado é o mesmo, mas a ordem em que os campos chegam ao
+// objeto depende de qual gravação termina antes (a prévia, desde 30/11/2026,
+// é uma delas).
+const ordenado = (x) => Array.isArray(x) ? x.map(ordenado)
+  : (x && typeof x === 'object') ? Object.keys(x).sort().reduce((o, k) => { o[k] = ordenado(x[k]); return o }, {}) : x
+const norm = (x) => JSON.stringify(ordenado(x)).replace(/\b([a-z]{2,8}_)[0-9a-z]{6,}\b/g, '$1#')
 const buscasDeNome = (e) => e.fetchs.filter((f) => /group\/(info|list)/.test(f.url)).length
 
 ;(async () => {
