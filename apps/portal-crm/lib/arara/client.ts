@@ -261,6 +261,13 @@ export const arara = {
   teams: () => request<{ data: Record<string, unknown>[]; count: number }>('/teams'),
 
   profiles: () => request<{ data: Record<string, unknown>[]; count: number }>('/profiles'),
+
+  /** Troca o papel de um perfil do CRM. O servidor só aceita de admin do CRM. */
+  trocarPapel: (id: string, role: string) =>
+    request<Record<string, unknown>>(`/equipe/membro/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
 }
 
 /** Back-compat alias used by older snippets. */
