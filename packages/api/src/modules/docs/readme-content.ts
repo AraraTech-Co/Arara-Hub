@@ -461,7 +461,7 @@ export const openApiDocument = {
     '/v1/auth/login': { post: { summary: 'Login (JWT + refreshToken)' } },
     '/v1/auth/refresh': { post: { summary: 'Rotate refresh + new access token' } },
     '/v1/auth/me': { get: { summary: 'Current actor' } },
-    '/v1/users/{id}/password': { post: { summary: 'Set password (API key or JWT self)' } },
+    '/v1/users/{id}/password': { post: { summary: 'Set password (JWT self or platform admin; API keys refused)' } },
     '/v1/apps': {
       get: { summary: 'List apps' },
       post: { summary: 'Create app + initial API key' },
