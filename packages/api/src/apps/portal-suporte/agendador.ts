@@ -59,6 +59,16 @@ const INTERVALO_ARQUIVAR_MS = 60 * 60 * 1000
 let ultimoArquivamento = Date.now()
 
 /**
+ * Preenchimento da prévia das conversas que já existem (30/11/2026). A rota
+ * preenche até 30 por chamada, as abertas primeiro; conversa nova já nasce
+ * com a prévia, gravada junto com a mensagem. Mesma conta por hora a partir
+ * do boot que o arquivamento.
+ */
+const ROTA_PREVIAS = '/whatsapp/manutencao/previas'
+const INTERVALO_PREVIAS_MS = 60 * 60 * 1000
+let ultimaPrevia = Date.now()
+
+/**
  * Token que prova que a chamada veio daqui de dentro.
  *
  * Fica em `globalThis` como propriedade não enumerável e não gravável: os
@@ -229,6 +239,21 @@ export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
             }
           } catch (err) {
             app.log.error({ err }, '[agendador] arquivamento das conversas falhou')
+          }
+        }
+        // Mesmo jeito do arquivamento: carimbo antes, try próprio, por último.
+        if (Date.now() - ultimaPrevia >= INTERVALO_PREVIAS_MS) {
+          ultimaPrevia = Date.now()
+          try {
+            const r = await chamar(ROTA_PREVIAS, {})
+            const d = (r as {
+              body?: { data?: { preenchidas?: number; sem_mensagem?: number; falhas?: number; restantes?: number; falhas_de_leitura?: number } }
+            })?.body?.data
+            if (d?.preenchidas || d?.sem_mensagem || d?.falhas || d?.falhas_de_leitura) {
+              app.log.info(d, '[agendador] prévias das conversas preenchidas')
+            }
+          } catch (err) {
+            app.log.error({ err }, '[agendador] preenchimento das prévias falhou')
           }
         }
       } catch (err) {
