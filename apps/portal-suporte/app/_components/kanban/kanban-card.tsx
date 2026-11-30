@@ -20,8 +20,29 @@ import { PRIORITY_KEYS,
   getSeverityLabel, getSeverityColor,
 } from '@/lib/ticket-priority';
 import { ticketsApi } from '@/lib/api/tickets'
+import { tagsDoChamado } from '@/lib/tickets/tags'
 import { getStatusLabel } from '@/lib/ticket-status';
 import type { KanbanTicket } from './kanban.types';
+
+/** Quantas tags cabem no card; o resto vira "+n", com todas na dica. */
+const MAX_TAGS_NO_CARD = 3;
+
+function TagsDoCard({ valor }: { valor: unknown }) {
+  const tags = tagsDoChamado(valor);
+  if (tags.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1" title={`Tags: ${tags.join(', ')}`}>
+      {tags.slice(0, MAX_TAGS_NO_CARD).map((t) => (
+        <span key={t} className="max-w-[120px] truncate rounded-full bg-muted px-1.5 py-0 text-[10px] text-muted-foreground">
+          #{t}
+        </span>
+      ))}
+      {tags.length > MAX_TAGS_NO_CARD && (
+        <span className="text-[10px] text-muted-foreground">+{tags.length - MAX_TAGS_NO_CARD}</span>
+      )}
+    </div>
+  );
+}
 
 // Prioridade e severidade: fonte canônica em @/lib/ticket-priority
 
@@ -622,6 +643,8 @@ export const KanbanCard = memo(function KanbanCard({ ticket, isDragging = false,
             <p className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
               {ticket.title}
             </p>
+
+            <TagsDoCard valor={ticket.tags} />
 
             {/* Row 3: solicitante (quem pediu) */}
             {ticket.requester && (

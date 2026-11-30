@@ -32,11 +32,15 @@ interface FilterBarProps {
   setEscalatedFilter: (value: boolean) => void;
   sourceFilter: string;
   setSourceFilter: (value: string) => void;
+  /** Tags em uso no quadro; `tagFilter` vazio = todas. */
+  tags: string[];
+  tagFilter: string;
+  setTagFilter: (value: string) => void;
   onClearAll: () => void;
 }
 
-export function FilterBar({ agents, agentFilter, setAgentFilter, priorityFilter, setPriorityFilter, slaFilter, setSlaFilter, search, setSearch, companyFilter, setCompanyFilter, companies, escalatedFilter, setEscalatedFilter, sourceFilter, setSourceFilter, onClearAll }: FilterBarProps) {
-  const hasFilters = agentFilter !== 'all' || priorityFilter !== 'all' || slaFilter !== 'all' || search !== '' || companyFilter !== 'all' || escalatedFilter || sourceFilter !== 'all';
+export function FilterBar({ agents, agentFilter, setAgentFilter, priorityFilter, setPriorityFilter, slaFilter, setSlaFilter, search, setSearch, companyFilter, setCompanyFilter, companies, escalatedFilter, setEscalatedFilter, sourceFilter, setSourceFilter, tags, tagFilter, setTagFilter, onClearAll }: FilterBarProps) {
+  const hasFilters = agentFilter !== 'all' || priorityFilter !== 'all' || slaFilter !== 'all' || search !== '' || companyFilter !== 'all' || escalatedFilter || sourceFilter !== 'all' || tagFilter !== '';
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -104,6 +108,22 @@ export function FilterBar({ agents, agentFilter, setAgentFilter, priorityFilter,
           ))}
         </SelectContent>
       </Select>
+      {(tags.length > 0 || tagFilter !== '') && (
+        <Select
+          value={tagFilter ? `tag:${tagFilter}` : 'all'}
+          onValueChange={(v) => setTagFilter(v === 'all' ? '' : v.slice('tag:'.length))}
+        >
+          <SelectTrigger aria-label="Filtrar por tag" className="h-8 w-40 text-sm border-border bg-background">
+            <SelectValue placeholder="Tag" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todas as tags</SelectItem>
+            {tags.map((t) => (
+              <SelectItem key={t} value={`tag:${t}`}>{t}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
       <Button
         variant={escalatedFilter ? 'default' : 'outline'}
         size="sm"

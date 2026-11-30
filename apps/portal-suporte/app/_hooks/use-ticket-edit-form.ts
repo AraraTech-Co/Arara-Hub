@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ticketsApi } from "@/lib/api/tickets";
+import { tagsParaGravar, textoDasTags } from "@/lib/tickets/tags";
 import { validatePullRequestUrl, PULL_REQUEST_URL_ERROR } from "@/lib/pull-request-url";
 
 interface EditableTicket {
@@ -29,7 +30,7 @@ function buildForm(ticket: EditableTicket) {
     severity: ticket.severity ?? "",
     ticket_type: ticket.ticket_type ?? "",
     recurring: !!ticket.recurring,
-    tagsRaw: (ticket.tags ?? []).join(", "), // input simples vírgula-separado
+    tagsRaw: textoDasTags(ticket.tags), // input simples vírgula-separado
     company_name: ticket.company_name ?? "",
     company_cnpj: ticket.company_cnpj ?? "",
     pull_request_url: ticket.pull_request_url ?? "",
@@ -41,7 +42,7 @@ function buildForm(ticket: EditableTicket) {
  * categoria, severidade, tipo, tags, empresa/CNPJ, PR). Extraído de
  * admin-ticket-details.tsx para reduzir o tamanho do componente.
  */
-export function useTicketEditForm(ticket: EditableTicket, isDescriptionLocked: boolean) {
+export function useTicketEditForm(ticket: EditableTicket, isDescriptionLocked: boolean, onSaved?: () => void) {
   const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -79,17 +80,13 @@ export function useTicketEditForm(ticket: EditableTicket, isDescriptionLocked: b
     setSaving(true);
     setError(null);
     try {
-      const tags = form.tagsRaw
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
-
       // Monta payload omitindo campos vazios (DTO atual aceita opcional, não null)
       const payload: Record<string, unknown> = {
         title: form.title.trim(),
         recurring: form.recurring,
-        tags,
       };
+      const tags = tagsParaGravar(ticket.tags, form.tagsRaw);
+      if (tags) payload.tags = tags;
       if (!isDescriptionLocked) {
         payload.description = form.description.trim();
       }
@@ -105,6 +102,7 @@ export function useTicketEditForm(ticket: EditableTicket, isDescriptionLocked: b
       await ticketsApi.update(ticket.id, payload);
       setIsEditing(false);
       router.refresh();
+      onSaved?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro inesperado");
     } finally {

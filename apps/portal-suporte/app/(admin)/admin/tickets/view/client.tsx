@@ -221,6 +221,7 @@ export default function AdminTicketViewPage() {
               companies={companies}
               userRole={userRole}
               ocultarAcoes
+              onSaved={load}
             />
           </div>
         </details>

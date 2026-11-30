@@ -56,6 +56,7 @@ import { verify } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import { ticketsApi } from "@/lib/api/tickets";
 import { textoDoDesfecho } from "@/lib/tickets/desfecho-do-aviso";
+import { tagsDoChamado } from "@/lib/tickets/tags";
 import { useTicketEditForm } from "@/hooks/use-ticket-edit-form";
 
 interface AdminTicketDetailsProps {
@@ -116,6 +117,8 @@ interface AdminTicketDetailsProps {
   images?: CardImage[];
   /** O card de ações passou a viver fora, sempre visível — não repetir aqui. */
   ocultarAcoes?: boolean;
+  /** Chamado depois de salvar a edição, para a tela reler o chamado. */
+  onSaved?: () => void;
 }
 
 const DESCRIPTION_EDITABLE_STATUSES = new Set(['novos_chamados', 'triagem'])
@@ -141,7 +144,7 @@ const ticketTypeOptions = [
 // Componente
 // =============================================================================
 
-export function AdminTicketDetails({ ticket, agents, companies = [], userRole = "developer", images = [], ocultarAcoes = false }: AdminTicketDetailsProps) {
+export function AdminTicketDetails({ ticket, agents, companies = [], userRole = "developer", images = [], ocultarAcoes = false, onSaved }: AdminTicketDetailsProps) {
   const router = useRouter();
   const { toast } = useToast();
   const [showCompanySuggestions, setShowCompanySuggestions] = useState(false);
@@ -215,8 +218,10 @@ export function AdminTicketDetails({ ticket, agents, companies = [], userRole = 
     !DESCRIPTION_EDITABLE_STATUSES.has(ticket.status) &&
     !verify('admin', { role: userRole })
 
+  const tags = tagsDoChamado(ticket.tags);
+
   const { form, setForm, isEditing, saving, error, startEdit, cancelEdit, saveEdit } =
-    useTicketEditForm(ticket, isDescriptionLocked);
+    useTicketEditForm(ticket, isDescriptionLocked, onSaved);
 
   // ─── Arquivar / Excluir ──────────────────────────────────────────────────
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -746,7 +751,7 @@ export function AdminTicketDetails({ ticket, agents, companies = [], userRole = 
             </div>
           )}
 
-          {ticket.tags && ticket.tags.length > 0 && !isEditing && (
+          {tags.length > 0 && !isEditing && (
             <div className="flex items-start gap-2.5">
               <Tag className="mt-0.5 h-4 w-4 text-muted-foreground/70 shrink-0" />
               <div>
@@ -754,7 +759,7 @@ export function AdminTicketDetails({ ticket, agents, companies = [], userRole = 
                   Tags
                 </p>
                 <div className="flex flex-wrap gap-1 mt-1">
-                  {ticket.tags.map((t) => (
+                  {tags.map((t) => (
                     <Badge
                       key={t}
                       variant="outline"
