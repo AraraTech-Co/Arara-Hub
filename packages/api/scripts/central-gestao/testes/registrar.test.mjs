@@ -1,107 +1,170 @@
-// scripts/central-gestao/registrar.mjs com um Prisma falso: simula sem gravar, aplica, não duplica.
-import { test } from 'node:test';
+// registrar.mjs contra Postgres REAL (schema da API). Exige CG_PG_URL de um banco local descartável.
+//   CG_PG_URL=postgresql://...@127.0.0.1:PORTA/postgres node --test scripts/central-gestao/testes/registrar*.test.mjs
+import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
-const { registrar, validarPessoas, lerModels } = await import(path.resolve(AQUI, '../registrar.mjs'));
-
-function bancoFalso(usuarios) {
-  const t = { apps: [], defs: [], membros: [], registros: [], escritas: 0 };
-  let n = 0;
-  const id = (p) => p + ++n;
-  const db = {
-    t,
-    user: { async findFirst({ where }) { return usuarios.find((u) => u.email.toLowerCase() === where.email.equals.toLowerCase()) || null; } },
-    app: {
-      async findUnique({ where }) { return t.apps.find((a) => a.slug === where.slug) || null; },
-      async create({ data }) { t.escritas++; const a = { id: id('app'), status: 'active', ...data }; t.apps.push(a); return a; },
-    },
-    modelDef: {
-      async findUnique({ where }) { return t.defs.find((d) => d.appId === where.appId_name.appId && d.name === where.appId_name.name) || null; },
-      async create({ data }) { t.escritas++; t.defs.push({ id: id('def'), ...data }); },
-      async update({ where, data }) { t.escritas++; Object.assign(t.defs.find((d) => d.id === where.id), data); },
-    },
-    appMembership: {
-      async findUnique({ where }) { return t.membros.find((m) => m.userId === where.userId_appId.userId && m.appId === where.userId_appId.appId) || null; },
-      async upsert({ where, create, update }) {
-        t.escritas++;
-        const m = t.membros.find((x) => x.userId === where.userId_appId.userId && x.appId === where.userId_appId.appId);
-        if (m) Object.assign(m, update); else t.membros.push({ ...create });
-      },
-    },
-    modelRecord: {
-      async findFirst({ where }) { return t.registros.find((r) => r.appId === where.appId && r.modelName === where.modelName && r.data.id === where.data.equals) || null; },
-      async create({ data }) { t.escritas++; t.registros.push({ id: id('rec'), ...data }); },
-      async update({ where, data }) { t.escritas++; Object.assign(t.registros.find((r) => r.id === where.id), data); },
-    },
-  };
-  return db;
+const SCRIPT = path.resolve(AQUI, '../registrar.mjs');
+const { registrar, validarPessoas } = await import(SCRIPT);
+const URL_PG = process.env.CG_PG_URL || '';
+const pula = URL_PG ? false : 'sem CG_PG_URL (banco local descartável)';
+let db;
+if (URL_PG) {
+  if (!['127.0.0.1', 'localhost'].includes(new URL(URL_PG).hostname)) throw new Error('CG_PG_URL tem de ser local');
+  const { PrismaClient } = await import('@prisma/client');
+  db = new PrismaClient({ datasources: { db: { url: URL_PG } } });
+  after(() => db.$disconnect());
 }
+const conta = (id, email, status = 'active', dias = 0) =>
+  db.user.create({ data: { id, email, name: id, passwordHash: 'x', status, createdAt: new Date(Date.now() - dias * 864e5) } });
+beforeEach(async () => {
+  if (!db) return;
+  await db.$executeRawUnsafe('TRUNCATE users, apps, app_memberships, model_defs, model_records CASCADE');
+  await conta('u-errada', 'joaoXsilva@x.test', 'active', 9);
+  await conta('u-dono', 'joao_silva@x.test');
+  await conta('u-b', 'B@x.test');
+});
+const dono = (x = {}) => ({ userId: 'u-dono', email: 'joao_silva@x.test', name: 'Dona', role: 'admin', dono: true, ...x });
+const b = (x = {}) => ({ userId: 'u-b', email: 'b@x.test', name: 'B', role: 'membro', ...x });
+const roda = (lista, aplicar = true) => registrar(db, validarPessoas(lista), aplicar);
+const tudo = async () => JSON.stringify([
+  await db.app.findMany(), await db.modelDef.findMany({ orderBy: { id: 'asc' } }),
+  await db.appMembership.findMany({ orderBy: { id: 'asc' } }), await db.modelRecord.findMany({ orderBy: { id: 'asc' } })]);
+const perfil = async (id) => (await db.modelRecord.findFirst({ where: { data: { path: ['id'], equals: id } } }));
+const papel = async (id) => (await db.appMembership.findFirst({ where: { userId: id } }))?.role;
+async function paraSemGravar(lista, msg) {
+  const antes = await tudo();
+  await assert.rejects(() => roda(lista), msg);
+  assert.equal(await tudo(), antes, 'nada gravado');
+}
+const t = (nome, f) => test(nome, { skip: pula }, f);
 
-const USUARIOS = [{ id: 'u-dono', email: 'dono@exemplo.test', name: 'Dono' }, { id: 'u-b', email: 'B@exemplo.test', name: 'B' }];
-const PESSOAS = validarPessoas([
-  { email: 'dono@exemplo.test', name: 'Pessoa Dona', role: 'admin', dono: true },
-  { email: 'b@exemplo.test', name: 'Pessoa B', role: 'membro' },
-  { email: 'sem.conta@exemplo.test', name: 'Sem Conta', role: 'membro' },
-]);
-
-test('simulação: só lê, não grava nada', async () => {
-  const db = bancoFalso(USUARIOS);
-  const log = await registrar(db, PESSOAS, false);
-  assert.equal(db.t.escritas, 0);
-  assert.ok(log.some((l) => l.startsWith('app central-gestao: faria criar')));
-  assert.ok(log.some((l) => l.startsWith('SEM CONTA: sem.conta@exemplo.test')));
+t('simulação não grava', async () => {
+  const antes = await tudo();
+  const log = await roda([dono(), b()], false);
+  assert.equal(await tudo(), antes);
   assert.ok(log.at(-1).startsWith('SIMULAÇÃO'));
 });
-
-test('aplicar: cria app, 4 models, memberships e Profiles; pula quem não tem conta', async () => {
-  const db = bancoFalso(USUARIOS);
-  await registrar(db, PESSOAS, true);
-  assert.deepEqual(db.t.apps.map((a) => [a.slug, a.name, a.ownerId]), [['central-gestao', 'Central de Gestão', 'u-dono']]);
-  assert.deepEqual(db.t.defs.map((d) => d.name).sort(), lerModels().map((m) => 'central-gestao-' + m.name).sort());
-  assert.equal(db.t.defs.length, 4);
-  assert.deepEqual(db.t.membros.map((m) => [m.userId, m.role]).sort(), [['u-b', 'user'], ['u-dono', 'admin']]);
-  assert.deepEqual(db.t.registros.map((r) => [r.modelName, r.data]).sort((x, y) => x[1].id.localeCompare(y[1].id)), [
-    ['central-gestao-Profile', { id: 'u-b', name: 'Pessoa B', role: 'membro', active: true }],
-    ['central-gestao-Profile', { id: 'u-dono', name: 'Pessoa Dona', role: 'admin', active: true }],
-  ]);
+t('aplicar grava app, 4 models, memberships e perfis só das contas certas', async () => {
+  await roda([dono(), b()]);
+  assert.deepEqual((await db.app.findMany()).map((a) => [a.slug, a.ownerId]), [['central-gestao', 'u-dono']]);
+  assert.equal(await db.modelDef.count(), 4);
+  assert.deepEqual([await papel('u-dono'), await papel('u-b'), await papel('u-errada')], ['admin', 'user', undefined]);
+  assert.deepEqual((await perfil('u-b')).data, { id: 'u-b', name: 'B', role: 'membro', active: true });
+  assert.equal(await perfil('u-errada'), null);
 });
-
-test('rodar de novo não duplica nada', async () => {
-  const db = bancoFalso(USUARIOS);
-  await registrar(db, PESSOAS, true);
-  const antes = JSON.stringify({ a: db.t.apps.length, d: db.t.defs.length, m: db.t.membros.length, r: db.t.registros.length });
-  const log = await registrar(db, PESSOAS, true);
-  assert.equal(JSON.stringify({ a: db.t.apps.length, d: db.t.defs.length, m: db.t.membros.length, r: db.t.registros.length }), antes);
-  assert.ok(log.some((l) => l.startsWith('app central-gestao: já existe')));
-  assert.ok(log.some((l) => l === 'membership dono@exemplo.test: já existe'));
+t('repetir não muda nada, nem a versão dos models', async () => {
+  await roda([dono(), b()]);
+  const antes = await tudo();
+  await roda([dono(), b()]);
+  assert.equal(await tudo(), antes);
 });
-
-test('Profile existente é atualizado, não duplicado, e mantém campos que já tinha', async () => {
-  const db = bancoFalso(USUARIOS);
-  await registrar(db, PESSOAS, true);
-  db.t.registros[0].data.extra = 'x';
-  db.t.registros[0].data.active = false;
-  await registrar(db, PESSOAS, true);
-  assert.equal(db.t.registros.length, 2);
-  assert.equal(db.t.registros[0].data.active, true);
-  assert.equal(db.t.registros[0].data.extra, 'x');
+t('e-mail parecido com curinga não serve para outra conta', () => paraSemGravar([dono({ userId: 'u-errada' })], /mesma conta/));
+t('userId de outra pessoa para tudo, mesmo fora do dono', () => paraSemGravar([dono(), b({ userId: 'u-errada' })], /mesma conta/));
+t('conta inexistente para tudo', () => paraSemGravar([dono(), b({ userId: 'u-nao' })], /não encontrada/));
+t('conta desativada para tudo', async () => {
+  await db.user.update({ where: { id: 'u-b' }, data: { status: 'disabled' } });
+  await paraSemGravar([dono(), b()], /desativada/);
 });
-
-test('dono sem conta: para sem gravar', async () => {
-  const db = bancoFalso([{ id: 'u-b', email: 'b@exemplo.test', name: 'B' }]);
-  const log = await registrar(db, PESSOAS, true);
-  assert.equal(db.t.escritas, 0);
-  assert.ok(log.some((l) => l.startsWith('PARADO')));
+t('app de outro dono para tudo', async () => {
+  await db.app.create({ data: { slug: 'central-gestao', name: 'x', ownerId: 'u-b' } });
+  await paraSemGravar([dono()], /outro dono/);
 });
-
-test('validação do pessoas.json', () => {
-  assert.throws(() => validarPessoas([]), /não vazia/);
-  assert.throws(() => validarPessoas([{ email: 'x', name: 'X', role: 'admin', dono: true }]), /e-mail/);
-  assert.throws(() => validarPessoas([{ email: 'a@b.co', name: 'A', role: 'chefe', dono: true }]), /role/);
-  assert.throws(() => validarPessoas([{ email: 'a@b.co', name: 'A', role: 'admin' }]), /exatamente uma/);
-  assert.throws(() => validarPessoas([{ email: 'a@b.co', name: 'A', role: 'membro', dono: true }]), /dono precisa/);
-  assert.throws(() => validarPessoas([{ email: 'a@b.co', name: 'A', role: 'admin', dono: true }, { email: 'A@b.co', name: 'B', role: 'membro' }]), /repetido/);
+t('app arquivado para tudo', async () => {
+  await db.app.create({ data: { slug: 'central-gestao', name: 'x', ownerId: 'u-dono', status: 'archived' } });
+  await paraSemGravar([dono()], /status/);
+});
+t('perfil inativo só volta com reativar, e mantém campos extras', async () => {
+  await roda([dono(), b()]);
+  const r = await perfil('u-b');
+  await db.modelRecord.update({ where: { id: r.id }, data: { data: { ...r.data, active: false, extra: 1 } } });
+  assert.ok((await roda([dono(), b()])).some((l) => l.includes('MANTIDO inativo')));
+  assert.equal((await perfil('u-b')).data.active, false);
+  await roda([dono(), b({ reativar: true })]);
+  assert.deepEqual((await perfil('u-b')).data, { id: 'u-b', name: 'B', role: 'membro', active: true, extra: 1 });
+});
+t('papel existente só muda com trocarPapel', async () => {
+  await roda([dono(), b({ role: 'admin' })]);
+  await roda([dono(), b()]);
+  assert.deepEqual([await papel('u-b'), (await perfil('u-b')).data.role], ['admin', 'admin']);
+  await roda([dono(), b({ trocarPapel: true })]);
+  assert.deepEqual([await papel('u-b'), (await perfil('u-b')).data.role], ['user', 'membro']);
+});
+t('quem tem acesso fora da lista aparece e não é removido', async () => {
+  await roda([dono(), b()]);
+  const antes = await tudo();
+  const log = await roda([dono()]);
+  assert.deepEqual(log.filter((l) => l.startsWith('FORA')), ['FORA DA LISTA com acesso: userId u-b']);
+  assert.equal(await tudo(), antes);
+  await db.appMembership.deleteMany({ where: { userId: 'u-b' } });
+  assert.ok((await roda([dono()])).some((l) => l.includes('userId u-b')), 'só perfil ativo também aparece');
+  await db.modelRecord.deleteMany({ where: { data: { path: ['id'], equals: 'u-b' } } });
+  await db.appMembership.create({ data: { userId: 'u-b', appId: (await db.app.findFirst()).id, role: 'user' } });
+  assert.ok((await roda([dono()])).some((l) => l.includes('userId u-b')), 'só membership também aparece');
+});
+t('schema mudado atualiza e sobe a versão', async () => {
+  await roda([dono()]);
+  const d = await db.modelDef.findFirst({ where: { name: 'central-gestao-Cartao' } });
+  await db.modelDef.update({ where: { id: d.id }, data: { schema: { type: 'object' } } });
+  await roda([dono()]);
+  const n = await db.modelDef.findUnique({ where: { id: d.id } });
+  assert.equal(n.version, 2);
+  assert.ok(n.schema.properties.titulo);
+});
+t('falha no meio desfaz tudo', async () => {
+  await db.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION cg_falha() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'x'; END $$ LANGUAGE plpgsql`);
+  await db.$executeRawUnsafe('CREATE TRIGGER cg_falha BEFORE INSERT ON model_records FOR EACH ROW EXECUTE FUNCTION cg_falha()');
+  try {
+    await paraSemGravar([dono(), b()], /./);
+  } finally {
+    await db.$executeRawUnsafe('DROP TRIGGER cg_falha ON model_records');
+  }
+});
+t('execuções simultâneas não duplicam perfil', async () => {
+  const r = await Promise.allSettled(Array.from({ length: 6 }, () => roda([dono(), b()])));
+  assert.deepEqual(r.map((x) => x.status), Array(6).fill('fulfilled'));
+  assert.deepEqual([await db.modelRecord.count(), await db.appMembership.count(), await db.modelDef.count()], [2, 2, 4]);
+});
+t('mais de um Profile para a pessoa para tudo', async () => {
+  await roda([dono()]);
+  const r = await perfil('u-dono');
+  await db.modelRecord.create({ data: { appId: r.appId, modelName: r.modelName, data: r.data } });
+  await paraSemGravar([dono()], /mais de um Profile/);
+});
+const cli = (entrada, ...args) => spawnSync(process.execPath, [SCRIPT, '--pessoas', '-', ...args], { input: entrada, encoding: 'utf8', env: { ...process.env, DATABASE_URL: URL_PG } });
+t('linha de comando: lista por stdin, sem dado pessoal na saída', async () => {
+  const antes = await tudo();
+  const s = cli(JSON.stringify([dono(), b()]));
+  assert.equal(s.status, 0, s.stderr);
+  assert.equal(await tudo(), antes);
+  const a = cli(JSON.stringify([dono(), b()]), '--aplicar');
+  assert.equal(a.status, 0, a.stderr);
+  assert.equal(await db.modelRecord.count(), 2);
+  assert.doesNotMatch(s.stdout + a.stdout + a.stderr, /@x\.test|u-dono|u-b|Dona/);
+});
+t('linha de comando: recusa sai com 1, sem dado pessoal e sem gravar', async () => {
+  const antes = await tudo();
+  for (const [e, ...args] of [
+    [JSON.stringify([dono({ userId: 'u-errada' })]), '--aplicar'],
+    ['[{"email":"segredo@x.test"', '--aplicar'],
+    ['', '--aplicar'],
+    [JSON.stringify([dono()]), '--aplicar', '--outra'],
+  ]) {
+    const r = cli(e, ...args);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /PARADO, nada gravado/);
+    assert.doesNotMatch(r.stdout + r.stderr, /@x\.test|segredo/);
+  }
+  assert.equal(await tudo(), antes);
+});
+test('validação da lista', () => {
+  for (const [l, m] of [
+    [[], /não vazio/], [[null], /inválido/], [[dono({ userId: undefined })], /userId/], [[dono({ email: 'x' })], /e-mail/],
+    [[dono({ role: 'chefe' })], /role/], [[dono({ dono: undefined })], /exatamente uma/], [[dono({ role: 'membro' })], /dono precisa/],
+    [[dono(), b({ userId: 'u-dono' })], /repetida/], [[dono(), b({ email: 'JOAO_silva@x.test' })], /repetida/],
+    [[dono({ reativar: 'sim' })], /booleano/], [[dono({ extra: 1 })], /desconhecido/],
+  ]) assert.throws(() => validarPessoas(l), m);
 });
