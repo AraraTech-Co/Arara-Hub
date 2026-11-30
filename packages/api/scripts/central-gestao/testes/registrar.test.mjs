@@ -3,7 +3,8 @@
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import net from 'node:net';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -15,7 +16,9 @@ if (!URL_PG && process.env.CG_SEM_PG !== '1') throw new Error('defina CG_PG_URL 
 const pula = URL_PG ? false : 'CG_SEM_PG=1';
 let db;
 if (URL_PG) {
-  if (!['127.0.0.1', 'localhost'].includes(new URL(URL_PG).hostname)) throw new Error('CG_PG_URL tem de ser local');
+  // O teste dá TRUNCATE: só aceita banco local chamado cg_teste, conferido antes de conectar.
+  const alvo = new URL(URL_PG);
+  if (!['127.0.0.1', 'localhost'].includes(alvo.hostname) || alvo.pathname !== '/cg_teste' || [...alvo.searchParams.keys()].some((k) => k !== 'schema')) throw new Error('CG_PG_URL tem de ser o banco local cg_teste');
   const { PrismaClient } = await import('@prisma/client');
   db = new PrismaClient({ datasources: { db: { url: URL_PG } } });
   after(() => db.$disconnect());
@@ -102,7 +105,7 @@ t('quem tem acesso fora da lista aparece, sem id inteiro, e não é removido', a
   const confere = async () => {
     const antes = await tudo();
     const log = await roda([dono()]);
-    assert.deepEqual(log.filter((l) => l.startsWith('FORA')), ['FORA DA LISTA com acesso: conta …adao']);
+    assert.deepEqual(log.filter((l) => /fora da lista/i.test(l)), ['fora da lista com acesso: 1', 'FORA DA LISTA: conta …adao']);
     assert.doesNotMatch(log.join(), /cabcdefgh|fora@/);
     assert.equal(await tudo(), antes);
   };
@@ -154,6 +157,25 @@ t('execuções simultâneas não duplicam perfil', async () => {
   assert.deepEqual(r.map((x) => x.status), Array(6).fill('fulfilled'));
   assert.deepEqual([await db.modelRecord.count(), await db.appMembership.count(), await db.modelDef.count()], [2, 2, 4]);
 });
+t('donos diferentes ao mesmo tempo, app ainda inexistente: um grava, o outro para', async () => {
+  const listas = [[dono()], [b({ role: 'admin', dono: true })]];
+  let solta;
+  const segura = new Promise((r) => { solta = r; });
+  let presa;
+  const temTrava = new Promise((r) => { presa = r; });
+  const outra = db.$transaction(async (x) => { await x.$executeRawUnsafe('SELECT pg_advisory_xact_lock(7420261130)'); presa(); await segura; }, { timeout: 20000 });
+  await temTrava;
+  const ps = listas.map((l) => roda(l));
+  const juntos = Promise.allSettled(ps);
+  const cedo = await Promise.race([juntos.then(() => 'acabou'), new Promise((r) => setTimeout(() => r('esperando'), 1000))]);
+  solta();
+  await outra;
+  const r = await juntos;
+  assert.equal(cedo, 'esperando', 'espera a trava');
+  assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1);
+  assert.match(r.find((x) => x.status === 'rejected').reason.message, /outro dono/);
+  assert.equal(await db.modelRecord.count(), 1);
+});
 t('mais de um Profile para a pessoa para tudo', async () => {
   await roda([dono()]);
   const r = await perfil('u-dono');
@@ -185,6 +207,107 @@ t('linha de comando: recusa sai com 1, sem dado pessoal e sem gravar', async () 
     assert.doesNotMatch(r.stdout + r.stderr, /@x\.test|segredo/);
   }
   assert.equal(await tudo(), antes);
+});
+for (const ativo of [true, false]) {
+  t(`membership removida não volta sem reativar (Profile ${ativo ? 'ativo' : 'inativo'})`, async () => {
+    await roda([dono(), b()]);
+    await db.appMembership.deleteMany({ where: { userId: 'u-b' } });
+    const r = await perfil('u-b');
+    await db.modelRecord.update({ where: { id: r.id }, data: { data: { ...r.data, active: ativo } } });
+    const antes = await tudo();
+    assert.ok((await roda([dono(), b()])).some((l) => l.includes('MANTIDA removida')));
+    assert.equal(await tudo(), antes);
+    await roda([dono(), b({ reativar: true })]);
+    assert.deepEqual([await papel('u-b'), (await perfil('u-b')).data.active], ['user', true]);
+  });
+}
+t('simulação sobre banco povoado e divergente não grava nada', async () => {
+  await roda([dono(), b()]);
+  const r = await perfil('u-b');
+  await db.modelRecord.update({ where: { id: r.id }, data: { data: { ...r.data, active: false, name: 'Velho', role: 'admin' } } });
+  await db.appMembership.updateMany({ where: { userId: 'u-b' }, data: { role: 'admin' } });
+  const d = await db.modelDef.findFirst({ where: { name: 'central-gestao-Cartao' } });
+  await db.modelDef.update({ where: { id: d.id }, data: { schema: {} } });
+  await db.modelDef.deleteMany({ where: { name: 'central-gestao-CartaoEvento' } });
+  await db.appMembership.deleteMany({ where: { userId: 'u-dono' } });
+  const antes = await tudo();
+  for (const ap of [false, 'true', 1, undefined]) {
+    const log = await registrar(db, validarPessoas([dono({ reativar: true, trocarPapel: true }), b({ reativar: true, trocarPapel: true })]), ap);
+    assert.ok(log.some((l) => l.includes('faria atualizar (nome, reativar, papel')));
+    assert.equal(await tudo(), antes, String(ap));
+  }
+});
+t('valor hostil do banco não vira linha de log', async () => {
+  await roda([dono(), b()]);
+  await db.appMembership.updateMany({ where: { userId: 'u-b' }, data: { role: 'x\n::error::segredo@x.test' } });
+  const r = await perfil('u-b');
+  await db.modelRecord.create({ data: { appId: r.appId, modelName: r.modelName, data: { id: 'z\n::warning::segredo@x.test', active: true } } });
+  for (const lista of [[dono(), b()], [dono(), b({ trocarPapel: true })]]) {
+    const log = await roda(lista, false);
+    assert.doesNotMatch(log.join('|'), /\n|::|segredo/);
+    assert.ok(log.some((l) => l.includes('outro')));
+    assert.ok(log.includes('FORA DA LISTA: conta …????'));
+  }
+});
+for (const [nome, muda, msg] of [
+  ['conta', (x) => x.user.update({ where: { id: 'u-b' }, data: { status: 'disabled' } }), /desativada/],
+  ['app', (x) => x.app.update({ where: { slug: 'central-gestao' }, data: { status: 'archived' } }), /status/],
+]) {
+  t(`${nome} mudando ao mesmo tempo: espera e para`, async () => {
+    await roda([dono()]);
+    let pronto;
+    const mudou = new Promise((r) => { pronto = r; });
+    const outra = db.$transaction(async (x) => { await muda(x); pronto(); await new Promise((r) => setTimeout(r, 700)); });
+    await mudou;
+    await assert.rejects(() => roda([dono(), b()]), msg);
+    await outra;
+    assert.equal(await perfil('u-b'), null);
+  });
+}
+const cliAsync = (url, lista) => new Promise((ok) => {
+  const p = spawn(process.execPath, [SCRIPT, '--pessoas', '-', '--aplicar'], { env: { ...process.env, DATABASE_URL: url } });
+  let s = '';
+  p.stdout.on('data', (d) => { s += d; });
+  p.stderr.on('data', (d) => { s += d; });
+  p.on('close', (c) => ok({ c, s }));
+  p.stdin.end(JSON.stringify(lista));
+});
+t('COMMIT feito e resposta perdida: não afirma que nada foi gravado', async () => {
+  const u = new URL(URL_PG);
+  const socks = new Set();
+  const proxy = net.createServer((cl) => {
+    const sv = net.connect(Number(u.port), u.hostname);
+    for (const x of [cl, sv]) { socks.add(x); x.on('error', () => {}); }
+    let perde = false;
+    cl.on('data', (d) => { if (d.includes('COMMIT')) perde = true; sv.write(d); });
+    sv.on('data', (d) => { if (perde) cl.destroy(); else cl.write(d); });
+    cl.on('close', () => sv.destroy());
+    sv.on('close', () => cl.destroy());
+  });
+  await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+  const pu = new URL(URL_PG);
+  pu.port = String(proxy.address().port);
+  pu.hostname = '127.0.0.1';
+  const r = await cliAsync(pu.href, [dono(), b()]);
+  for (const x of socks) x.destroy();
+  await new Promise((ok) => proxy.close(ok));
+  assert.equal(await db.modelRecord.count(), 2, 'o cenário gravou mesmo');
+  assert.equal(r.c, 1);
+  assert.match(r.s, /resultado incerto/);
+  assert.doesNotMatch(r.s, /nada gravado|GRAVADO/);
+});
+t('erro do banco com dado na mensagem não vai cru para a saída', async () => {
+  await db.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION cg_vaza() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'segredo@x.test'; END $$ LANGUAGE plpgsql`);
+  await db.$executeRawUnsafe('CREATE TRIGGER cg_vaza BEFORE INSERT ON model_records FOR EACH ROW EXECUTE FUNCTION cg_vaza()');
+  let r;
+  try {
+    r = await cliAsync(URL_PG, [dono()]);
+  } finally {
+    await db.$executeRawUnsafe('DROP TRIGGER cg_vaza ON model_records');
+  }
+  assert.equal(r.c, 1);
+  assert.match(r.s, /resultado incerto/);
+  assert.doesNotMatch(r.s, /segredo|@x\.test|nada gravado/);
 });
 test('validação da lista', () => {
   for (const [l, m] of [

@@ -77,6 +77,15 @@ test('limpeza que não limpa, ou não conecta, reprova o job', () => {
   const s = cena();
   assert.notEqual(s.roda('limpar', { FALHA_SSH: '1' }).status, 0);
 });
+test('pasta que já existe no contêiner não é reusada', () => {
+  const c = cena();
+  fs.mkdirSync(path.join(c.app, NOME));
+  assert.notEqual(c.roda('executar').status, 0);
+  assert.equal(fs.existsSync(path.join(c.d, 'node')), false);
+});
+test('limpeza avisa para simular antes de repetir', () => {
+  assert.match(cena().roda('limpar').stdout, /SIMULAÇÃO antes de repetir/);
+});
 test('sem secret ou com NOME estranho não conecta', () => {
   for (const env of [{ PESSOAS: '' }, { NOME: '../x' }, { NOME: 'a; rm -rf b' }]) {
     const c = cena();
@@ -87,6 +96,8 @@ test('sem secret ou com NOME estranho não conecta', () => {
 test('workflow: manual, só master, limpeza sempre', () => {
   const y = fs.readFileSync(path.resolve(AQUI, '../../../../../.github/workflows/central-gestao-registrar.yml'), 'utf8').replace(/^\s*#.*$/gm, '');
   assert.match(y, /if: github\.ref == 'refs\/heads\/master'/);
-  assert.match(y, /if: always\(\)/);
+  assert.match(y, /- name: Limpar[^\n]*\n\s*if: always\(\) && env\.SSH_CONFIG != ''\n\s*run: bash \S+\/registrar-remoto\.sh limpar\s*$/);
+  assert.match(y, /^permissions:\n  contents: read\n\n/m);
+  assert.match(y, /^  cancel-in-progress: false$/m);
   assert.doesNotMatch(y, /^\s*(push|pull_request|schedule):/m);
 });

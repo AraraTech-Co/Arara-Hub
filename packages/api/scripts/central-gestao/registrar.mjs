@@ -9,8 +9,12 @@
  *   [{ "userId", "email", "name", "role": "admin"|"membro",
  *      "dono": true?, "reativar": true?, "trocarPapel": true? }]
  * - A conta é lida pelo userId e o e-mail gravado tem de ser idêntico; divergência para tudo.
- * - Perfil inativo só volta com "reativar"; papel existente só muda com "trocarPapel".
+ * - Perfil inativo, ou perfil cuja membership foi removida, só volta com "reativar";
+ *   papel existente só muda com "trocarPapel".
  * - Quem tem acesso e não está na lista é mostrado, nunca removido.
+ * Contas e app ficam travados (FOR UPDATE) até o fim. Membership e Profile não: a API pode mudá-los
+ * ao mesmo tempo. Só "PARADO" garante que nada foi gravado; em outro erro, falha de conexão ou
+ * cancelamento, rode a simulação antes de repetir.
  * A saída não traz e-mail, nome nem id inteiro de ninguém.
  */
 import fs from 'node:fs'
@@ -66,11 +70,17 @@ function canonico(v) {
 }
 const igual = (a, b) => JSON.stringify(canonico(a)) === JSON.stringify(canonico(b))
 
+// Valores vindos do banco não vão crus para um log público.
+const conhecido = (papel) => (['user', 'support', 'developer', 'admin'].includes(papel) ? papel : 'outro')
+const final = (id) => (/^[A-Za-z0-9]{12,}$/.test(id) ? id.slice(-4) : '????')
+
 async function executar(db, pessoas, aplicar) {
   const log = []
   const faz = aplicar ? 'feito' : 'faria'
   await db.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${TRAVA})`)
 
+  await db.$queryRawUnsafe('SELECT id FROM users WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', pessoas.map((p) => p.userId))
+  await db.$queryRawUnsafe('SELECT id FROM apps WHERE slug = $1 FOR UPDATE', SLUG)
   for (const p of pessoas) {
     const u = await db.user.findUnique({ where: { id: p.userId }, select: { id: true, email: true, status: true } })
     if (!u) throw new Parado(`${p.n}: conta não encontrada pelo userId`)
@@ -102,19 +112,20 @@ async function executar(db, pessoas, aplicar) {
     const papel = p.role === 'admin' ? 'admin' : 'user'
     const onde = app ? { userId_appId: { userId: p.userId, appId: app.id } } : null
     const m = onde ? await db.appMembership.findUnique({ where: onde }) : null
-    if (!m) {
-      log.push(`membership ${p.n}: ${faz} criar (${papel})`)
-      if (aplicar) await db.appMembership.create({ data: { userId: p.userId, appId: app.id, role: papel } })
-    } else if (m.role === papel) log.push(`membership ${p.n}: já existe`)
-    else if (!p.trocarPapel) log.push(`membership ${p.n}: MANTIDO como ${m.role} (a lista pede ${papel}; use "trocarPapel")`)
-    else {
-      log.push(`membership ${p.n}: ${faz} trocar ${m.role} → ${papel}`)
-      if (aplicar) await db.appMembership.update({ where: onde, data: { role: papel } })
-    }
-
     const perfis = app ? await db.modelRecord.findMany({ where: { appId: app.id, modelName: PERFIL, data: { path: ['id'], equals: p.userId } } }) : []
     if (perfis.length > 1) throw new Parado(`${p.n}: mais de um Profile; corrija antes`)
     const r = perfis[0]
+    if (!m && r && !p.reativar) log.push(`membership ${p.n}: MANTIDA removida (já existe Profile; use "reativar")`)
+    else if (!m) {
+      log.push(`membership ${p.n}: ${faz} criar (${papel})`)
+      if (aplicar) await db.appMembership.create({ data: { userId: p.userId, appId: app.id, role: papel } })
+    } else if (m.role === papel) log.push(`membership ${p.n}: já existe`)
+    else if (!p.trocarPapel) log.push(`membership ${p.n}: MANTIDO como ${conhecido(m.role)} (a lista pede ${papel}; use "trocarPapel")`)
+    else {
+      log.push(`membership ${p.n}: ${faz} trocar ${conhecido(m.role)} → ${papel}`)
+      if (aplicar) await db.appMembership.update({ where: onde, data: { role: papel } })
+    }
+
     if (!r) {
       log.push(`Profile ${p.n}: ${faz} criar (${p.role}, ativo)`)
       if (aplicar) await db.modelRecord.create({ data: { appId: app.id, modelName: PERFIL, data: { id: p.userId, name: p.name, role: p.role, active: true } } })
@@ -147,8 +158,8 @@ async function executar(db, pessoas, aplicar) {
     const ms = await db.appMembership.findMany({ where: { appId: app.id }, select: { userId: true } })
     const ps = await db.modelRecord.findMany({ where: { appId: app.id, modelName: PERFIL, data: { path: ['active'], equals: true } } })
     const fora = new Set([...ms.map((m) => m.userId), ...ps.map((r) => String(r.data.id))].filter((id) => !naLista.has(id)))
-    for (const id of fora) log.push(`FORA DA LISTA com acesso: conta …${id.slice(-4)}`)
-    if (!fora.size) log.push('fora da lista com acesso: ninguém')
+    log.push(`fora da lista com acesso: ${fora.size}`)
+    for (const id of fora) log.push(`FORA DA LISTA: conta …${final(id)}`)
   }
   log.push(aplicar ? 'GRAVADO.' : 'SIMULAÇÃO: nada foi gravado.')
   return log
@@ -174,18 +185,19 @@ async function main() {
   }
   const pessoas = validarPessoas(bruto)
   const { PrismaClient } = await import('@prisma/client')
-  const prisma = new PrismaClient({ log: [] })
+  const prisma = new PrismaClient()
   try {
     for (const l of await registrar(prisma, pessoas, args.includes('--aplicar'))) console.log(l)
   } finally {
-    await prisma.$disconnect()
+    await prisma.$disconnect().catch(() => {})
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   main().catch((e) => {
     // Erro do banco pode citar valores: só o código vai para a saída.
-    console.error(e instanceof Parado ? `PARADO, nada gravado: ${e.message}` : `ERRO, nada gravado: ${(e && (e.code || e.name)) || 'desconhecido'}`)
+    const cod = /^[A-Za-z0-9_]{1,40}$/.test((e && (e.code || e.name)) || '') ? e.code || e.name : 'desconhecido'
+    console.error(e instanceof Parado ? `PARADO, nada gravado: ${e.message}` : `ERRO (${cod}), resultado incerto: rode a simulação para conferir`)
     process.exitCode = 1
   })
 }

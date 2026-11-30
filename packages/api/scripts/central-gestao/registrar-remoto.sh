@@ -19,7 +19,7 @@ case "${1:-}" in
     ;;
   limpar)
     remoto "docker exec -u root $C sh -c 'rm -rf /app/$NOME && test ! -e /app/$NOME'"
-    echo "limpo"
+    echo "limpo. Após falha ou cancelamento, rode a SIMULAÇÃO antes de repetir: a gravação pode ter terminado."
     ;;
   *) echo "uso: executar|limpar"; exit 2 ;;
 esac
