@@ -35,6 +35,8 @@ interface OwnerHistoryEntry {
 
 interface TicketTimelineProps {
   ticketId: string
+  /** Muda quando a ficha salva algo: o histórico relê. */
+  versao?: number
 }
 
 function ownerHistoryToEvent(h: OwnerHistoryEntry): TimelineEvent {
@@ -59,15 +61,19 @@ function mergeDesc(list: TimelineEvent[]): TimelineEvent[] {
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 }
 
-export function TicketTimeline({ ticketId }: TicketTimelineProps) {
+export function TicketTimeline({ ticketId, versao = 0 }: TicketTimelineProps) {
   const ownerEventsRef              = useRef<TimelineEvent[]>([])
   const [events, setEvents]         = useState<TimelineEvent[]>([])
   const [total, setTotal]           = useState(0)
   const [activityLoaded, setActivityLoaded] = useState(0)
   const [loading, setLoading]       = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [falhou, setFalhou]         = useState(false)
+  // Só a leitura mais nova escreve na tela.
+  const leitura                     = useRef(0)
 
   const load = useCallback(async () => {
+    const minha = ++leitura.current
     try {
       const [evtRes, ownerRes] = await Promise.all([
         araraApiFetch(`/api/tickets/${ticketId}/events?limit=${BATCH}&skip=0`),
@@ -75,6 +81,9 @@ export function TicketTimeline({ ticketId }: TicketTimelineProps) {
       ])
       const [evtJson, ownerJson] = await Promise.all([evtRes.json(), ownerRes.json()])
 
+      if (minha !== leitura.current) return
+      if (!evtRes.ok || !ownerRes.ok || !evtJson.success || !ownerJson.success) throw new Error('histórico')
+      setFalhou(false)
       ownerEventsRef.current = ownerJson.success
         ? (ownerJson.data as OwnerHistoryEntry[]).map(ownerHistoryToEvent)
         : []
@@ -85,27 +94,46 @@ export function TicketTimeline({ ticketId }: TicketTimelineProps) {
       setTotal(payload.total ?? 0)
       setActivityLoaded(activityEvents.length)
       setEvents(mergeDesc([...activityEvents, ...ownerEventsRef.current]))
+    } catch {
+      // Leitura que falhou não é histórico vazio, e não pode apagar o que já
+      // estava na tela.
+      if (minha === leitura.current) setFalhou(true)
     } finally {
-      setLoading(false)
+      if (minha === leitura.current) setLoading(false)
     }
   }, [ticketId])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { void load() }, [load, versao])
 
   const loadMore = async () => {
+    const minha = leitura.current
     setLoadingMore(true)
     try {
       const res  = await araraApiFetch(`/api/tickets/${ticketId}/events?limit=${BATCH}&skip=${activityLoaded}`)
       const json = await res.json()
+      if (minha !== leitura.current) return
+      if (!res.ok || !json.success) throw new Error('histórico')
+      setFalhou(false)
       const newEvents: TimelineEvent[] = json.success ? (json.data?.data ?? []) : []
       if (newEvents.length > 0) {
         setActivityLoaded(prev => prev + newEvents.length)
         setEvents(prev => mergeDesc([...prev, ...newEvents]))
       }
+    } catch {
+      if (minha === leitura.current) setFalhou(true)
     } finally {
       setLoadingMore(false)
     }
   }
+
+  const avisoDeFalha = (
+    <div role="alert" className="py-3 text-center text-sm text-muted-foreground">
+      <p>Não foi possível carregar o histórico.</p>
+      <button type="button" onClick={() => void load()} className="mt-1 underline underline-offset-2 hover:text-foreground">
+        Tentar de novo
+      </button>
+    </div>
+  )
 
   return (
     <div className="rounded-xl bg-card p-5 shadow-[var(--shadow-media)]">
@@ -131,11 +159,15 @@ export function TicketTimeline({ ticketId }: TicketTimelineProps) {
             </div>
           ))}
         </div>
+      ) : falhou && events.length === 0 ? (
+        avisoDeFalha
       ) : events.length === 0 ? (
         <p className="text-sm text-muted-foreground/70 italic text-center py-4">
           Nenhum evento registrado.
         </p>
       ) : (
+    <>
+    {falhou && avisoDeFalha}
     <ol className="relative space-y-0">
       {events.map((evt, idx) => {
         const isLast    = idx === events.length - 1 && activityLoaded >= total
@@ -194,6 +226,7 @@ export function TicketTimeline({ ticketId }: TicketTimelineProps) {
         </li>
       )}
     </ol>
+    </>
       )}
     </div>
   )

@@ -71,6 +71,8 @@ export default function AdminTicketViewPage() {
   const [coResponsaveis, setCoResponsaveis] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // Muda quando o responsável (ou outra ação) é salvo: o histórico relê.
+  const [versaoDoHistorico, setVersaoDoHistorico] = useState(0)
 
   const load = useCallback(async () => {
     if (!id || id === '_') {
@@ -235,10 +237,10 @@ export default function AdminTicketViewPage() {
               ticket={ticketParaAcoes}
               agents={agents}
               userRole={userRole}
-              onRefresh={load}
+              onRefresh={() => { void load(); setVersaoDoHistorico((v) => v + 1) }}
             />
           )}
-          <TicketTimeline ticketId={id} />
+          <TicketTimeline ticketId={id} versao={versaoDoHistorico} />
         </div>
 
         <TicketAttachments

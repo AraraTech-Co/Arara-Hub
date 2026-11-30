@@ -61,6 +61,7 @@ import { verify } from '@/lib/auth';
 import { useFilters, type FilterConfig } from '@/hooks/use-filters';
 import { ticketsApi } from '@/lib/api/tickets';
 import { opcoesDeTag, passaNoFiltroDeTag } from '@/lib/tickets/tags';
+import { AVISO_SEM_HISTORICO, historicoFalhou } from '@/lib/tickets/atribuicao';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -492,8 +493,10 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
         t.id === id ? { ...t, assignee: assigneeObj, assigned_to: me?.id ?? null } : t
       ));
       try {
-        await ticketsApi.assign(id, me?.id ?? null, { force: needsForce });
-        toast({ title: needsForce ? 'Chamado assumido por você' : 'Ticket atribuído a você' });
+        const resposta = await ticketsApi.assign(id, me?.id ?? null, { force: needsForce });
+        toast(historicoFalhou(resposta)
+          ? { title: AVISO_SEM_HISTORICO, variant: 'destructive' }
+          : { title: needsForce ? 'Chamado assumido por você' : 'Ticket atribuído a você' });
       } catch {
         toast({ title: 'Erro ao atribuir ticket', variant: 'destructive' });
         setTickets((prev) => prev.map((t) =>

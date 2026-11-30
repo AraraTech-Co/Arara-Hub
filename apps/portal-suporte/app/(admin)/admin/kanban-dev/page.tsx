@@ -38,6 +38,7 @@ import {
   DEV_COLUNAS, DEV_EXIGE, DEV_LABELS, DEV_MARCADOR, DEV_TRANSICOES,
   cardAtivoDaPessoa, corpoDaTrocaDeResponsavel, numeroDev, type DevStatus,
 } from '@/lib/kanban-dev'
+import { AVISO_SEM_HISTORICO, historicoFalhou } from '@/lib/tickets/atribuicao'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -1269,7 +1270,8 @@ function PainelDetalhe({ card, cards, devs, onFechar, onAtualizado, onReestimar 
     setSalvandoResp(true)
     setErroResp('')
     try {
-      await araraFetch.post(`/api/tickets/${card.id}/assign`, corpoDaTrocaDeResponsavel(novo))
+      const resposta = await araraFetch.post(`/api/tickets/${card.id}/assign`, corpoDaTrocaDeResponsavel(novo))
+      if (historicoFalhou(resposta)) setErroResp(AVISO_SEM_HISTORICO)
       const achado = opcoes.find((d) => d.id === novo)
       card.assignee = novo ? { id: novo, full_name: achado?.nome ?? null } : null
       onAtualizado()

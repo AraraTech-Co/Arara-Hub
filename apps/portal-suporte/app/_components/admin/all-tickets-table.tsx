@@ -32,6 +32,7 @@ import {
 import { PriorityBadge } from "@/_components/ui/priority-badge";
 import { formatDateShort } from "@/lib/utils";
 import { araraApiFetch } from '@/lib/arara/arara-api-fetch'
+import { useTrocaDeResponsavel } from '@/hooks/use-troca-de-responsavel'
 import { PendenciaSubTypeDialog, type PendencySubSelection } from '@/components/kanban/pendencia-subtype-dialog';
 import { PendencyDialog } from '@/components/kanban/pendency-dialog';
 
@@ -122,13 +123,21 @@ export function AllTicketsTable({ tickets, agents }: AllTicketsTableProps) {
     await gravarStatus(ticketId, { status: coluna.statusPadrao });
   };
 
-  const handleAssignAgent = async (ticketId: string, agentId: string) => {
-    await araraApiFetch(`/api/tickets/${ticketId}/assign`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ assignee_id: agentId === "unassigned" ? null : agentId }),
-    });
+  // A página não relê os chamados sozinha (export estático): a linha trocada
+  // mostra o responsável novo a partir daqui.
+  const [trocas, setTrocas] = useState<Record<string, Agent | null>>({});
+  const responsavelDe = (ticket: Ticket) => (ticket.id in trocas ? trocas[ticket.id] : ticket.assigned_to);
+  const { trocar, salvando, dialogo } = useTrocaDeResponsavel(({ ticketId, novoId }) => {
+    setTrocas((antes) => ({ ...antes, [ticketId]: agents.find((a) => a.id === novoId) ?? null }));
     router.refresh();
+  });
+  const handleAssignAgent = (ticket: Ticket, agentId: string) => {
+    const atual = responsavelDe(ticket);
+    trocar({
+      ticketId: ticket.id,
+      novoId: agentId === "unassigned" ? null : agentId,
+      nomeAtual: atual?.full_name || atual?.email || null,
+    });
   };
 
   if (!tickets || tickets.length === 0) {
@@ -144,6 +153,7 @@ export function AllTicketsTable({ tickets, agents }: AllTicketsTableProps) {
 
   return (
     <>
+    {dialogo}
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between">
@@ -263,12 +273,13 @@ export function AllTicketsTable({ tickets, agents }: AllTicketsTableProps) {
                 </TableCell>
                 <TableCell>
                   <Select
-                    value={ticket.assigned_to?.id || "unassigned"}
-                    onValueChange={(value) => handleAssignAgent(ticket.id, value)}
+                    value={responsavelDe(ticket)?.id || "unassigned"}
+                    onValueChange={(value) => handleAssignAgent(ticket, value)}
+                    disabled={salvando}
                   >
                     <SelectTrigger className="w-[180px]">
                       <SelectValue>
-                        {ticket.assigned_to?.full_name || "Não atribuído"}
+                        {responsavelDe(ticket)?.full_name || "Não atribuído"}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
