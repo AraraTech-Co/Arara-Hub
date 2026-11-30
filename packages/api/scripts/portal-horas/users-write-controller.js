@@ -92,79 +92,12 @@ async function handler(ctx) {
       }
     }
 
-    // Fallback: POST /v1/users/:id/password (needs API key or admin JWT + fetch allowlist)
-    if (!ctx.fetch) {
-      return {
-        ok: false,
-        status: 500,
-        error:
-          'Platform password bridge unavailable (users.setPassword). Redeploy platform runtime.',
-      };
-    }
-
-    var apiKey =
-      ctx.headers && typeof ctx.headers['x-api-key'] === 'string'
-        ? String(ctx.headers['x-api-key'])
-        : '';
-    var authHeader =
-      ctx.headers && typeof ctx.headers.authorization === 'string'
-        ? String(ctx.headers.authorization)
-        : '';
-    if (!apiKey && !authHeader) {
-      return {
-        ok: false,
-        status: 409,
-        error:
-          'Nao foi possivel alterar a senha na plataforma (sem credencial). Use API key ou JWT admin.',
-      };
-    }
-
-    var baseUrl = 'https://api.arara-tech.com';
-    if (ctx.headers && typeof ctx.headers.host === 'string') {
-      var host = String(ctx.headers.host).replace(/\/$/, '');
-      if (/api\.arara-tech\.com/i.test(host)) {
-        var proto = String(ctx.headers['x-forwarded-proto'] || 'https');
-        baseUrl = proto + '://' + host;
-      }
-    }
-
-    var headers = { 'content-type': 'application/json' };
-    if (apiKey) headers['x-api-key'] = apiKey;
-    else headers.authorization = authHeader;
-
-    try {
-      var res = await ctx.fetch(
-        baseUrl + '/v1/users/' + encodeURIComponent(String(userId)) + '/password',
-        {
-          method: 'POST',
-          headers: headers,
-          body: JSON.stringify({ password: password }),
-        },
-      );
-      if (res && res.status >= 200 && res.status < 300) return { ok: true };
-
-      var detail = '';
-      try {
-        var parsed = res && res.body ? JSON.parse(res.body) : null;
-        detail = parsed && (parsed.error || parsed.message) ? String(parsed.error || parsed.message) : '';
-      } catch (e) {}
-      return {
-        ok: false,
-        status: res && res.status ? res.status : 409,
-        error:
-          detail ||
-          'Falha ao gravar senha em POST /v1/users/:id/password. Senha NAO foi aplicada.',
-      };
-    } catch (e) {
-      return {
-        ok: false,
-        status: 409,
-        error:
-          'Falha ao gravar senha na plataforma (' +
-          String((e && e.message) || e) +
-          '). Senha NAO foi aplicada.',
-      };
-    }
+    // Sem reserva por HTTP: a rota da plataforma não aceita chave de app.
+    return {
+      ok: false,
+      status: 500,
+      error: 'Platform password bridge unavailable (users.setPassword). Redeploy platform runtime.',
+    };
   }
 
   var requester = ctx.user;
