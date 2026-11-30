@@ -50,23 +50,26 @@ const ROTA_INBOUND = '/whatsapp/inbound'
  * vez por hora basta: a rota arquiva até 100 por chamada, e a lista da inbox
  * deixa de ler a conversa assim que ela é arquivada.
  *
- * A hora conta a partir do boot, não do relógio de parede: o primeiro
- * arquivamento sai uma hora depois de a API subir. Deploy reinicia a conta,
- * e isso só adia o arquivamento, sem perder nada.
+ * A conta é a partir do boot, não do relógio de parede: a primeira rodada sai
+ * 5 minutos depois de a API subir, e as seguintes de hora em hora. A primeira
+ * vem cedo para que deploys seguidos não deixem a tarefa sem rodar; o teto por
+ * chamada limita o que cada deploy dispara.
  */
 const ROTA_ARQUIVAR = '/whatsapp/manutencao/arquivar'
 const INTERVALO_ARQUIVAR_MS = 60 * 60 * 1000
-let ultimoArquivamento = Date.now()
+const PRIMEIRO_ARQUIVAR_MS = 5 * 60 * 1000
+let ultimoArquivamento = Date.now() - INTERVALO_ARQUIVAR_MS + PRIMEIRO_ARQUIVAR_MS
 
 /**
  * Preenchimento da prévia das conversas que já existem (30/11/2026). A rota
  * preenche até 30 por chamada, as abertas primeiro; conversa nova já nasce
- * com a prévia, gravada junto com a mensagem. Mesma conta por hora a partir
- * do boot que o arquivamento.
+ * com a prévia, gravada junto com a mensagem. Mesma conta do arquivamento, com
+ * a primeira rodada aos 10 minutos, para as duas não caírem no mesmo minuto.
  */
 const ROTA_PREVIAS = '/whatsapp/manutencao/previas'
 const INTERVALO_PREVIAS_MS = 60 * 60 * 1000
-let ultimaPrevia = Date.now()
+const PRIMEIRA_PREVIA_MS = 10 * 60 * 1000
+let ultimaPrevia = Date.now() - INTERVALO_PREVIAS_MS + PRIMEIRA_PREVIA_MS
 
 /**
  * Token que prova que a chamada veio daqui de dentro.
@@ -93,6 +96,20 @@ function tokenDoProcesso(): string {
 
 /** Um tick de cada vez. Ver a nota sobre réplicas no topo. */
 let rodando = false
+
+/** O relógio ligado, para o gancho de encerramento poder pará-lo. */
+let jobLigado: CronJob | null = null
+
+/**
+ * Registra o gancho que para o relógio quando a API fecha.
+ *
+ * Tem de ser chamado ANTES de `app.listen`: depois disso o Fastify recusa
+ * gancho novo. O relógio em si só liga depois, em
+ * `iniciarAgendadorPortalSuporte`.
+ */
+export function prepararAgendadorPortalSuporte(app: FastifyInstance): void {
+  app.addHook('onClose', async () => { jobLigado?.stop() })
+}
 
 export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
   const token = tokenDoProcesso()
@@ -267,6 +284,6 @@ export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
     'America/Sao_Paulo',
   )
 
-  app.addHook('onClose', async () => { job.stop() })
+  jobLigado = job
   app.log.info('[agendador] relógio do portal de suporte ligado (a cada minuto)')
 }

@@ -104,7 +104,11 @@ function appFalso({ status = 'active' } = {}) {
         findUnique: async () => ({ id: 'app-1', slug: 'portal-suporte', name: 'Portal', status }),
       },
     },
-    addHook: (nome, fn) => { espiao.hooks[nome] = fn },
+    ouvindo: false,
+    addHook(nome, fn) {
+      if (this.ouvindo) throw new Error('Fastify instance is already listening. Cannot call "addHook"!')
+      espiao.hooks[nome] = fn
+    },
   }
 }
 
@@ -163,18 +167,40 @@ function quebrar(erro) {
 const respira = () => new Promise((r) => setImmediate(r))
 
 async function rodar() {
-  const { iniciarAgendadorPortalSuporte } = await import(pathToFileURL(AGENDADOR).href)
+  const { iniciarAgendadorPortalSuporte, prepararAgendadorPortalSuporte } = await import(pathToFileURL(AGENDADOR).href)
 
   // ── Como o relógio é montado ─────────────────────────────────────────────
   rotaControlada()
+  // A ordem do server.ts: gancho, listen, relógio. Depois do listen o app falso
+  // recusa gancho, como o Fastify.
   const app = appFalso()
-  iniciarAgendadorPortalSuporte(app)
+  prepararAgendadorPortalSuporte(app)
+  app.ouvindo = true
+  let erroAoLigar = null
+  try { iniciarAgendadorPortalSuporte(app) } catch (e) { erroAoLigar = e }
+  ok('ligar o relógio depois do listen não lança', erroAoLigar === null, erroAoLigar && erroAoLigar.message)
+  ok('  e registra no log que ligou',
+    espiao.logs.info.some((a) => JSON.stringify(a).includes('relógio do portal de suporte ligado')), espiao.logs.info)
 
   ok('o cron é de minuto em minuto', espiao.cron?.expressao === '* * * * *', espiao.cron)
   ok('  no fuso de São Paulo', espiao.cron?.fuso === 'America/Sao_Paulo', espiao.cron)
   ok('  e já começa ligado', espiao.cron?.iniciar === true, espiao.cron)
   ok('  nada rodou só por ligar', espiao.chamadas.length === 0, espiao.chamadas.length)
   ok('  o job é parado no onClose', typeof espiao.hooks.onClose === 'function', Object.keys(espiao.hooks))
+
+  // O primeiro tick depois da subida, até o fim, respondendo o que pedir: se
+  // uma tarefa de hora em hora sair aqui, a asserção diz qual, em vez de o
+  // resto do teste travar esperando por ela.
+  {
+    const t = espiao.tick()
+    await respira()
+    while (pendente()) { responder(); await respira() }
+    await t
+    ok('no primeiro tick da subida, o arquivamento não roda', vezes(ARQUIVAR) === 0, vezes(ARQUIVAR))
+    ok('no primeiro tick da subida, as prévias não rodam', vezes(PREVIAS) === 0, vezes(PREVIAS))
+    espiao.chamadas.length = 0
+    espiao.push.length = 0
+  }
 
   // ── A trava de reentrada ─────────────────────────────────────────────────
   const tick1 = espiao.tick()
@@ -286,12 +312,34 @@ async function rodar() {
   await tick6
 
   // ── Arquivamento das conversas, de hora em hora (28/11/2026) ─────────────
-  // A hora conta do boot: todos os ticks de cima rodaram dentro dela.
-  ok('na primeira hora depois do boot, nenhum tick arquiva', vezes(ARQUIVAR) === 0, vezes(ARQUIVAR))
+  // A conta é do boot: todos os ticks de cima rodaram nos primeiros minutos.
+  ok('logo depois do boot, nenhum tick arquiva', vezes(ARQUIVAR) === 0, vezes(ARQUIVAR))
   ok('  nem preenche prévias', vezes(PREVIAS) === 0, vezes(PREVIAS))
   const relogioReal = Date.now
   try {
-    Date.now = () => relogioReal() + 61 * 60_000
+    // Primeira rodada cedo: 5 min o arquivamento, 10 min as prévias.
+    const tickAos = async (min) => {
+      Date.now = () => relogioReal() + min * 60_000
+      const t = espiao.tick()
+      await respira()
+      while (pendente()) { responder(); await respira() }
+      await t
+      return vezes(ARQUIVAR) + ',' + vezes(PREVIAS)
+    }
+    espiao.tick = null
+    iniciarAgendadorPortalSuporte(appFalso())
+    let conta = await tickAos(4)
+    ok('aos 4 min da subida, nenhuma das duas rodou', conta === '0,0', conta)
+    conta = await tickAos(6)
+    ok('aos 6 min, só o arquivamento rodou', conta === '1,0', conta)
+    conta = await tickAos(9)
+    ok('aos 9 min, as prévias ainda não', conta === '1,0', conta)
+    conta = await tickAos(11)
+    ok('aos 11 min, as prévias rodaram, uma vez', conta === '1,1', conta)
+    conta = await tickAos(50)
+    ok('e depois da primeira, só de hora em hora', conta === '1,1', conta)
+
+    Date.now = () => relogioReal() + 72 * 60_000
     espiao.tick = null
     iniciarAgendadorPortalSuporte(appFalso())
     const t1 = espiao.tick()
@@ -300,7 +348,7 @@ async function rodar() {
     await respira()
     responder()
     await respira()
-    ok('passada uma hora, o tick chama o arquivamento', vezes(ARQUIVAR) === 1, espiao.chamadas.map((c) => c.path))
+    ok('passada uma hora, o tick chama o arquivamento', vezes(ARQUIVAR) === 2, espiao.chamadas.map((c) => c.path))
     ok('  depois das outras tarefas', espiao.chamadas[espiao.chamadas.length - 1].path === ARQUIVAR,
       espiao.chamadas.slice(-3).map((c) => c.path))
     const doArquivo = pendente()
@@ -309,7 +357,7 @@ async function rodar() {
     responder({ body: { data: { arquivadas: 7, falhas: 0, restantes: 3, falhas_de_leitura: 0 } } })
     await respira()
     // ── Prévias das conversas, de hora em hora (30/11/2026) ──
-    ok('passada uma hora, o tick chama o preenchimento das prévias', vezes(PREVIAS) === 1, espiao.chamadas.map((c) => c.path))
+    ok('passada uma hora, o tick chama o preenchimento das prévias', vezes(PREVIAS) === 2, espiao.chamadas.map((c) => c.path))
     ok('  depois do arquivamento', espiao.chamadas[espiao.chamadas.length - 1].path === PREVIAS,
       espiao.chamadas.slice(-2).map((c) => c.path))
     const dasPrevias = pendente()
@@ -324,19 +372,19 @@ async function rodar() {
 
     const t2 = espiao.tick()
     await respira(); responder(); await respira(); responder(); await respira()
-    ok('o tick seguinte, na mesma hora, não arquiva de novo', vezes(ARQUIVAR) === 1, vezes(ARQUIVAR))
-    ok('  nem preenche de novo', vezes(PREVIAS) === 1, vezes(PREVIAS))
+    ok('o tick seguinte, na mesma hora, não arquiva de novo', vezes(ARQUIVAR) === 2, vezes(ARQUIVAR))
+    ok('  nem preenche de novo', vezes(PREVIAS) === 2, vezes(PREVIAS))
     // Se arquivou (o defeito), responde para o tick terminar e o teste seguir.
     while (pendente()) { responder(); await respira() }
     await t2
 
-    Date.now = () => relogioReal() + 122 * 60_000
+    Date.now = () => relogioReal() + 144 * 60_000
     const t3 = espiao.tick()
     await respira(); responder(); await respira(); responder(); await respira()
-    ok('na hora seguinte arquiva outra vez', vezes(ARQUIVAR) === 2, vezes(ARQUIVAR))
+    ok('na hora seguinte arquiva outra vez', vezes(ARQUIVAR) === 3, vezes(ARQUIVAR))
     quebrar(new Error('banco fora'))
     await respira()
-    ok('  a falha do arquivamento não impede o preenchimento', vezes(PREVIAS) === 2, vezes(PREVIAS))
+    ok('  a falha do arquivamento não impede o preenchimento', vezes(PREVIAS) === 3, vezes(PREVIAS))
     quebrar(new Error('banco fora'))
     await t3
     ok('  e a falha do preenchimento também vai para o log',
@@ -347,7 +395,7 @@ async function rodar() {
     await respira()
     ok('  o tick seguinte entra normalmente', pendente() && pendente().path === VARRER, pendente() && pendente().path)
     responder(); await respira(); responder(); await t4
-    ok('  e a falha não faz repetir a cada minuto', vezes(ARQUIVAR) === 2 && vezes(PREVIAS) === 2,
+    ok('  e a falha não faz repetir a cada minuto', vezes(ARQUIVAR) === 3 && vezes(PREVIAS) === 3,
       { arquivar: vezes(ARQUIVAR), previas: vezes(PREVIAS) })
   } finally {
     Date.now = relogioReal
@@ -362,6 +410,14 @@ async function rodar() {
     espiao.logs.error.some((a) => JSON.stringify(a).includes('registry')), espiao.logs.error)
 
   // ── onClose para o relógio ───────────────────────────────────────────────
+  const servidor = require('node:fs').readFileSync(path.resolve(__dirname, '../../../../packages/api/src/server.ts'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '')
+  const iGancho = servidor.indexOf('prepararAgendadorPortalSuporte(app)')
+  const iListen = servidor.indexOf('await app.listen(')
+  const iLiga = servidor.indexOf('iniciarAgendadorPortalSuporte(app)')
+  ok('o server.ts registra o gancho antes do listen e liga o relógio depois',
+    iGancho > 0 && iGancho < iListen && iListen < iLiga, { iGancho, iListen, iLiga })
+
   await espiao.hooks.onClose()
   ok('fechar a API para o relógio', espiao.paradas > 0, espiao.paradas)
 
