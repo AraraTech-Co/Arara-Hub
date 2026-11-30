@@ -1,5 +1,5 @@
 // registrar.mjs contra Postgres REAL (schema da API). Exige CG_PG_URL de um banco local descartável.
-//   CG_PG_URL=postgresql://...@127.0.0.1:PORTA/postgres node --test scripts/central-gestao/testes/registrar*.test.mjs
+//   CG_PG_URL=postgresql://...@127.0.0.1:PORTA/cg_teste node --test scripts/central-gestao/testes/registrar*.test.mjs
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

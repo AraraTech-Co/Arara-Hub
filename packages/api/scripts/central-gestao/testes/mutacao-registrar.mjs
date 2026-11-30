@@ -1,4 +1,5 @@
-// Mutação do registrador. Rode numa CÓPIA do repositório (altera e restaura os arquivos), com CG_PG_URL.
+// Mutação do registrador. Rode numa CÓPIA do repositório (altera e restaura os arquivos), com CG_PG_URL
+// do banco local cg_teste: outro banco reprova na base, antes de conectar e de mutar.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
