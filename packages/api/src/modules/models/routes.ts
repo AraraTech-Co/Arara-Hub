@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { canAccessApp, forbidden, requireActor } from '../../lib/auth.js'
 import { invalidarModelsDoApp } from '../../lib/models-cache.js'
 import { namespacedModelName, shortModelName } from '../../lib/models.js'
+import { nomeDeModelReservado } from '../../lib/reserved-models.js'
 
 const modelSchema = z.object({
   name: z
@@ -42,6 +43,10 @@ export const modelRoutes: FastifyPluginAsync = async (app) => {
     const found = await app.prisma.app.findUnique({ where: { slug } })
     if (!found) return reply.status(404).send({ error: 'App not found' })
     if (!canAccessApp(actor, found)) return forbidden(reply)
+
+    if (nomeDeModelReservado((request.body as { name?: unknown } | null | undefined)?.name)) {
+      return reply.status(400).send({ error: 'Reserved model name' })
+    }
 
     const parsed = modelSchema.safeParse(request.body)
     if (!parsed.success) {
@@ -113,9 +118,17 @@ export const modelRoutes: FastifyPluginAsync = async (app) => {
       return reply.status(400).send({ error: 'Invalid body', details: parsed.error.flatten() })
     }
 
+    // Decodifica como `resolveModelDef`, para conferir o mesmo nome que será procurado.
+    if (nomeDeModelReservado(decodeURIComponent(name))) {
+      return reply.status(400).send({ error: 'Reserved model name' })
+    }
+
     const existing = await resolveModelDef(app.prisma, found.id, found.slug, name)
     if (!existing) {
       return reply.status(404).send({ error: 'Model not found' })
+    }
+    if (nomeDeModelReservado(existing.name)) {
+      return reply.status(400).send({ error: 'Reserved model name' })
     }
 
     let model
