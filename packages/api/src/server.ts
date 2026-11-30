@@ -22,7 +22,7 @@ import { restoreAllHosts } from './lib/hosting.js'
 import { BODY_LIMIT_BYTES } from './plugins/raw-body.js'
 import { registerAllStaticApps } from './apps/register-all.js'
 import { listRegisteredSlugs } from './lib/static-registry.js'
-import { iniciarAgendadorPortalSuporte } from './apps/portal-suporte/agendador.js'
+import { iniciarAgendadorPortalSuporte, prepararAgendadorPortalSuporte } from './apps/portal-suporte/agendador.js'
 
 const port = Number(process.env.PORT ?? 4100)
 const host = process.env.HOST ?? '0.0.0.0'
@@ -96,6 +96,9 @@ async function main() {
   await app.register(hostingRoutes, { prefix: '/v1/apps' })
   await app.register(runtimeRoutes, { prefix: '/v1/r' })
   await app.register(hostingProxyRoutes, { prefix: '/h' })
+
+  // Antes do listen: depois dele o Fastify recusa gancho novo.
+  prepararAgendadorPortalSuporte(app)
 
   await app.listen({ port, host })
   app.log.info(
