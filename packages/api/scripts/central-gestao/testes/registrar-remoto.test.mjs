@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -19,12 +19,13 @@ function cena() {
   const exe = (n, c) => fs.writeFileSync(path.join(bin, n), '#!/bin/bash\n' + c, { mode: 0o755 });
   exe('ssh', 'n=$(cat "$D/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$D/n"; [ "${FALHA_SSH:-}" = "$n" ] && exit 255; echo "${@:4}" >> "$D/cmds"; exec bash -c "${*:4}"');
   exe('docker', `a=("$@"); while [ "\${a[0]}" != arara-platform-prd ]; do a=("\${a[@]:1}"); done; a=("\${a[@]:1}")
-if [ "\${a[0]}" = node ]; then cat > "$D/recebido"; ls "$D/app/${NOME}" > "$D/visto"; echo "\${a[*]}" > "$D/node"; exit \${FALHA_NODE:-0}; fi
+if [ "\${a[0]}" = node ]; then cat > "$D/recebido"; ls "$D/app/${NOME}" > "$D/visto"; [ -n "\${PAUSA:-}" ] && sleep 8; echo "\${a[*]}" > "$D/node"; exit \${FALHA_NODE:-0}; fi
 c="\${a[2]}"; [ -n "\${FALHA_RM:-}" ] && c="\${c/rm -rf/true}"; exec sh -c "\${c//\\/app/$D/app}"`);
-  const roda = (passo, env = {}) => spawnSync('bash', [SH, passo], { encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH, D: d, SSH_CONFIG: '/x', NOME, PESSOAS: LISTA, APLICAR: 'false', ...env } });
+  const base = { ...process.env, PATH: bin + ':' + process.env.PATH, D: d, SSH_CONFIG: '/x', NOME, PESSOAS: LISTA, APLICAR: 'false' };
+  const roda = (passo, env = {}) => spawnSync('bash', [SH, passo], { encoding: 'utf8', env: { ...base, ...env } });
   const contem = () => spawnSync('grep', ['-rl', 'segredo@x.test', app], { encoding: 'utf8' }).stdout.trim();
   const le = (f) => fs.readFileSync(path.join(d, f), 'utf8');
-  return { d, app, roda, contem, le };
+  return { d, app, roda, contem, le, env: base };
 }
 test('executar: lista chega só por stdin e nunca vira arquivo no contêiner', () => {
   const c = cena();
@@ -50,6 +51,19 @@ test('queda em qualquer conexão reprova e não deixa a lista para trás', () =>
     assert.notEqual(c.roda('executar', { FALHA_SSH: n }).status, 0);
     assert.equal(c.contem(), '');
     assert.equal(c.roda('limpar').status, 0);
+    assert.deepEqual(fs.readdirSync(c.app), []);
+  }
+});
+test('cancelamento no meio: nada pessoal fica e a limpeza remove o código', async () => {
+  for (const sinal of ['SIGINT', 'SIGTERM', 'SIGKILL']) {
+    const c = cena();
+    const p = spawn('bash', [SH, 'executar'], { env: { ...c.env, PAUSA: '1' }, stdio: 'ignore', detached: true });
+    for (let i = 0; i < 100 && !fs.existsSync(path.join(c.d, 'visto')); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(fs.existsSync(path.join(c.d, 'visto')), 'estava no meio');
+    process.kill(-p.pid, sinal);
+    await new Promise((r) => (p.exitCode !== null || p.signalCode ? r() : p.on('exit', r)));
+    assert.equal(c.contem(), '');
+    assert.equal(c.roda('limpar').status, 0, sinal);
     assert.deepEqual(fs.readdirSync(c.app), []);
   }
 });

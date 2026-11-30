@@ -10,7 +10,9 @@ const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.resolve(AQUI, '../registrar.mjs');
 const { registrar, validarPessoas } = await import(SCRIPT);
 const URL_PG = process.env.CG_PG_URL || '';
-const pula = URL_PG ? false : 'sem CG_PG_URL (banco local descartável)';
+// Sem banco a suíte REPROVA; pular exige CG_SEM_PG=1 explícito.
+if (!URL_PG && process.env.CG_SEM_PG !== '1') throw new Error('defina CG_PG_URL (banco local descartável) ou CG_SEM_PG=1');
+const pula = URL_PG ? false : 'CG_SEM_PG=1';
 let db;
 if (URL_PG) {
   if (!['127.0.0.1', 'localhost'].includes(new URL(URL_PG).hostname)) throw new Error('CG_PG_URL tem de ser local');
@@ -26,6 +28,7 @@ beforeEach(async () => {
   await conta('u-errada', 'joaoXsilva@x.test', 'active', 9);
   await conta('u-dono', 'joao_silva@x.test');
   await conta('u-b', 'B@x.test');
+  await conta('cabcdefghcidadao', 'fora@x.test');
 });
 const dono = (x = {}) => ({ userId: 'u-dono', email: 'joao_silva@x.test', name: 'Dona', role: 'admin', dono: true, ...x });
 const b = (x = {}) => ({ userId: 'u-b', email: 'b@x.test', name: 'B', role: 'membro', ...x });
@@ -93,17 +96,40 @@ t('papel existente só muda com trocarPapel', async () => {
   await roda([dono(), b({ trocarPapel: true })]);
   assert.deepEqual([await papel('u-b'), (await perfil('u-b')).data.role], ['user', 'membro']);
 });
-t('quem tem acesso fora da lista aparece e não é removido', async () => {
-  await roda([dono(), b()]);
-  const antes = await tudo();
-  const log = await roda([dono()]);
-  assert.deepEqual(log.filter((l) => l.startsWith('FORA')), ['FORA DA LISTA com acesso: userId u-b']);
-  assert.equal(await tudo(), antes);
-  await db.appMembership.deleteMany({ where: { userId: 'u-b' } });
-  assert.ok((await roda([dono()])).some((l) => l.includes('userId u-b')), 'só perfil ativo também aparece');
-  await db.modelRecord.deleteMany({ where: { data: { path: ['id'], equals: 'u-b' } } });
-  await db.appMembership.create({ data: { userId: 'u-b', appId: (await db.app.findFirst()).id, role: 'user' } });
-  assert.ok((await roda([dono()])).some((l) => l.includes('userId u-b')), 'só membership também aparece');
+t('quem tem acesso fora da lista aparece, sem id inteiro, e não é removido', async () => {
+  const fora = 'cabcdefghcidadao';
+  await roda([dono(), { userId: fora, email: 'fora@x.test', name: 'F', role: 'membro' }]);
+  const confere = async () => {
+    const antes = await tudo();
+    const log = await roda([dono()]);
+    assert.deepEqual(log.filter((l) => l.startsWith('FORA')), ['FORA DA LISTA com acesso: conta …adao']);
+    assert.doesNotMatch(log.join(), /cabcdefgh|fora@/);
+    assert.equal(await tudo(), antes);
+  };
+  await confere();
+  const appId = (await db.app.findFirst()).id;
+  await db.appMembership.deleteMany({ where: { userId: fora } });
+  await confere(); // só perfil ativo
+  await db.modelRecord.deleteMany({ where: { data: { path: ['id'], equals: fora } } });
+  await db.appMembership.create({ data: { userId: fora, appId, role: 'user' } });
+  await confere(); // só membership
+});
+for (const [certo, errado] of [['a_b@x.test', 'aXb@x.test'], ['a%b@x.test', 'aZZb@x.test'], ['a\\_b@x.test', 'a_b@x.test']]) {
+  for (const ehDono of [true, false]) {
+    t(`e-mail ${certo} não alcança ${errado} (${ehDono ? 'dono' : 'membro'})`, async () => {
+      await conta('u-e', errado, 'active', 9);
+      await conta('u-c', certo);
+      const lista = (id) => ehDono ? [dono({ userId: id, email: certo })] : [dono(), b({ userId: id, email: certo })];
+      await paraSemGravar(lista('u-e'), /mesma conta/);
+      await roda(lista('u-c'));
+      assert.deepEqual([await papel('u-e'), await perfil('u-e')], [undefined, null]);
+      assert.equal(await papel('u-c'), ehDono ? 'admin' : 'user');
+    });
+  }
+}
+t('caixa diferente é a mesma conta', async () => {
+  await roda([dono({ email: 'JOAO_Silva@X.test' }), b()]);
+  assert.equal(await papel('u-dono'), 'admin');
 });
 t('schema mudado atualiza e sobe a versão', async () => {
   await roda([dono()]);

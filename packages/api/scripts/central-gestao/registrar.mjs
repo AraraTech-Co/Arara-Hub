@@ -11,7 +11,7 @@
  * - A conta é lida pelo userId e o e-mail gravado tem de ser idêntico; divergência para tudo.
  * - Perfil inativo só volta com "reativar"; papel existente só muda com "trocarPapel".
  * - Quem tem acesso e não está na lista é mostrado, nunca removido.
- * A saída não traz e-mail, nome nem id de quem está na lista.
+ * A saída não traz e-mail, nome nem id inteiro de ninguém.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -147,7 +147,7 @@ async function executar(db, pessoas, aplicar) {
     const ms = await db.appMembership.findMany({ where: { appId: app.id }, select: { userId: true } })
     const ps = await db.modelRecord.findMany({ where: { appId: app.id, modelName: PERFIL, data: { path: ['active'], equals: true } } })
     const fora = new Set([...ms.map((m) => m.userId), ...ps.map((r) => String(r.data.id))].filter((id) => !naLista.has(id)))
-    for (const id of fora) log.push(`FORA DA LISTA com acesso: userId ${id}`)
+    for (const id of fora) log.push(`FORA DA LISTA com acesso: conta …${id.slice(-4)}`)
     if (!fora.size) log.push('fora da lista com acesso: ninguém')
   }
   log.push(aplicar ? 'GRAVADO.' : 'SIMULAÇÃO: nada foi gravado.')

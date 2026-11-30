@@ -153,7 +153,7 @@ for (const [nome, de, para, onde] of MUTANTES) {
     env = { [e.env]: alvoExt };
   }
   if (!total) { naoAplicados.push(nome); continue; }
-  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...arquivos], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...arquivos], { env: { ...process.env, CG_SEM_PG: process.env.CG_PG_URL ? '' : '1', ...env }, encoding: 'utf8' });
   const falhas = [...r.stdout.matchAll(/^not ok \d+ - (.+)$/gm)].map((m) => m[1]).filter((n) => !n.endsWith('.mjs'));
   if (r.status !== 0 && falhas.length) {
     mortos += 1;
