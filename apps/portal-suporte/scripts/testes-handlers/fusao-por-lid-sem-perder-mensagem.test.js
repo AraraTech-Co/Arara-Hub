@@ -89,8 +89,7 @@ const BLOCO_ANTIGO = `        try {
 // (o `} catch (e) {}` que fecha este bloco já está em FIM, logo abaixo, e é compartilhado)
 const cod = codigoDe('485 whatsapp POST /whatsapp/inbound')
 const INI = '        try {\n          // A conversa duplicada só é APAGADA depois de PROVAR'
-// A prévia da união (30/11/2026, wa-previa-gravar.py) é gravada depois do laço.
-const FIM = '        } catch (e) {}\n      }\n      if (_previaDaUniao) await _gravarPrevia(ctx, open.id, _previaDaUniao);\n    }\n    // Re-identify if still blank'
+const FIM = '        } catch (e) {}\n      }\n    }\n    // Re-identify if still blank'
 const a = cod.indexOf(INI), b = cod.indexOf(FIM)
 const blocoOk = a >= 0 && b > a
 const NOVO = compilar(cod)

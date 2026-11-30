@@ -322,7 +322,7 @@ const MUTACOES = [
 // Âncora errada já colocou rota DENTRO do cabeçalho do arquivo uma vez, e nada
 // disso aparece olhando só o handler editado: o número de rotas tem de ser o
 // mesmo, e TODOS os literais do arquivo ainda têm de compilar.
-const ROTAS_ESPERADAS = 517 // +1: GET /tickets/resumo-gestao (Central de Gestão); +1: POST /whatsapp/manutencao/arquivar; +1: POST /whatsapp/manutencao/previas
+const ROTAS_ESPERADAS = 516 // +1: GET /tickets/resumo-gestao (Central de Gestão); +1: POST /whatsapp/manutencao/arquivar
 
 function todosOsLiterais() {
   const s = fs.readFileSync(ARQ, 'utf8')
