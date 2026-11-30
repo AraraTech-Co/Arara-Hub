@@ -9,6 +9,8 @@ export interface FilterConfig {
   escalatedFilter: boolean
   /** Origem do chamado. Presets antigos não têm — valem como 'all'. */
   sourceFilter?:   string
+  /** Tag escolhida. Presets antigos não têm — valem como nenhuma. */
+  tagFilter?:      string
 }
 
 export interface SavedFilter {

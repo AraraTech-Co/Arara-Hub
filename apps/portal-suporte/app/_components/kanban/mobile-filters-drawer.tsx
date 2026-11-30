@@ -38,6 +38,10 @@ interface MobileFiltersDrawerProps {
   escalatedFilter: boolean
   sourceFilter: string
   setSourceFilter: (value: string) => void
+  /** Tags em uso no quadro; `tagFilter` vazio = todas. */
+  tags: string[]
+  tagFilter: string
+  setTagFilter: (value: string) => void
   setEscalatedFilter: (v: boolean) => void
   // sort
   sortBy: SortBy
@@ -75,6 +79,7 @@ export function MobileFiltersDrawer({
   companies, companyFilter, setCompanyFilter,
   escalatedFilter, setEscalatedFilter,
   sourceFilter, setSourceFilter,
+  tags, tagFilter, setTagFilter,
   sortBy, onSortBy, sortDir, onSortDir,
   onRefresh, onWizard, onClearAll,
   refreshing = false,
@@ -193,6 +198,24 @@ export function MobileFiltersDrawer({
                   ))}
                 </SelectContent>
               </Select>
+
+              {/* Tag */}
+              {(tags.length > 0 || tagFilter !== '') && (
+                <Select
+                  value={tagFilter ? `tag:${tagFilter}` : 'all'}
+                  onValueChange={(v) => setTagFilter(v === 'all' ? '' : v.slice('tag:'.length))}
+                >
+                  <SelectTrigger aria-label="Filtrar por tag" className="h-9 w-full text-sm border-border bg-background">
+                    <SelectValue placeholder="Tag" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todas as tags</SelectItem>
+                    {tags.map((t) => (
+                      <SelectItem key={t} value={`tag:${t}`}>{t}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
 
               {/* Escalado */}
               <button

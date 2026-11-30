@@ -60,6 +60,7 @@ import { isValidTransition } from '@/lib/ticket-transitions';
 import { verify } from '@/lib/auth';
 import { useFilters, type FilterConfig } from '@/hooks/use-filters';
 import { ticketsApi } from '@/lib/api/tickets';
+import { opcoesDeTag, passaNoFiltroDeTag } from '@/lib/tickets/tags';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -210,6 +211,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
   const [companyFilter, setCompanyFilter]   = useState(searchParams.get('company') ?? 'all');
   const [escalatedFilter, setEscalatedFilter] = useState(searchParams.get('escalated') === 'true');
   const [sourceFilter, setSourceFilter]     = useState(searchParams?.get('source') ?? 'all');
+  const [tagFilter, setTagFilter]           = useState(searchParams?.get('tag') ?? '');
   const [groupBy, setGroupBy] = useState<'status' | 'company' | 'team' | 'assignee'>('status');
 
   // Sort state — persisted in URL
@@ -222,7 +224,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
   const [savingPreset, setSavingPreset]     = useState(false);
 
   const currentFilterConfig = (): FilterConfig => ({
-    agentFilter, priorityFilter, slaFilter, search, companyFilter, escalatedFilter, sourceFilter,
+    agentFilter, priorityFilter, slaFilter, search, companyFilter, escalatedFilter, sourceFilter, tagFilter,
   });
 
   // applyPreset uses the handler refs — defined after handlers are created
@@ -241,7 +243,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     } finally {
       setSavingPreset(false);
     }
-  }, [savePresetName, agentFilter, priorityFilter, slaFilter, search, companyFilter, escalatedFilter, sourceFilter]);
+  }, [savePresetName, agentFilter, priorityFilter, slaFilter, search, companyFilter, escalatedFilter, sourceFilter, tagFilter]);
 
   // Bulk selection
   const [selectedIds, setSelectedIds]     = useState<Set<string>>(new Set());
@@ -338,10 +340,12 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
   const handleCompanyFilter   = (v: string)   => { setCompanyFilter(v);   updateUrl('company', v); };
   const handleEscalatedFilter = (v: boolean)  => { setEscalatedFilter(v); updateUrl('escalated', v ? 'true' : ''); };
   const handleSourceFilter    = (v: string)   => { setSourceFilter(v);    updateUrl('source', v); };
+  const handleTagFilter       = (v: string)   => { setTagFilter(v);       updateUrl('tag', v); };
   const handleSortBy          = (v: SortBy)   => { setSortBy(v);          updateUrl('sort', v === 'position' ? '' : v); };
   const handleSortDir         = (v: SortDir)  => { setSortDir(v);         updateUrl('dir', v === 'asc' ? '' : v); };
 
   applyPresetRef.current = (config: FilterConfig) => {
+    handleTagFilter(config.tagFilter ?? '');
     handleAgentFilter(config.agentFilter ?? 'all');
     handlePriorityFilter(config.priorityFilter ?? 'all');
     handleSlaFilter(config.slaFilter ?? 'all');
@@ -359,6 +363,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     setCompanyFilter('all');
     setEscalatedFilter(false);
     setSourceFilter('all');
+    setTagFilter('');
     setSortBy('position');
     setSortDir('asc');
     // Com a barra final, igual ao updateUrl: sem ela isto remonta a rota.
@@ -613,6 +618,8 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     return lista;
   }, [tickets, cadastradas, indice, companyFilter]);
 
+  const tagsDoFiltro = useMemo(() => opcoesDeTag(tickets, tagFilter), [tickets, tagFilter]);
+
   const filteredTickets = useMemo(() => tickets.filter((t) => {
     if (HIDDEN_FROM_BOARD.has(t.status)) return false;
     if (search) {
@@ -652,8 +659,9 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     if (escalatedFilter && !t.sla?.escalated) return false;
     // Chamado antigo nasceu antes do campo existir e vale como portal.
     if (sourceFilter !== 'all' && (t.source ?? 'portal') !== sourceFilter) return false;
+    if (!passaNoFiltroDeTag(t.tags, tagFilter)) return false;
     return true;
-  }), [tickets, search, companyFilter, indice, agentFilter, priorityFilter, slaFilter, escalatedFilter, sourceFilter]);
+  }), [tickets, search, companyFilter, indice, agentFilter, priorityFilter, slaFilter, escalatedFilter, sourceFilter, tagFilter]);
 
   // Sort helper — aplicado sobre os tickets já filtrados por coluna
   const applySortToColumn = useCallback((colTickets: KanbanTicket[]) => {
@@ -973,6 +981,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     companyFilter !== 'all',
     escalatedFilter,
     sourceFilter !== 'all',
+    tagFilter !== '',
     search !== '',
   ].filter(Boolean).length;
 
@@ -1053,6 +1062,9 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
             setEscalatedFilter={handleEscalatedFilter}
             sourceFilter={sourceFilter}
             setSourceFilter={handleSourceFilter}
+            tags={tagsDoFiltro}
+            tagFilter={tagFilter}
+            setTagFilter={handleTagFilter}
             sortBy={sortBy}
             onSortBy={handleSortBy}
             sortDir={sortDir}
@@ -1093,6 +1105,9 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
           setEscalatedFilter={handleEscalatedFilter}
           sourceFilter={sourceFilter}
           setSourceFilter={handleSourceFilter}
+          tags={tagsDoFiltro}
+          tagFilter={tagFilter}
+          setTagFilter={handleTagFilter}
           onClearAll={handleClearAll}
         />
       </div>

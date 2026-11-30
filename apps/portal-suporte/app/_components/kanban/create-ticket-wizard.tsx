@@ -30,6 +30,7 @@ import { procurarClientePorWhatsapp, type ClienteCadastrado } from '@/lib/api/co
 import { CompanySelector } from './company-selector';
 import type { CompanySelectionUpdate } from './company-selector';
 import { ticketsApi } from '@/lib/api/tickets';
+import { juntarTags } from '@/lib/tickets/tags';
 import { kbApi } from '@/lib/api/kb';
 import { StepperHeader } from './wizard/stepper-header';
 import { Field } from './wizard/field';
@@ -224,11 +225,12 @@ export function CreateTicketWizard({
 
   // ── Tag helpers ──────────────────────────────────────────────────────────
   const addTag = () => {
-    const parts = form.tagInput.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
-    const newTags = parts.filter(t => !form.tags.includes(t));
-    if (newTags.length) setForm(prev => ({ ...prev, tags: [...prev.tags, ...newTags] }));
-    set('tagInput', '');
+    setForm(prev => ({ ...prev, tags: juntarTags(prev.tags, prev.tagInput), tagInput: '' }));
   };
+
+  // O que está escrito no campo conta como tag, mesmo sem Enter nem "+": é o
+  // que a revisão mostra e o que se grava.
+  const tagsFinais = juntarTags(form.tags, form.tagInput);
 
   const removeTag = (tag: string) =>
     setForm(prev => ({ ...prev, tags: prev.tags.filter(t => t !== tag) }));
@@ -365,7 +367,7 @@ export function CreateTicketWizard({
         title: form.title.trim(),
         description: finalDescription,
         priority: form.priority,
-        tags: form.tags,
+        tags: tagsFinais,
         company_name: form.company_name.trim(),
         is_public: form.is_public,
       };
@@ -1216,7 +1218,7 @@ export function CreateTicketWizard({
             </button>
           </div>
           <ReviewRow label="Arquivos"   value={form.files.length > 0 ? `${form.files.length} arquivo${form.files.length !== 1 ? 's' : ''}` : ''} />
-          <ReviewRow label="Tags"       value={form.tags.join(', ')} />
+          <ReviewRow label="Tags"       value={tagsFinais.join(', ')} />
         </div>
 
         {/* Section: SLA & Agenda */}

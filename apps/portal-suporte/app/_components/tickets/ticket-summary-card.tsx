@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { araraFetch } from '@/lib/arara/client'
 import { formatDate } from '@/lib/utils'
+import { tagsDoChamado } from '@/lib/tickets/tags'
 
 type Row = Record<string, unknown>
 
@@ -96,6 +97,8 @@ export function TicketSummaryCard({
     }
   }
 
+  const tags = tagsDoChamado(ticket.tags)
+
   const badges = [
     str(ticket.priority) ? getPriorityLabel(str(ticket.priority)) : '',
     ORIGEM[str(ticket.source)] || str(ticket.source),
@@ -128,10 +131,10 @@ export function TicketSummaryCard({
       <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Campo rotulo="Empresa" valor={str(ticket.company_name)} />
         <Campo rotulo="Solicitante" valor={str(ticket.requester)} />
-        {/* Vínculo Usuário/Unidade ainda não existe no chamado — entra com a
-            reestruturação de cadastros (Cliente/Servidor → Unidade → Usuário). */}
+        {/* O vínculo com o usuário do cadastro ainda não existe no chamado —
+            entra com a reestruturação de cadastros. */}
         <Campo rotulo="Usuário (cadastro)" valor="" />
-        <Campo rotulo="Unidade" valor="" />
+        <Campo rotulo="Unidade" valor={str(ticket.unit_name)} />
         <Campo rotulo="Responsável" valor={str(assigneeName)} />
         <Campo rotulo="Categoria" valor={str(ticket.category)} />
         <Campo rotulo="Cadastro em" valor={humano(ticket.created_at)} />
@@ -155,6 +158,22 @@ export function TicketSummaryCard({
 
         <Campo rotulo="Atualizado em" valor={humano(ticket.updated_at)} />
       </div>
+
+      {tags.length > 0 && (
+        <div className="mt-5">
+          <p className="mb-2 text-sm font-semibold text-foreground">Tags</p>
+          <ul className="flex flex-wrap gap-2">
+            {tags.map((t) => (
+              <li
+                key={t}
+                className="max-w-full break-words rounded-full bg-muted px-3 py-1 text-sm text-muted-foreground"
+              >
+                {t}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Descrição */}
       <div className="mt-5">
