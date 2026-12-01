@@ -38,6 +38,7 @@ import {
 import { EmptyState } from '@/components/ui/empty-state'
 import { companiesApi } from '@/lib/api/companies'
 import { usersApi, type UserProfile as Profile, type UserRole, type StaffPosition } from '@/lib/api/users'
+import { avisoDaDesativacao } from '@/lib/membro-desativado'
 import { FEATURE_GRANTS } from '@/lib/auth/feature-grants'
 import { useAuth } from '@/lib/arara/AuthProvider'
 import { AdicionarMembroDialog } from './adicionar-membro-dialog'
@@ -391,12 +392,11 @@ export function UsersManager({ audience }: Props) {
     setSaving(true)
     try {
       const r = await usersApi.setActive(deleteUser.id, false)
-      const n = r?.data?.chamados_liberados ?? 0
+      const aviso = avisoDaDesativacao(r?.data)
       toast({
         title: 'Membro desativado',
-        description: n
-          ? `${n} ${n === 1 ? 'chamado voltou' : 'chamados voltaram'} para a fila sem responsável.`
-          : 'Não havia chamado atribuído a essa pessoa.',
+        description: aviso.texto,
+        ...(aviso.alerta ? { variant: 'destructive' as const } : {}),
       })
       setDeleteUser(null)
       loadUsers()
