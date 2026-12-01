@@ -163,7 +163,7 @@ async function escalar() {
   campos(k, r.h[0], 'ajuda')
   igual(k + 'evento, sino e resposta de sempre', [r.log.map((l) => [l.action, l.user_id]), r.avisos, Object.keys(r.corpo)], [[['ticket_escalated', 'ana']], [['bia', 'Chamado escalado para você']], ['success', 'data']])
   r = await chamar(ESCALAR, { ...SESSAO, ticket: { assigned_to: 'leo' }, body })
-  igual(k + 'autor pela sessão, e evento e sino não mudam', [par(r), r.log[0].user_id, r.avisos], [[['t1', 'leo', 'bia', 'caio']], 'bia', []])
+  igual(k + 'autor pela sessão no registro e no evento, e quem recebe é avisado', [par(r), r.log[0].user_id, r.avisos], [[['t1', 'leo', 'bia', 'caio']], 'caio', [['bia', 'Chamado escalado para você']]])
   r = await chamar(ESCALAR, { headers: SESSAO.headers, ticket: { assigned_to: 'leo' }, body })
   igual(k + 'com login vale o login', par(r), [['t1', 'leo', 'bia', 'ana']])
   r = await chamar(ESCALAR, { ticket: { assigned_to: 'bia' }, body })
