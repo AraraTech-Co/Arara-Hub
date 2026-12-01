@@ -14,7 +14,7 @@
 // mudaram de contrato.
 // =============================================================================
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Loader2 } from 'lucide-react'
@@ -30,10 +30,14 @@ import { TicketAttachments, type AttachmentItem } from '@/components/tickets/tic
 import { TicketTimeline } from '@/components/tickets/ticket-timeline'
 import { TicketInternalComments } from '@/components/tickets/ticket-internal-comments'
 import { companiesApi } from '@/lib/api/companies'
+import { carregarFicha } from '@/lib/tickets/carregar-ficha'
 import { ehAgenteAtivo } from '@/lib/arara/auth-storage'
 import type { DevDoChamado } from '@/lib/dev-do-chamado'
 
 type Row = Record<string, unknown>
+
+/** O que a ficha busca além do chamado. */
+type Parte = 'mensagens' | 'pessoas' | 'empresas' | 'anexos' | 'coResponsaveis'
 
 /** Perfil como a plataforma devolve em /profiles. */
 interface ProfileRow {
@@ -74,34 +78,28 @@ export default function AdminTicketViewPage() {
   // Muda quando o responsável (ou outra ação) é salvo: o histórico relê.
   const [versaoDoHistorico, setVersaoDoHistorico] = useState(0)
 
+  // Partes que já chegaram. Seção sem a parte dela fica como "carregando": vazio
+  // diria "sem responsável" ou "sem anexo" de um chamado que tem.
+  const [prontas, setProntas] = useState<Partial<Record<Parte, true>>>({})
+  const tem = (...nomes: Parte[]) => nomes.every((n) => prontas[n])
+  const leitura = useRef(0)
+  // A edição só monta quando é aberta: montada, ela busca as conversas do
+  // WhatsApp e as sugestões da base, que a ficha fechada não usa. Depois de
+  // aberta fica montada, para não perder o que a pessoa digitou.
+  const [edicaoAberta, setEdicaoAberta] = useState(false)
+
   const load = useCallback(async () => {
+    const minha = ++leitura.current
+    const vigente = () => minha === leitura.current
     if (!id || id === '_') {
       setLoading(false)
       return
     }
     setError('')
-    try {
-      // O ticket é o único obrigatório; o resto é contexto e não pode derrubar a
-      // tela se uma rota falhar (ex.: anexos indisponíveis).
-      const t = await arara.ticket(id)
-      setTicket(t)
-
-      const [msgs, profs, comps, atts] = await Promise.all([
-        araraFetch.get(`/api/tickets/${id}/messages`).catch(() => []),
-        araraFetch.get('/api/profiles').catch(() => []),
-        // Pelo cliente da API, não por fetch cru: é ele que aplica as duas
-        // regras do cadastro — pedir tudo (o padrão da rota é 50) e devolver
-        // só as cadastradas, sem as 122 de legado. Ver lib/api/companies.ts.
-        companiesApi.list().then((r) => r.data ?? []).catch(() => []),
-        araraFetch.get(`/api/tickets/${id}/attachments`).catch(() => []),
-      ])
-      // Co-responsáveis vivem numa rota própria — a listagem do chamado não os
-      // traz, e sem eles o card de ações abre o seletor sempre vazio.
-      setCoResponsaveis(rows(await araraFetch.get(`/api/tickets/${id}/co-assignees`).catch(() => [])))
-
-      setMessages(rows(msgs))
-      setAgents(
-        rows(profs)
+    const guardar: Record<Parte, (valor: unknown) => void> = {
+      mensagens: (v) => setMessages(rows(v)),
+      pessoas: (v) => setAgents(
+        rows(v)
           // `support` é agente de suporte e precisa poder ser responsável.
           .filter((p) => ehAgenteAtivo(p))
           .map((p) => ({
@@ -110,18 +108,49 @@ export default function AdminTicketViewPage() {
             email: String(p.email || ''),
             role: String(p.role || ''),
           })),
-      )
-      setCompanies(
-        rows(comps)
+      ),
+      empresas: (v) => setCompanies(
+        rows(v)
           .map((c) => String(c.name || c.company_name || ''))
           .filter(Boolean),
-      )
-      setAttachments(rows(atts) as unknown as AttachmentItem[])
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Não foi possível carregar o chamado.')
-    } finally {
-      setLoading(false)
+      ),
+      anexos: (v) => setAttachments(rows(v) as unknown as AttachmentItem[]),
+      // Co-responsáveis vivem numa rota própria — a listagem do chamado não os
+      // traz, e sem eles o card de ações abre o seletor sempre vazio.
+      coResponsaveis: (v) => setCoResponsaveis(rows(v)),
     }
+    try {
+      await carregarFicha<Parte>(() => arara.ticket(id), {
+        mensagens: () => araraFetch.get(`/api/tickets/${id}/messages`),
+        pessoas: () => araraFetch.get('/api/profiles'),
+        // Pelo cliente da API, não por fetch cru: é ele que aplica as duas
+        // regras do cadastro — pedir tudo (o padrão da rota é 50) e devolver
+        // só as cadastradas, sem as 122 de legado. Ver lib/api/companies.ts.
+        empresas: () => companiesApi.list().then((r) => r.data ?? []),
+        anexos: () => araraFetch.get(`/api/tickets/${id}/attachments`),
+        coResponsaveis: () => araraFetch.get(`/api/tickets/${id}/co-assignees`),
+      }, {
+        vigente,
+        ticket: (t) => { setTicket(t); setLoading(false) },
+        parte: (nome, valor) => {
+          guardar[nome](valor)
+          setProntas((antes) => ({ ...antes, [nome]: true }))
+        },
+      })
+    } catch (e) {
+      if (vigente()) setError(e instanceof Error ? e.message : 'Não foi possível carregar o chamado.')
+    } finally {
+      if (vigente()) setLoading(false)
+    }
+  }, [id])
+
+  // Outro chamado na mesma tela começa do zero: sem isto, as seções mostrariam
+  // por um instante as mensagens e os anexos do anterior.
+  useEffect(() => {
+    setLoading(true)
+    setTicket(null)
+    setProntas({})
+    setEdicaoAberta(false)
   }, [id])
 
   useEffect(() => {
@@ -129,8 +158,9 @@ export default function AdminTicketViewPage() {
   }, [load])
 
   // O ticket traz `assigned_to` como id; a ficha mostra o nome.
-  const assigneeName =
-    agents.find((a) => a.id === String(ticket?.assigned_to || ''))?.full_name ?? null
+  const assigneeName = !tem('pessoas') && ticket?.assigned_to
+    ? 'Carregando…'
+    : agents.find((a) => a.id === String(ticket?.assigned_to || ''))?.full_name ?? null
 
   // A API devolve `assigned_to` como id cru; o card de ações espera o objeto
   // com nome. Sem resolver aqui, o campo Responsável abre em branco mesmo
@@ -212,19 +242,22 @@ export default function AdminTicketViewPage() {
 
         {/* Edição completa (status, prioridade, responsável, empresa…). Fica
             recolhida para a ficha acima ser o que se lê primeiro. */}
-        <details className="rounded-2xl border border-border bg-card">
+        <details
+          className="rounded-2xl border border-border bg-card"
+          onToggle={(e) => { if (e.currentTarget.open) setEdicaoAberta(true) }}
+        >
           <summary className="cursor-pointer select-none px-5 py-3 text-sm font-semibold text-foreground">
             Editar chamado
           </summary>
           <div className="border-t border-border p-2">
-            <AdminTicketDetails
+            {!edicaoAberta ? null : tem('pessoas', 'empresas') ? <AdminTicketDetails
               ticket={ticket as never}
               agents={agents}
               companies={companies}
               userRole={userRole}
               ocultarAcoes
               onSaved={load}
-            />
+            /> : <Carregando />}
           </div>
         </details>
 
@@ -232,7 +265,7 @@ export default function AdminTicketViewPage() {
             SEMPRE visíveis. Estavam dentro de "Editar chamado", escondidos
             atrás de um clique, no espaço que o checklist ocupava sem uso. */}
         <div className="grid gap-4 lg:grid-cols-2">
-          {ticketParaAcoes && (
+          {!tem('pessoas', 'coResponsaveis') ? <Carregando /> : ticketParaAcoes && (
             <TicketActionsCard
               ticket={ticketParaAcoes}
               agents={agents}
@@ -243,29 +276,37 @@ export default function AdminTicketViewPage() {
           <TicketTimeline ticketId={id} versao={versaoDoHistorico} />
         </div>
 
-        <TicketAttachments
+        {tem('anexos') ? <TicketAttachments
           ticketId={id}
           attachments={attachments}
           canUpload
           canDelete
-        />
+        /> : <Carregando />}
 
-        <TicketInternalComments
+        {tem('mensagens') ? <TicketInternalComments
           ticketId={id}
           comments={internas as never}
           currentUserId={currentUserId}
           // Recarrega a tela: sem isto o comentário enviado só aparecia no F5
           // (router.refresh não recarrega nada num export estático).
           onChanged={() => void load()}
-        />
+        /> : <Carregando />}
 
-        <TicketMessages
+        {tem('mensagens', 'pessoas') ? <TicketMessages
           ticketId={id}
           messages={publicas as never}
           currentUserId={currentUserId}
           agents={agents}
-        />
+        /> : <Carregando />}
       </main>
+    </div>
+  )
+}
+
+function Carregando() {
+  return (
+    <div role="status" aria-label="Carregando" className="flex min-h-24 items-center justify-center rounded-xl bg-card shadow-[var(--shadow-media)]">
+      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
     </div>
   )
 }
