@@ -35,6 +35,7 @@ import { useToast } from "@/hooks/use-toast";
 import { PriorityBadge } from "@/_components/ui/priority-badge";
 import { ticketsApi } from "@/lib/api/tickets";
 import { useTrocaDeResponsavel } from "@/hooks/use-troca-de-responsavel";
+import { avisarSemHistorico } from "@/lib/tickets/atribuicao";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -121,7 +122,7 @@ export function TicketActionsCard({ ticket, agents, userRole = "developer", onRe
       toast({ title: "Transição não permitida", description: reason ?? "Esta movimentação não é permitida.", variant: "destructive" });
       return;
     }
-    await ticketsApi.patchStatus(ticket.id, { status: coluna.statusPadrao });
+    avisarSemHistorico(await ticketsApi.patchStatus(ticket.id, { status: coluna.statusPadrao }), toast);
     onRefresh();
   };
 
@@ -145,7 +146,7 @@ export function TicketActionsCard({ ticket, agents, userRole = "developer", onRe
     const pending = pendingStatusRef.current;
     if (!pending) return;
     try {
-      await ticketsApi.patchStatus(ticket.id, { status: pending.toStatus, pendency_reason: reason, pendency_type: pending.pendencyType, follow_up_date: followUpDate });
+      avisarSemHistorico(await ticketsApi.patchStatus(ticket.id, { status: pending.toStatus, pendency_reason: reason, pendency_type: pending.pendencyType, follow_up_date: followUpDate }), toast);
     } catch (err: any) {
       toast({ title: "Erro ao alterar status", description: err?.message ?? "Transição rejeitada.", variant: "destructive" });
       return;
@@ -181,8 +182,8 @@ export function TicketActionsCard({ ticket, agents, userRole = "developer", onRe
     if (!escalateTarget) return;
     setEscalating(true);
     try {
-      await ticketsApi.escalate(ticket.id, escalateTarget, escalateReason.trim() || undefined);
-      toast({ title: "Ticket escalado", description: "Responsável atualizado e registrado no histórico." });
+      const resposta = await ticketsApi.escalate(ticket.id, escalateTarget, escalateReason.trim() || undefined);
+      if (!avisarSemHistorico(resposta, toast)) toast({ title: "Ticket escalado", description: "Responsável atualizado e registrado no histórico." });
       setEscalateOpen(false);
       setEscalateTarget("");
       setEscalateReason("");

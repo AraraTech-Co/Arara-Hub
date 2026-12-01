@@ -244,9 +244,9 @@ function buildDetailText(evt: TimelineEvent): string | null {
     if (from && to) return `${normalizeStatus(from)} → ${normalizeStatus(to)}`
   }
 
-  if (evt.action === 'ticket_assigned' && d.assigned_to) {
-    return `Atribuído a: ${d.assigned_to}`
-  }
+  // O evento do lote guarda o id da pessoa; os nomes estão na linha do histórico
+  // de responsável. Id cru não diz nada a quem lê.
+  if (evt.action === 'ticket_assigned') return null
 
   if (evt.action === 'esforco_reestimado') {
     const from = (d.from ?? {}) as { esforco?: string | null; previsao?: string | null }

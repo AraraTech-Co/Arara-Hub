@@ -61,7 +61,7 @@ import { verify } from '@/lib/auth';
 import { useFilters, type FilterConfig } from '@/hooks/use-filters';
 import { ticketsApi } from '@/lib/api/tickets';
 import { opcoesDeTag, passaNoFiltroDeTag } from '@/lib/tickets/tags';
-import { AVISO_SEM_HISTORICO, historicoFalhou } from '@/lib/tickets/atribuicao';
+import { AVISO_SEM_HISTORICO, avisarSemHistorico, avisoDoLote, historicoFalhou } from '@/lib/tickets/atribuicao';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -272,7 +272,11 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     setBulkLoading(true);
     try {
       const j = await ticketsApi.bulkAction(Array.from(selectedIds), action, extra);
-      toast({ title: `${j.updated} ticket${j.updated !== 1 ? 's' : ''} atualizado${j.updated !== 1 ? 's' : ''}` });
+      const avisoLote = avisoDoLote(j);
+      toast({
+        title: `${j.updated} ticket${j.updated !== 1 ? 's' : ''} atualizado${j.updated !== 1 ? 's' : ''}`,
+        ...(avisoLote ? { description: avisoLote, variant: 'destructive' as const } : {}),
+      });
       clearSelection();
       if (action === 'archive') {
         setTickets((prev) => prev.filter((t) => !selectedIds.has(t.id)));
@@ -519,7 +523,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
       const anterior = tickets.find((t) => t.id === id)?.status;
       setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, status: value as KanbanTicket['status'] } : t)));
       try {
-        await ticketsApi.patchStatus(id, { status: value });
+        avisarSemHistorico(await ticketsApi.patchStatus(id, { status: value }), toast);
       } catch (e) {
         toast({ title: 'Erro ao alterar status', description: motivo(e), variant: 'destructive' });
         setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, status: (anterior ?? t.status) as KanbanTicket['status'] } : t)));
@@ -854,7 +858,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
 
     // Normal status change — optimistic update já ocorreu no handleDragOver
     try {
-      await ticketsApi.patchStatus(draggedId, { status: stage.id });
+      avisarSemHistorico(await ticketsApi.patchStatus(draggedId, { status: stage.id }), toast);
     } catch (err) {
       restaurarArrasto(draggedId, prevStatus);
       const description = err instanceof Error ? err.message : 'Transição não permitida pelo servidor.';
@@ -876,7 +880,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     ));
 
     try {
-      await ticketsApi.patchStatus(ticketId, { status: toStatus, pendency_reason: reason, pendency_type: pendencyType, follow_up_date: followUpDate });
+      avisarSemHistorico(await ticketsApi.patchStatus(ticketId, { status: toStatus, pendency_reason: reason, pendency_type: pendencyType, follow_up_date: followUpDate }), toast);
     } catch (err) {
       restaurarArrasto(ticketId, fromStatus);
       const description = err instanceof Error ? err.message : 'Transição de status rejeitada.';
@@ -936,13 +940,13 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
       };
     }));
     try {
-      await ticketsApi.patchStatus(ticketId, {
+      const resposta = await ticketsApi.patchStatus(ticketId, {
         status: 'resolvido',
         ...(resolveClearAssignee ? { clear_assignee: true } : {}),
       });
       setResolveConfirm(null);
       setResolveClearAssignee(false);
-      toast({
+      if (!avisarSemHistorico(resposta, toast)) toast({
         title: 'Ticket marcado como resolvido',
         description: resolveClearAssignee ? 'Responsável removido da fila.' : undefined,
       });
