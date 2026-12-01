@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client'
+import { gravarSenha, TX_SENHA } from './gravar-senha.js'
 import { hashPassword, hashRefreshToken, verifyPassword } from './crypto.js'
 
 /**
@@ -85,10 +86,8 @@ export async function changeOwnPassword(
   }
   erros.delete(userId)
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { passwordHash: await hashPassword(next) },
-  })
+  const passwordHash = await hashPassword(next)
+  await prisma.$transaction((tx) => gravarSenha(tx, userId, passwordHash), TX_SENHA)
 
   const manter = input.manterRefreshToken ? hashRefreshToken(input.manterRefreshToken) : null
   const encerrados = await prisma.refreshToken.updateMany({

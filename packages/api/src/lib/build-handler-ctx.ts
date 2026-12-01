@@ -2,6 +2,7 @@ import { randomBytes as nodeRandomBytes, randomUUID as nodeRandomUUID } from 'no
 import type { PrismaClient } from '@prisma/client'
 import { decryptSecret } from './app-secrets.js'
 import { hashPassword } from './crypto.js'
+import { gravarSenha, TX_SENHA } from './gravar-senha.js'
 import { changeOwnPassword } from './change-password.js'
 import type { ModelApi } from './models.js'
 import { createNotification, serializeNotification } from './notifications.js'
@@ -166,10 +167,8 @@ export async function buildHandlerCtx(input: {
       }
       const user = await input.prisma.user.findUnique({ where: { id: userId.trim() } })
       if (!user) throw new Error('users.setPassword: user not found')
-      await input.prisma.user.update({
-        where: { id: user.id },
-        data: { passwordHash: await hashPassword(password) },
-      })
+      const passwordHash = await hashPassword(password)
+      await input.prisma.$transaction((tx) => gravarSenha(tx, user.id, passwordHash), TX_SENHA)
       return { success: true as const }
     },
     async changeOwnPassword(args: {

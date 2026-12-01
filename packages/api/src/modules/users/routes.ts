@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { hashPassword } from '../../lib/crypto.js'
+import { gravarSenha, TX_SENHA } from '../../lib/gravar-senha.js'
 import { forbidden, requireActor } from '../../lib/auth.js'
 
 const setPasswordSchema = z.object({
@@ -44,10 +45,8 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
       return reply.status(404).send({ error: 'User not found' })
     }
 
-    await app.prisma.user.update({
-      where: { id },
-      data: { passwordHash: await hashPassword(parsed.data.password) },
-    })
+    const passwordHash = await hashPassword(parsed.data.password)
+    await app.prisma.$transaction((tx) => gravarSenha(tx, id, passwordHash), TX_SENHA)
 
     return { success: true }
   })
