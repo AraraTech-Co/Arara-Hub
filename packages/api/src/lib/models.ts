@@ -4,6 +4,7 @@
 import { Prisma } from '@prisma/client'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
+import { nomeDeModelReservado } from './reserved-models.js'
 
 type JsonSchemaLike = {
   type?: string
@@ -90,6 +91,7 @@ export async function buildModelsApi(
   const apis: Record<string, ModelApi> = {}
 
   for (const def of defs) {
+    if (nomeDeModelReservado(def.name)) continue
     const validator = zodFromJsonSchema(def.schema as JsonSchemaLike)
     const fullName = namespacedModelName(appSlug, def.name)
     const short = shortModelName(appSlug, fullName)
