@@ -27,6 +27,8 @@ import {
 import Link from "next/link";
 import { formatDateShort } from "@/lib/utils";
 import { araraApiFetch } from '@/lib/arara/arara-api-fetch'
+import { avisarSemHistorico } from '@/lib/tickets/atribuicao'
+import { useToast } from '@/hooks/use-toast'
 
 interface Ticket {
   id: string;
@@ -72,15 +74,17 @@ const isResolved = (status: string) =>
 export function PublicTicketsTable({ tickets, agents, stats }: PublicTicketsTableProps) {
   const router = useRouter();
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const { toast } = useToast();
 
   const patchStatus = async (ticketId: string, status: string) => {
     setLoadingId(ticketId);
     try {
-      await araraApiFetch(`/api/tickets/${ticketId}/status`, {
+      const res = await araraApiFetch(`/api/tickets/${ticketId}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
+      avisarSemHistorico(await res.json().catch(() => null), toast);
       router.refresh();
     } finally {
       setLoadingId(null);

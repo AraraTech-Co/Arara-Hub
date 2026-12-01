@@ -81,7 +81,7 @@ async function servidor() {
       igual(k('retirar de vazio não grava ' + JSON.stringify(v)), [r.st, par(r)], [200, []])
     }
     r = await chamar(marca, { ticket: { assigned_to: 'bia' }, body: {} })
-    igual(k('corpo sem o campo não grava'), par(r), [])
+    igual(k('corpo sem o campo retira o responsável, e grava'), par(r), [['bia', null, 'ana']])
     r = await chamar(marca, { ticket: { assigned_to: 'ana', status: 'resolvido' } })
     igual(k('chamado resolvido troca sem confirmação e grava'), par(r), [['ana', 'bia', 'ana']])
     r = await chamar(marca, { ticket: { quadro: 'dev', status: 'em_desenvolvimento' },

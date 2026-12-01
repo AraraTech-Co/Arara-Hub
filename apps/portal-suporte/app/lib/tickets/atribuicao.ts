@@ -8,6 +8,25 @@ export function historicoFalhou(resposta: unknown): boolean {
     && (resposta as { historico_gravado?: unknown }).historico_gravado === false
 }
 
+/** No lote o servidor diz quantos registros falharam. `null` = nenhum. */
+export function avisoDoLote(resposta: unknown): string | null {
+  const n = Number((resposta as { historico_falhas?: unknown } | null | undefined)?.historico_falhas) || 0
+  if (n <= 0) return null
+  return n === 1
+    ? 'O histórico de 1 chamado não foi gravado.'
+    : `O histórico de ${n} chamados não foi gravado.`
+}
+
+/** Avisa na tela se a troca foi salva sem o registro no histórico. */
+export function avisarSemHistorico(
+  resposta: unknown,
+  toast: (t: { title: string; variant: 'destructive' }) => unknown,
+): boolean {
+  if (!historicoFalhou(resposta)) return false
+  toast({ title: AVISO_SEM_HISTORICO, variant: 'destructive' })
+  return true
+}
+
 /** 409 = já há outro responsável: a pessoa confirma e o pedido volta com `force`. */
 export function pedeConfirmacao(erro: unknown): boolean {
   return !!erro && typeof erro === 'object' && (erro as { status?: unknown }).status === 409

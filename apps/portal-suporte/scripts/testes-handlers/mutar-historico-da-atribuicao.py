@@ -9,9 +9,9 @@ APP = os.path.abspath(os.path.join(AQUI, "..", "..", "app"))
 ROTAS = os.path.abspath(os.path.join(AQUI, "../../../../packages/api/src/apps/portal-suporte/routes.generated.ts"))
 TESTE = os.path.join(AQUI, "historico-da-atribuicao.test.js")
 SERVIDOR = [
-    ("grava-sempre", "assignee !== undefined && _de !== _para", "assignee !== undefined", "repetir a mesma pessoa não grava"),
-    ("grava-sem-campo", "assignee !== undefined && _de", "_de", "corpo sem o campo"),
-    ("nunca-grava", "assignee !== undefined && _de !== _para", "false", "definir grava"),
+    ("grava-sempre", "if (_de !== _para)", "if (true)", "repetir a mesma pessoa não grava"),
+    ("ignora-sem-campo", "if (_de !== _para)", "if (assignee !== undefined && _de !== _para)", "corpo sem o campo"),
+    ("nunca-grava", "if (_de !== _para)", "if (false)", "definir grava"),
     ("vazio-nao-e-ninguem", "var _para = assignee ? String(assignee) : null", "var _para = assignee", 'retirar de vazio não grava ""'),
     ("anterior-perdido", "from_user_id: _de", "from_user_id: null", "trocar com confirmação grava"),
     ("novo-perdido", "to_user_id: _para", "to_user_id: null", "definir grava"),

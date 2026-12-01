@@ -32,6 +32,8 @@ import {
 import { PriorityBadge } from "@/_components/ui/priority-badge";
 import { formatDateShort } from "@/lib/utils";
 import { araraApiFetch } from '@/lib/arara/arara-api-fetch'
+import { avisarSemHistorico } from '@/lib/tickets/atribuicao'
+import { useToast } from '@/hooks/use-toast'
 import { useTrocaDeResponsavel } from '@/hooks/use-troca-de-responsavel'
 import { PendenciaSubTypeDialog, type PendencySubSelection } from '@/components/kanban/pendencia-subtype-dialog';
 import { PendencyDialog } from '@/components/kanban/pendency-dialog';
@@ -89,6 +91,7 @@ const STATUS_FILTER_OPTIONS: { value: string; label: string }[] = [
 
 export function AllTicketsTable({ tickets, agents }: AllTicketsTableProps) {
   const [filter, setFilter] = useState("all");
+  const { toast } = useToast();
   const router = useRouter();
 
   const filteredTickets = tickets.filter((ticket) => {
@@ -105,11 +108,12 @@ export function AllTicketsTable({ tickets, agents }: AllTicketsTableProps) {
   const [subTipoDe, setSubTipoDe] = useState<string | null>(null);
 
   const gravarStatus = async (ticketId: string, corpo: Record<string, unknown>) => {
-    await araraApiFetch(`/api/tickets/${ticketId}/status`, {
+    const res = await araraApiFetch(`/api/tickets/${ticketId}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(corpo),
     });
+    avisarSemHistorico(await res.json().catch(() => null), toast);
     router.refresh();
   };
 
