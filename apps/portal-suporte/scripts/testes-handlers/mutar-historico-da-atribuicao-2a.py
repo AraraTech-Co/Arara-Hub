@@ -62,9 +62,9 @@ STATUS = [
 ESCALAR = [
     ("grava-repetida", "if (String(fromUserId || \"\") !== String(toUserId)) {", "if (true) {", "repetir a pessoa"),
     ("nunca-grava", "if (String(fromUserId || \"\") !== String(toUserId)) {", "if (false) {", "grava como antes"),
-    ("autor-destinatario", "changed_by_id: (ctx.user && (ctx.user.id || ctx.user.userId)) || (await _sessaoDoPortal(ctx))", "changed_by_id: actor", "autor pela sessão"),
-    ("autor-sessao-na-frente", "changed_by_id: (ctx.user && (ctx.user.id || ctx.user.userId)) || (await _sessaoDoPortal(ctx))", "changed_by_id: (await _sessaoDoPortal(ctx)) || ctx.user.id", "com login vale"),
-    ("autor-muda-aviso", "ctx.user.userId)) || toUserId;", "ctx.user.userId)) || (await _sessaoDoPortal(ctx));", "evento e sino não mudam"),
+    ("autor-destinatario", "changed_by_id: actor", "changed_by_id: toUserId", "autor pela sessão"),
+    ("sem-sessao", "ctx.user.userId)) || (await _sessaoDoPortal(ctx));", "ctx.user.userId)) || toUserId;", "quem recebe é avisado"),
+    ("sessao-na-frente", "const actor = (ctx.user && (ctx.user.id || ctx.user.userId)) || (await _sessaoDoPortal(ctx));", "const actor = (await _sessaoDoPortal(ctx)) || ctx.user.id;", "com login vale"),
     ("anterior-perdido", "from_user_id: fromUserId", "from_user_id: null", "grava como antes"),
     ("sem-motivo", "        reason: reason,\n        changed_at", "        reason: null,\n        changed_at", "motivo e hora"),
     ("falha-calada", "catch (e) { _historicoFalhou = true; }", "catch (e) {}", "falha do histórico mantém a escalação e avisa quebra"),

@@ -19,6 +19,8 @@ interface TimelineEvent {
   label:      string
   icon:       string
   details:    unknown
+  /** Nome do co-responsável que o evento adicionou ou removeu. */
+  pessoa?:    string | null
   actor:      { id: string; name: string | null; avatar_url: string | null } | null
   created_at: string
   _kind?:     'activity' | 'handoff'
@@ -235,6 +237,8 @@ export function TicketTimeline({ ticketId, versao = 0 }: TicketTimelineProps) {
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 function buildDetailText(evt: TimelineEvent): string | null {
+  if (evt.pessoa) return `Co-responsável: ${evt.pessoa}`
+
   const d = evt.details as Record<string, unknown> | null
   if (!d) return null
 
