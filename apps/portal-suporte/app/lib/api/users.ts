@@ -1,3 +1,4 @@
+import type { ResultadoDaDesativacao } from '@/lib/membro-desativado'
 import { api } from './client'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -84,7 +85,7 @@ export const usersApi = {
    * dos quadros e devolve o que era dela para a fila, sem responsável.
    */
   setActive: (id: string, active: boolean) =>
-    api.post<{ data: { chamados_liberados?: number; times_removidos?: number } }>(
+    api.post<{ data: ResultadoDaDesativacao & { times_removidos?: number } }>(
       `/api/admin/membros/${id}/ativacao`,
       { active },
     ),
