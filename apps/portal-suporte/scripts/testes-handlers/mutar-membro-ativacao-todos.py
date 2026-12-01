@@ -19,7 +19,7 @@ SERVIDOR = [
     ("antigo-sempre", "if (t.assignedTo) solto", "solto", "grava só o responsável"),
     ("nao-confere-dono", "if (String(t.assigned_to || t.assignedTo || \"\") !== alvo) { ficaram++; continue; }", "", "quem manda é o campo atual"),
     ("nao-conta", "              liberados++;\n", "", "1 chamados"),
-    ("recusado-derruba", "catch (e) { naoLiberados++; ficaram++; }", "catch (e) { throw e; }", "recusados não seguram"),
+    ("recusado-derruba", "catch (e) { naoLiberados++; ficaram++; continue; }", "catch (e) { throw e; }", "recusados não seguram"),
     ("recusado-sem-conta", "naoLiberados++; ficaram++;", "ficaram++;", "tudo recusado"),
     ("falha-calada", "catch (e) { incompleta = true; }", "catch (e) {}", "leitura que falha no meio"),
     ("falha-derruba", "catch (e) { incompleta = true; }", "catch (e) { throw e; }", "exceção"),
