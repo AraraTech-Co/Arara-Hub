@@ -121,7 +121,11 @@ export function TicketMessages({
 
   usePolling(carregarMensagens, { intervalMs: 15_000 })
 
+  // Só rola quando chega mensagem NOVA. Na abertura, a conversa aparece depois
+  // do resto da ficha, e rolar ali tiraria a tela de quem já está lendo.
+  const mensagensNaAbertura = useRef(messages)
   useEffect(() => {
+    if (messages === mensagensNaAbertura.current) return
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
 
