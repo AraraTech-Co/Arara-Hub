@@ -34,6 +34,7 @@ import { verify } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import { PriorityBadge } from "@/_components/ui/priority-badge";
 import { ticketsApi } from "@/lib/api/tickets";
+import { useTrocaDeResponsavel } from "@/hooks/use-troca-de-responsavel";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -166,10 +167,12 @@ export function TicketActionsCard({ ticket, agents, userRole = "developer", onRe
   };
 
   // ── Assignee ─────────────────────────────────────────────────────────────────
-  const handleAssignAgent = async (agentId: string) => {
-    await ticketsApi.assign(ticket.id, agentId === "unassigned" ? null : agentId);
-    onRefresh();
-  };
+  const { trocar, salvando: trocandoResp, dialogo: dialogoDaTroca } = useTrocaDeResponsavel(() => onRefresh());
+  const handleAssignAgent = (agentId: string) => trocar({
+    ticketId: ticket.id,
+    novoId: agentId === "unassigned" ? null : agentId,
+    nomeAtual: ticket.assigned_to?.full_name || ticket.assigned_to?.email || null,
+  });
 
   // ── Escalação ─────────────────────────────────────────────────────────────────
   const eligibleForEscalate = agents.filter(a => a.id !== ticket.assigned_to?.id);
@@ -215,6 +218,7 @@ export function TicketActionsCard({ ticket, agents, userRole = "developer", onRe
 
   return (
     <>
+      {dialogoDaTroca}
       <div className="rounded-lg bg-card p-4 space-y-4 shadow-[var(--shadow-media)]">
         {/* Status */}
         <div>
@@ -286,7 +290,7 @@ export function TicketActionsCard({ ticket, agents, userRole = "developer", onRe
         {/* Assignee */}
         <div>
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">Responsável</p>
-          <Select value={ticket.assigned_to?.id || "unassigned"} onValueChange={handleAssignAgent}>
+          <Select value={ticket.assigned_to?.id || "unassigned"} onValueChange={handleAssignAgent} disabled={trocandoResp}>
             <SelectTrigger className="w-full border-border bg-muted/50 hover:bg-muted transition-colors">
               <SelectValue asChild>
                 <span className="flex items-center gap-2 text-sm">

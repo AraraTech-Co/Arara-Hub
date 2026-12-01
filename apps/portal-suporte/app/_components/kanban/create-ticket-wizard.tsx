@@ -31,6 +31,8 @@ import { CompanySelector } from './company-selector';
 import type { CompanySelectionUpdate } from './company-selector';
 import { ticketsApi } from '@/lib/api/tickets';
 import { juntarTags } from '@/lib/tickets/tags';
+import { AVISO_SEM_HISTORICO, historicoFalhou } from '@/lib/tickets/atribuicao';
+import { useToast } from '@/hooks/use-toast';
 import { kbApi } from '@/lib/api/kb';
 import { StepperHeader } from './wizard/stepper-header';
 import { Field } from './wizard/field';
@@ -162,6 +164,7 @@ export function CreateTicketWizard({
   teams = [],
   companies = [],
 }: CreateTicketWizardProps) {
+  const { toast } = useToast();
   const [step, setStep]             = useState(0);
   // Qual campo barrou o avanço. O aviso no rodapé existia, mas ficava longe do
   // campo: quem olhava o formulário não via exigência nenhuma, só um asterisco.
@@ -402,7 +405,8 @@ export function CreateTicketWizard({
 
       // Assign agent if selected
       if (form.assigned_to && form.assigned_to !== 'none-unassigned' && created.id) {
-        await ticketsApi.assign(created.id, form.assigned_to);
+        const resposta = await ticketsApi.assign(created.id, form.assigned_to);
+        if (historicoFalhou(resposta)) toast({ title: AVISO_SEM_HISTORICO, variant: 'destructive' });
         const agent = agents.find(a => a.id === form.assigned_to);
         created.assignee = agent ? { id: agent.id, full_name: agent.full_name, email: agent.email } : null;
         created.assigned_to = form.assigned_to;
