@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
 
 const ALGORITHM = 'aes-256-gcm'
 const IV_LENGTH = 12
@@ -34,6 +34,11 @@ function getMasterKey(): Buffer {
 /** Validate key at startup / first use — fails fast if misconfigured. */
 export function assertAppSecretsKeyConfigured(): void {
   getMasterKey()
+}
+
+/** Chave de 32 bytes derivada da mestra para UM uso; rótulos diferentes dão chaves independentes. */
+export function derivarChave(rotulo: string): Buffer {
+  return Buffer.from(hkdfSync('sha256', getMasterKey(), Buffer.alloc(0), rotulo, KEY_BYTES))
 }
 
 export function encryptSecret(plaintext: string): EncryptedSecret {

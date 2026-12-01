@@ -99,14 +99,24 @@ test('sem credencial ou com credencial inválida: 401', async () => {
 });
 
 // ── Recuperação por código (Suporte), pelo runtime de verdade, sem portal_api_key e sem allowlist ──
+const { pedirCodigo } = await import('../../src/lib/recuperacao-senha.ts');
+const SUP = { id: 'app-portal-suporte', slug: 'portal-suporte' };
+const ID = 'nucleo_senha_u-comum';
+let CODIGO;
+/** Semente pelo caminho real (pedirCodigo); `campos` ajusta pontualmente a linha já gravada. */
 async function pedido(campos = {}) {
-  await p.modelRecord.create({ data: { appId: 'app-portal-suporte', modelName: 'portal-suporte-Profile', data: { id: 'u-comum', email: 'u-comum@x.test', role: 'user' } } });
-  await p.modelRecord.create({ data: { appId: 'app-portal-suporte', modelName: 'portal-suporte-SenhaReset', data: { id: 'psr_u-comum', codigo: '123456', expira_em: new Date(Date.now() + 6e5).toISOString(), tentativas: 0, usado: false, ...campos } } });
+  await p.modelDef.create({ data: { appId: SUP.id, name: 'portal-suporte-Sessao', schema: {} } });
+  await p.modelRecord.create({ data: { appId: SUP.id, modelName: 'portal-suporte-Profile', data: { id: 'u-comum', email: 'u-comum@x.test', role: 'user' } } });
+  do {
+    await p.modelRecord.deleteMany({ where: { id: ID } });
+    CODIGO = (await pedirCodigo(p, SUP, { email: 'u-comum@x.test' })).codigo;
+  } while (CODIGO === '654321');
+  await p.modelRecord.update({ where: { id: ID }, data: { data: { ...(await linha()), ...campos } } });
 }
-const linha = async () => (await p.modelRecord.findFirst({ where: { modelName: 'portal-suporte-SenhaReset' } })).data;
+const linha = async () => (await p.modelRecord.findUnique({ where: { id: ID } })).data;
 async function redefine(corpo = {}) {
   delete process.env.SANDBOX_FETCH_ALLOWLIST; delete process.env.SANDBOX_FETCH_ALLOWLIST_BY_APP;
-  const r = await f.inject({ method: 'POST', url: '/r/portal-suporte/auth/senha/redefinir?token=' + TOKEN, payload: { email: 'u-comum@x.test', codigo: '123456', senha: NOVA, ...corpo } });
+  const r = await f.inject({ method: 'POST', url: '/r/portal-suporte/auth/senha/redefinir?token=' + TOKEN, payload: { email: 'u-comum@x.test', codigo: CODIGO, senha: NOVA, ...corpo } });
   return { s: r.statusCode, b: r.json() };
 }
 test('código certo troca a senha e só serve uma vez', async () => {
@@ -114,64 +124,109 @@ test('código certo troca a senha e só serve uma vez', async () => {
   const r = await redefine();
   assert.deepEqual([r.s, r.b.success], [200, true]);
   assert.equal(await vale('u-comum', NOVA), true);
-  assert.equal((await linha()).usado, true);
+  assert.equal((await linha()).u, true);
   assert.equal((await redefine({ senha: 'outra-senha-3' })).s, 400);
   assert.equal(await vale('u-comum', NOVA), true);
 });
 test('token público errado ou ausente não chega ao handler', async () => {
   await pedido();
+  const antes = await linha();
   for (const q of ['', '?token=errado']) {
-    const r = await f.inject({ method: 'POST', url: '/r/portal-suporte/auth/senha/redefinir' + q, payload: { email: 'u-comum@x.test', codigo: '123456', senha: NOVA } });
+    const r = await f.inject({ method: 'POST', url: '/r/portal-suporte/auth/senha/redefinir' + q, payload: { email: 'u-comum@x.test', codigo: CODIGO, senha: NOVA } });
     assert.equal(r.statusCode, 401);
   }
-  assert.deepEqual([await vale('u-comum', ANTIGA), (await linha()).usado], [true, false]);
+  assert.deepEqual([await vale('u-comum', ANTIGA), (await linha()).u], [true, false]);
+  assert.deepEqual(await linha(), antes);
 });
 for (const [nome, linhaX, corpo] of [
-  ['errado', {}, { codigo: '654321' }], ['vencido', { expira_em: new Date(Date.now() - 1e3).toISOString() }, {}],
-  ['já usado', { usado: true }, {}], ['com 5 tentativas', { tentativas: 5 }, {}], ['de outro e-mail', {}, { email: 'u-dev@x.test' }],
+  ['errado', {}, { codigo: '654321' }], ['vencido', { x: Date.now() - 1e3 }, {}],
+  ['já usado', { u: true }, {}], ['com 5 tentativas', { e: 5 }, {}], ['de outro e-mail', {}, { email: 'u-dev@x.test' }],
   ['com senha curta', {}, { senha: 'curta' }], ['incompleto', {}, { codigo: '123' }],
 ]) {
   test(`código ${nome} não troca`, async () => {
     await pedido(linhaX);
+    const antes = await linha();
     assert.equal((await redefine(corpo)).s, 400);
     for (const id of ['u-comum', 'u-dev']) assert.equal(await vale(id, ANTIGA), true);
-    if (nome === 'errado') assert.equal((await linha()).tentativas, 1);
-    if (nome === 'incompleto' || nome === 'com senha curta') assert.equal((await linha()).tentativas, 0, 'não gasta tentativa');
+    if (nome === 'errado') assert.deepEqual([(await linha()).e, (await linha()).h.length], [1, 1]);
+    else assert.deepEqual(await linha(), antes, 'não gasta tentativa');
   });
 }
-async function quebrar(tabela) {
+test('contraste: a mesma semente, sem ajuste, troca', async () => {
+  await pedido({});
+  assert.equal((await redefine()).s, 200);
+  assert.equal(await vale('u-comum', NOVA), true);
+});
+async function quebrar(tabela, quando = '') {
   await p.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION cg_q() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'segredo-interno'; END $$ LANGUAGE plpgsql`);
-  await p.$executeRawUnsafe(`CREATE TRIGGER cg_q BEFORE UPDATE ON ${tabela} FOR EACH ROW EXECUTE FUNCTION cg_q()`);
+  await p.$executeRawUnsafe(`CREATE TRIGGER cg_q BEFORE UPDATE ON ${tabela} FOR EACH ROW ${quando} EXECUTE FUNCTION cg_q()`);
 }
-test('falha ao gravar a senha: código consumido, mensagem manda pedir outro', async () => {
+const consertar = (tabela) => p.$executeRawUnsafe(`DROP TRIGGER cg_q ON ${tabela}`);
+const abertos = async () => [await p.refreshToken.count({ where: { userId: 'u-comum', revokedAt: null } }), await p.modelRecord.count({ where: { modelName: 'portal-suporte-Sessao' } })];
+async function comSessoes() {
+  await C.issueRefreshToken(p, 'u-comum');
+  await p.modelRecord.create({ data: { appId: SUP.id, modelName: 'portal-suporte-Sessao', data: { id: 'ses_a', user_id: 'u-comum', revogada: false } } });
+}
+test('falha ao gravar a senha: nada gravado, código não consumido, mensagem manda pedir outro', async () => {
   await pedido();
+  await comSessoes();
   await quebrar('users');
   const r = await redefine();
-  await p.$executeRawUnsafe('DROP TRIGGER cg_q ON users');
+  await consertar('users');
   assert.equal(r.s, 502);
   assert.match(r.b.error, /peça outro código/);
   assert.doesNotMatch(JSON.stringify(r.b), /segredo-interno|Controller runtime/);
-  assert.equal((await linha()).usado, true);
-  assert.equal((await redefine()).s, 400);
+  assert.deepEqual([(await linha()).u, (await linha()).e, (await linha()).h.length], [false, 1, 1]);
   assert.equal(await vale('u-comum', ANTIGA), true);
+  assert.deepEqual(await abertos(), [1, 1]);
+  assert.equal((await redefine()).s, 200);
+  assert.equal(await vale('u-comum', NOVA), true);
+  assert.deepEqual(await abertos(), [0, 0]);
 });
-test('falha ao consumir o código: senha não muda', async () => {
+test('falha na reserva da tentativa: senha e linha não mudam', async () => {
   await pedido();
+  const antes = await linha();
   await quebrar('model_records');
   const r = await redefine();
+  await consertar('model_records');
   assert.equal(r.s, 502);
-  assert.match(r.b.error, /confirmar o código/);
+  assert.match(r.b.error, /Não foi possível confirmar a troca/);
+  assert.doesNotMatch(JSON.stringify(r.b), /segredo-interno|Controller runtime/);
   assert.equal(await vale('u-comum', ANTIGA), true);
+  assert.deepEqual(await linha(), antes);
+  assert.equal((await redefine()).s, 200);
+});
+test('falha ao consumir o código: senha não muda, e o código serve depois', async () => {
+  await pedido();
+  await comSessoes();
+  await quebrar('model_records', `WHEN (NEW.data->>'u' = 'true')`);
+  const r = await redefine();
+  await consertar('model_records');
+  assert.equal(r.s, 502);
+  assert.match(r.b.error, /Não foi possível confirmar a troca/);
+  assert.doesNotMatch(JSON.stringify(r.b), /segredo-interno|Controller runtime/);
+  assert.equal(await vale('u-comum', ANTIGA), true);
+  assert.deepEqual([(await linha()).u, (await linha()).e, (await linha()).h.length], [false, 1, 1]);
+  assert.deepEqual(await abertos(), [1, 1]);
+  assert.equal((await redefine()).s, 200);
+  assert.equal(await vale('u-comum', NOVA), true);
 });
 test('sem o recurso de senha no runtime: 502 sem consumir o código', async () => {
   const { PortalSuporteRoutes } = await import('../../src/apps/portal-suporte/index.ts');
   const rota = PortalSuporteRoutes.find((x) => x.method === 'POST' && x.path === '/auth/senha/redefinir');
-  const ups = [];
-  const models = { Profile: { findMany: async () => [{ id: 'u-comum', email: 'u-comum@x.test' }] }, SenhaReset: { findById: async () => ({ codigo: '123456', usado: false, expira_em: new Date(Date.now() + 6e5).toISOString() }), update: async (...a) => ups.push(a) } };
-  const r = await rota.handler({ models, body: { email: 'u-comum@x.test', codigo: '123456', senha: NOVA }, headers: {} });
-  assert.equal(r.status, 502);
+  await pedido();
+  const antes = await linha();
+  for (const users of [undefined, {}, { setPassword: async () => { ups.push('setPassword'); } }]) {
+    const escreve = (n) => async (...a) => ups.push([n, ...a]);
+    const model = { findMany: async () => [{ id: 'u-comum', email: 'u-comum@x.test' }], findById: async () => ({}), create: escreve('create'), update: escreve('update'), delete: escreve('delete') };
+    const r = await rota.handler({ ...(users ? { users } : {}), models: { Profile: model, SenhaReset: model }, body: { email: 'u-comum@x.test', codigo: CODIGO, senha: NOVA }, headers: {} });
+    assert.equal(r.status, 502);
+    assert.match(r.body.error, /A troca de senha está indisponível/);
+  }
   assert.deepEqual(ups, []);
+  assert.deepEqual(await linha(), antes);
 });
+const ups = [];
 
 test('nenhum status do redefinir é o que a tela mostra como "equipe avisada"', () => {
   const ler = (x) => fs.readFileSync(new URL(x, import.meta.url), 'utf8');
@@ -185,7 +240,10 @@ test('nenhum status do redefinir é o que a tela mostra como "equipe avisada"', 
   const lit = linhas.slice(i).find((l) => l.startsWith('    handler: compileController('));
   const codigo = JSON.parse(lit.slice(lit.indexOf('"'), lit.lastIndexOf('"') + 1));
   const usados = [...codigo.matchAll(/status\((\d{3})\)/g)].map((m) => m[1]);
-  assert.equal(usados.filter((x) => x === '502').length, 3);
+  assert.equal(usados.filter((x) => x === '502').length, 2);
+  assert.equal([...codigo.matchAll(/status\(/g)].length, usados.length, 'todo status( é seguido de número');
+  assert.doesNotMatch(codigo, /status\s*(?!\()[\[=:]|\['?"?status/, 'sem status calculado ou indireto');
+  assert.deepEqual([...new Set(usados)].sort(), ['400', '502']);
   for (const x of encaminhados) assert.ok(!usados.includes(x), x);
 });
 

@@ -1,5 +1,6 @@
 import type { ModelApi } from './models.js'
 import type { ResultadoTroca } from './change-password.js'
+import type { ResultadoRecuperacao } from './recuperacao-senha.js'
 
 export type HandlerFilePart = {
   field: string
@@ -39,6 +40,14 @@ export type HandlerCtx = {
       next: string
       keepRefreshToken?: string
     }) => Promise<ResultadoTroca>
+    /** Só no portal-suporte. `null`: sem conta ativa ou teto de pedidos. */
+    pedirCodigo: (input: { email: string }) => Promise<{ userId: string; codigo: string } | null>
+    /** Só no portal-suporte. Recusa é retorno; exceção é falha. */
+    redefinirComCodigo: (input: {
+      email: string
+      codigo: string
+      senha: string
+    }) => Promise<ResultadoRecuperacao>
   }
   fetch: (url: string, init?: Record<string, unknown>) => Promise<unknown>
   notify: (payload: {

@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client'
 import { decryptSecret } from './app-secrets.js'
 import { hashPassword } from './crypto.js'
 import { gravarSenha, TX_SENHA } from './gravar-senha.js'
+import { pedirCodigo, redefinirComCodigo } from './recuperacao-senha.js'
 import { changeOwnPassword } from './change-password.js'
 import type { ModelApi } from './models.js'
 import { createNotification, serializeNotification } from './notifications.js'
@@ -150,6 +151,11 @@ export async function buildHandlerCtx(input: {
     },
   }
 
+  const appDaRecuperacao = () => {
+    if (input.app.slug !== 'portal-suporte') throw new Error('recuperação de senha: app não autorizado')
+    return { id: input.app.id, slug: input.app.slug }
+  }
+
   const users = {
     async findByEmail(email: string) {
       if (typeof email !== 'string' || !email.trim()) return null
@@ -183,6 +189,12 @@ export async function buildHandlerCtx(input: {
         next: args.next,
         manterRefreshToken: args.keepRefreshToken,
       })
+    },
+    async pedirCodigo(args: { email: string }) {
+      return pedirCodigo(input.prisma, appDaRecuperacao(), args)
+    },
+    async redefinirComCodigo(args: { email: string; codigo: string; senha: string }) {
+      return redefinirComCodigo(input.prisma, appDaRecuperacao(), args)
     },
   }
 
