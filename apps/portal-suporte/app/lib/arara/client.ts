@@ -149,6 +149,9 @@ async function renovarUmaVez(): Promise<boolean> {
     }
     const corpo = (await r.json()) as { token?: string; refreshToken?: string }
     if (!corpo.token) return false
+    // A ordem importa: JWT primeiro, refresh depois. Outra aba que vê o refresh
+    // novo conclui que alguém renovou e segue com o JWT guardado — então ele já
+    // tem de ser o novo quando o refresh aparecer.
     setJwt(corpo.token)
     if (corpo.refreshToken) setRefreshToken(corpo.refreshToken)
     return true

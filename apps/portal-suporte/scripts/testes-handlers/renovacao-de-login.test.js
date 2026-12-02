@@ -37,10 +37,16 @@ registerHooks({
 
 // ── navegador falso ─────────────────────────────────────────────────────────
 const guardado = new Map()
+// O JWT que estava guardado no instante em que cada refresh foi gravado: outra
+// aba que vê o refresh novo lê o JWT nesse instante.
+const jwtQuandoGravouRefresh = []
 globalThis.window = {}
 globalThis.localStorage = {
   getItem: (k) => (guardado.has(k) ? guardado.get(k) : null),
-  setItem: (k, v) => { guardado.set(k, String(v)) },
+  setItem: (k, v) => {
+    if (k === 'arara_refresh') jwtQuandoGravouRefresh.push(guardado.get('arara_jwt'))
+    guardado.set(k, String(v))
+  },
   removeItem: (k) => { guardado.delete(k) },
 }
 process.env.NEXT_PUBLIC_ARARA_API_URL = 'https://api.teste'
@@ -74,6 +80,8 @@ function zerar(refresh, jwt) {
   ok('simultâneas: todas recebem true', res1.every((x) => x === true), JSON.stringify(res1))
   ok('simultâneas: guarda o refresh novo', guardado.get('arara_refresh') === 'R2', guardado.get('arara_refresh'))
   ok('simultâneas: guarda o JWT novo', guardado.get('arara_jwt') === 'J2', guardado.get('arara_jwt'))
+  ok('ordem: quando o refresh novo é gravado, o JWT novo já está guardado',
+    jwtQuandoGravouRefresh.length === 1 && jwtQuandoGravouRefresh[0] === 'J2', JSON.stringify(jwtQuandoGravouRefresh))
 
   // 1b. depois do fim, uma nova renovação faz nova requisição
   enviados = []; pendentes = []
