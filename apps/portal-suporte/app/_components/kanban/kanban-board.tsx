@@ -61,6 +61,7 @@ import { verify } from '@/lib/auth';
 import { useFilters, type FilterConfig } from '@/hooks/use-filters';
 import { ticketsApi } from '@/lib/api/tickets';
 import { opcoesDeTag, passaNoFiltroDeTag } from '@/lib/tickets/tags';
+import { ehInterno, lerFiltroInterno, passaNoFiltroInterno, type FiltroInterno } from '@/lib/tickets/interno';
 import { AVISO_SEM_HISTORICO, avisarSemHistorico, avisoDoLote, historicoFalhou } from '@/lib/tickets/atribuicao';
 import {
   DropdownMenu,
@@ -142,6 +143,7 @@ function normalizeTicket(t: RawKanbanTicket): KanbanTicket {
     source: t.source ?? null,
     tags: t.tags ?? [],
     recurring: t.recurring ?? false,
+    interno: ehInterno(t),
     is_public: t.is_public ?? t.isPublic ?? false,
     company_name: t.company_name ?? t.companyName ?? null,
     contact_email: t.contact_email ?? t.contactEmail ?? null,
@@ -213,6 +215,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
   const [escalatedFilter, setEscalatedFilter] = useState(searchParams.get('escalated') === 'true');
   const [sourceFilter, setSourceFilter]     = useState(searchParams?.get('source') ?? 'all');
   const [tagFilter, setTagFilter]           = useState(searchParams?.get('tag') ?? '');
+  const [internoFilter, setInternoFilter]   = useState<FiltroInterno>(lerFiltroInterno(searchParams?.get('interno')));
   const [groupBy, setGroupBy] = useState<'status' | 'company' | 'team' | 'assignee'>('status');
 
   // Sort state — persisted in URL
@@ -346,6 +349,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
   const handleEscalatedFilter = (v: boolean)  => { setEscalatedFilter(v); updateUrl('escalated', v ? 'true' : ''); };
   const handleSourceFilter    = (v: string)   => { setSourceFilter(v);    updateUrl('source', v); };
   const handleTagFilter       = (v: string)   => { setTagFilter(v);       updateUrl('tag', v); };
+  const handleInternoFilter   = (v: string)   => { const f = lerFiltroInterno(v); setInternoFilter(f); updateUrl('interno', f === 'todos' ? '' : f); };
   const handleSortBy          = (v: SortBy)   => { setSortBy(v);          updateUrl('sort', v === 'position' ? '' : v); };
   const handleSortDir         = (v: SortDir)  => { setSortDir(v);         updateUrl('dir', v === 'asc' ? '' : v); };
 
@@ -369,6 +373,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     setEscalatedFilter(false);
     setSourceFilter('all');
     setTagFilter('');
+    setInternoFilter('todos');
     setSortBy('position');
     setSortDir('asc');
     // Com a barra final, igual ao updateUrl: sem ela isto remonta a rota.
@@ -667,8 +672,9 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     // Chamado antigo nasceu antes do campo existir e vale como portal.
     if (sourceFilter !== 'all' && (t.source ?? 'portal') !== sourceFilter) return false;
     if (!passaNoFiltroDeTag(t.tags, tagFilter)) return false;
+    if (!passaNoFiltroInterno(t, internoFilter)) return false;
     return true;
-  }), [tickets, search, companyFilter, indice, agentFilter, priorityFilter, slaFilter, escalatedFilter, sourceFilter, tagFilter]);
+  }), [tickets, search, companyFilter, indice, agentFilter, priorityFilter, slaFilter, escalatedFilter, sourceFilter, tagFilter, internoFilter]);
 
   // Sort helper — aplicado sobre os tickets já filtrados por coluna
   const applySortToColumn = useCallback((colTickets: KanbanTicket[]) => {
@@ -989,6 +995,7 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
     escalatedFilter,
     sourceFilter !== 'all',
     tagFilter !== '',
+    internoFilter !== 'todos',
     search !== '',
   ].filter(Boolean).length;
 
@@ -1072,6 +1079,8 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
             tags={tagsDoFiltro}
             tagFilter={tagFilter}
             setTagFilter={handleTagFilter}
+            internoFilter={internoFilter}
+            setInternoFilter={handleInternoFilter}
             sortBy={sortBy}
             onSortBy={handleSortBy}
             sortDir={sortDir}
@@ -1115,6 +1124,8 @@ export function KanbanBoard({ tickets: initialTickets, agents, currentUser }: Ka
           tags={tagsDoFiltro}
           tagFilter={tagFilter}
           setTagFilter={handleTagFilter}
+          internoFilter={internoFilter}
+          setInternoFilter={handleInternoFilter}
           onClearAll={handleClearAll}
         />
       </div>

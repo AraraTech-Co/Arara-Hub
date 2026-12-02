@@ -53,7 +53,7 @@ async function rodar() {
   ok('card mostra as tags', so(semComentarios('_components/kanban/kanban-card.tsx'), '<TagsDoCard valor={ticket.tags} />'))
   const board = semComentarios('_components/kanban/kanban-board.tsx')
   ok('quadro aplica o filtro', so(board, 'if (!passaNoFiltroDeTag(t.tags, tagFilter)) return false;'))
-  ok('quadro recalcula quando a tag muda', /slaFilter, escalatedFilter, sourceFilter, tagFilter\]\);\s+const applySortToColumn/.test(board))
+  ok('quadro recalcula quando a tag muda', /slaFilter, escalatedFilter, sourceFilter, tagFilter(, internoFilter)?\]\);\s+const applySortToColumn/.test(board))
   ok('quadro limpa o filtro', so(board, "setTagFilter('');"))
   ok('quadro guarda a tag no preset', so(board, 'escalatedFilter, sourceFilter, tagFilter,\n  });'))
   ok('o preset sem tag limpa a tag', so(board, "handleTagFilter(config.tagFilter ?? '');"))
