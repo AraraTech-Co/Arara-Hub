@@ -56,6 +56,15 @@ const ROTA_INBOUND = '/whatsapp/inbound'
  * chamada limita o que cada deploy dispara.
  */
 const ROTA_ARQUIVAR = '/whatsapp/manutencao/arquivar'
+
+/**
+ * Fechamento dos chamados resolvidos há mais de 7 dias (02/12/2026). Roda na
+ * mesma hora do arquivamento, no seu próprio try. A rota fecha até 100 por
+ * chamada, os mais antigos primeiro; o que sobrar fica para a hora seguinte.
+ */
+const ROTA_FECHAR = '/jobs/auto-close-tickets'
+const FECHAR_APOS_HORAS = 7 * 24
+const FECHAR_POR_VEZ = 100
 const INTERVALO_ARQUIVAR_MS = 60 * 60 * 1000
 const PRIMEIRO_ARQUIVAR_MS = 5 * 60 * 1000
 let ultimoArquivamento = Date.now() - INTERVALO_ARQUIVAR_MS + PRIMEIRO_ARQUIVAR_MS
@@ -245,6 +254,18 @@ export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
             }
           } catch (err) {
             app.log.error({ err }, '[agendador] arquivamento das conversas falhou')
+          }
+          try {
+            const r = await chamar(ROTA_FECHAR, { hours: FECHAR_APOS_HORAS, limite: FECHAR_POR_VEZ })
+            const d = (r as { body?: { closed?: number; restantes?: number } })?.body
+            if (d?.closed || d?.restantes) {
+              app.log.info(
+                { fechados: d.closed ?? 0, restantes: d.restantes ?? 0 },
+                '[agendador] chamados resolvidos fechados',
+              )
+            }
+          } catch (err) {
+            app.log.error({ err }, '[agendador] fechamento dos resolvidos falhou')
           }
         }
       } catch (err) {

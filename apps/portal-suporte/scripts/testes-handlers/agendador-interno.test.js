@@ -130,6 +130,7 @@ function rotaControlada() {
     controlado('/whatsapp/plantao/varrer'),
     controlado('/whatsapp/inbound'),
     controlado('/whatsapp/manutencao/arquivar'),
+    controlado('/jobs/auto-close-tickets'),
   ]
 }
 
@@ -143,6 +144,7 @@ const vezes = (path) => espiao.chamadas.filter((c) => c.path === path).length
 const VARRER = '/whatsapp/plantao/varrer'
 const INBOUND = '/whatsapp/inbound'
 const ARQUIVAR = '/whatsapp/manutencao/arquivar'
+const FECHAR = '/jobs/auto-close-tickets'
 
 /** A chamada pendente mais recente (a que o tick está esperando). */
 const pendente = () => espiao.chamadas.filter((c) => !c.pronto).pop()
@@ -326,10 +328,12 @@ async function rodar() {
     iniciarAgendadorPortalSuporte(appFalso())
     let conta = await tickAos(4)
     ok('aos 4 min da subida, o arquivamento ainda não rodou', conta === 0, conta)
+    ok('  nem o fechamento dos resolvidos', vezes(FECHAR) === 0, vezes(FECHAR))
     conta = await tickAos(6)
     ok('aos 6 min, o arquivamento rodou', conta === 1, conta)
+    ok('  e o fechamento dos resolvidos também', vezes(FECHAR) === 1, vezes(FECHAR))
     conta = await tickAos(50)
-    ok('e depois da primeira, só de hora em hora', conta === 1, conta)
+    ok('e depois da primeira, só de hora em hora', conta === 1 && vezes(FECHAR) === 1, [conta, vezes(FECHAR)])
 
     Date.now = () => relogioReal() + 72 * 60_000
     espiao.tick = null
@@ -347,7 +351,17 @@ async function rodar() {
     ok('  com a mesma prova de origem',
       !!doArquivo && doArquivo.ctx.agendadorInterno === doPlantao.ctx.agendadorInterno, doArquivo && doArquivo.ctx)
     responder({ body: { data: { arquivadas: 7, falhas: 0, restantes: 3, falhas_de_leitura: 0 } } })
+    await respira()
+    const doFechar = pendente()
+    ok('depois do arquivamento, o tick fecha os resolvidos', !!doFechar && doFechar.path === FECHAR, doFechar && doFechar.path)
+    ok('  com 7 dias e até 100 por vez',
+      !!doFechar && JSON.stringify(doFechar.ctx.body) === JSON.stringify({ hours: 168, limite: 100 }), doFechar && doFechar.ctx.body)
+    ok('  com a mesma prova de origem',
+      !!doFechar && doFechar.ctx.agendadorInterno === doPlantao.ctx.agendadorInterno, doFechar && doFechar.ctx)
+    responder({ body: { closed: 42, ids: [], hours: 168, dryRun: false, restantes: 9 } })
     await t1
+    ok('  e deixa no log quantos fechou e quantos faltam',
+      espiao.logs.info.some((a) => JSON.stringify(a).includes('"fechados":42') && JSON.stringify(a).includes('"restantes":9')), espiao.logs.info)
     ok('  e deixa no log quantas arquivou',
       espiao.logs.info.some((a) => JSON.stringify(a).includes('arquivadas') && JSON.stringify(a).includes('7')), espiao.logs.info)
 
@@ -363,16 +377,21 @@ async function rodar() {
     await respira(); responder(); await respira(); responder(); await respira()
     ok('na hora seguinte arquiva outra vez', vezes(ARQUIVAR) === 3, vezes(ARQUIVAR))
     quebrar(new Error('banco fora'))
+    await respira()
+    ok('  a falha do arquivamento não impede o fechamento', !!pendente() && pendente().path === FECHAR, pendente() && pendente().path)
+    if (pendente()) quebrar(new Error('banco fora de novo'))
     await t3
+    ok('  e a falha do fechamento também vai para o log',
+      espiao.logs.error.some((a) => JSON.stringify(a).includes('fechamento dos resolvidos')), espiao.logs.error)
     ok('  e a falha vai para o log, sem travar o relógio',
       espiao.logs.error.some((a) => JSON.stringify(a).includes('arquivamento')), espiao.logs.error)
     const t4 = espiao.tick()
     await respira()
     ok('  o tick seguinte entra normalmente', pendente() && pendente().path === VARRER, pendente() && pendente().path)
     responder(); await respira(); responder(); await t4
-    ok('  e a falha não faz repetir a cada minuto', vezes(ARQUIVAR) === 3, vezes(ARQUIVAR))
-    ok('o relógio só chamou as três tarefas que conhece',
-      espiao.chamadas.every((c) => [VARRER, INBOUND, ARQUIVAR].includes(c.path))
+    ok('  e a falha não faz repetir a cada minuto', vezes(ARQUIVAR) === 3 && vezes(FECHAR) === 3, [vezes(ARQUIVAR), vezes(FECHAR)])
+    ok('o relógio só chamou as quatro tarefas que conhece',
+      espiao.chamadas.every((c) => [VARRER, INBOUND, ARQUIVAR, FECHAR].includes(c.path))
       && !espiao.logs.error.some((a) => JSON.stringify(a).includes('registry')), espiao.chamadas.map((c) => c.path))
   } finally {
     Date.now = relogioReal
