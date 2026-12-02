@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { SignJWT, jwtVerify } from 'jose'
-import type { PrismaClient } from '@prisma/client'
+import type { Prisma, PrismaClient } from '@prisma/client'
+import { TX_SENHA } from './gravar-senha.js'
 
 const JWT_SECRET = () => new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secret')
 
@@ -55,11 +56,17 @@ export function generateRefreshTokenRaw(): string {
   return `rt_${randomBytes(32).toString('base64url')}`
 }
 
+type ComRefresh = Pick<PrismaClient, 'refreshToken'> | Pick<Prisma.TransactionClient, 'refreshToken'>
+
 /** Issue opaque refresh token, store SHA-256 hash, return plaintext once. */
-export async function issueRefreshToken(prisma: PrismaClient, userId: string): Promise<string> {
+export async function issueRefreshToken(
+  prisma: ComRefresh,
+  userId: string,
+  agora: Date = new Date(),
+): Promise<string> {
   const raw = generateRefreshTokenRaw()
   const days = refreshTokenExpiresDays()
-  const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000)
+  const expiresAt = new Date(agora.getTime() + days * 24 * 60 * 60 * 1000)
   await prisma.refreshToken.create({
     data: {
       userId,
@@ -71,37 +78,68 @@ export async function issueRefreshToken(prisma: PrismaClient, userId: string): P
 }
 
 /**
+ * Emite o refresh de um login, com a conta travada (mesma ordem de `gravarSenha`).
+ * A senha foi conferida ANTES, fora da transação, contra `hashConferido`: se a senha
+ * mudou nesse meio-tempo, ou a conta deixou de estar ativa, não emite (null).
+ */
+export async function emitirRefreshDoLogin(
+  prisma: PrismaClient,
+  userId: string,
+  hashConferido: string,
+): Promise<string | null> {
+  return prisma.$transaction(async (tx) => {
+    const contas = await tx.$queryRaw<{ password_hash: string; status: string }[]>`
+      SELECT password_hash, status::text AS status FROM users WHERE id = ${userId} FOR UPDATE`
+    if (contas.length !== 1 || contas[0].status !== 'active') return null
+    if (contas[0].password_hash !== hashConferido) return null
+    return issueRefreshToken(tx, userId)
+  }, TX_SENHA)
+}
+
+/**
  * Validate refresh token, revoke it, issue a new pair (rotation).
  * Returns null if invalid / expired / revoked.
+ *
+ * Uma renovação por vez por conta: a conta é travada (mesma ordem de `gravarSenha`), o
+ * token só é revogado se ainda estiver aberto e dentro da validade, e o novo nasce na
+ * mesma transação. O status que vale é o lido sob a trava.
+ * `ganchos` existe só para o teste abrir a janela entre a leitura e a trava.
  */
 export async function rotateRefreshToken(
   prisma: PrismaClient,
   rawRefresh: string,
+  ganchos: { depoisDaLeitura?: () => Promise<void> } = {},
 ): Promise<{ accessToken: string; refreshToken: string; userId: string; email: string } | null> {
   const tokenHash = hashRefreshToken(rawRefresh)
-  const row = await prisma.refreshToken.findUnique({
+  const dono = await prisma.refreshToken.findUnique({
     where: { tokenHash },
-    include: { user: true },
+    select: { userId: true },
   })
-  if (!row || row.revokedAt || row.expiresAt.getTime() <= Date.now()) {
-    return null
-  }
-  if (row.user.status !== 'active') {
-    return null
-  }
+  if (!dono) return null
+  if (ganchos.depoisDaLeitura) await ganchos.depoisDaLeitura()
 
-  await prisma.refreshToken.update({
-    where: { id: row.id },
-    data: { revokedAt: new Date() },
-  })
+  const emitido = await prisma.$transaction(async (tx) => {
+    const contas = await tx.$queryRaw<{ id: string; email: string; status: string }[]>`
+      SELECT id, email, status::text AS status FROM users WHERE id = ${dono.userId} FOR UPDATE`
+    if (contas.length !== 1 || contas[0].status !== 'active') return null
+    // Comparação tipada pelo Prisma: as colunas são timestamp sem fuso, gravadas em UTC.
+    const agora = new Date()
+    const revogados = await tx.refreshToken.updateMany({
+      where: { tokenHash, userId: dono.userId, revokedAt: null, expiresAt: { gt: agora } },
+      data: { revokedAt: agora },
+    })
+    if (revogados.count !== 1) return null
+    const refreshToken = await issueRefreshToken(tx, contas[0].id, agora)
+    return { refreshToken, userId: contas[0].id, email: contas[0].email }
+  }, TX_SENHA)
+  if (!emitido) return null
 
-  const accessToken = await signAccessToken({ sub: row.user.id, email: row.user.email })
-  const refreshToken = await issueRefreshToken(prisma, row.user.id)
+  const accessToken = await signAccessToken({ sub: emitido.userId, email: emitido.email })
   return {
     accessToken,
-    refreshToken,
-    userId: row.user.id,
-    email: row.user.email,
+    refreshToken: emitido.refreshToken,
+    userId: emitido.userId,
+    email: emitido.email,
   }
 }
 

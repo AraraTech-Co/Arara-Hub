@@ -87,16 +87,10 @@ export async function changeOwnPassword(
   erros.delete(userId)
 
   const passwordHash = await hashPassword(next)
-  await prisma.$transaction((tx) => gravarSenha(tx, userId, passwordHash), TX_SENHA)
-
-  const manter = input.manterRefreshToken ? hashRefreshToken(input.manterRefreshToken) : null
-  const encerrados = await prisma.refreshToken.updateMany({
-    where: {
-      userId,
-      revokedAt: null,
-      ...(manter ? { tokenHash: { not: manter } } : {}),
-    },
-    data: { revokedAt: new Date(t) },
-  })
-  return { ok: true, refreshTokensEncerrados: encerrados.count }
+  const manterHash = input.manterRefreshToken ? hashRefreshToken(input.manterRefreshToken) : null
+  const { refreshEncerrados } = await prisma.$transaction(
+    (tx) => gravarSenha(tx, userId, passwordHash, { manterHash, agora: new Date(t) }),
+    TX_SENHA,
+  )
+  return { ok: true, refreshTokensEncerrados: refreshEncerrados }
 }

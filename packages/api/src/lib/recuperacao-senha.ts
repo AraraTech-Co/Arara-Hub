@@ -145,13 +145,9 @@ export async function redefinirComCodigo(
            AND data->>'u' = 'false' AND data->>'n' = ${pedido}`
       if (consumidas !== 1) throw new Recusada()
 
-      await gravarSenha(tx, userId, passwordHash)
-      // Zero é legítimo nos dois encerramentos abaixo: a conta pode não ter nada aberto.
-      await tx.refreshToken.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date(agora()) },
-      })
-      // As sessões do portal da conta são apagadas.
+      // Encerra também a renovação de login da conta (gravarSenha).
+      await gravarSenha(tx, userId, passwordHash, { agora: new Date(agora()) })
+      // As sessões do portal da conta são apagadas; zero é legítimo.
       const defs = await tx.modelDef.findMany({
         where: { appId: app.id, name: { in: ['Sessao', `${app.slug}-Sessao`] } },
         select: { name: true },

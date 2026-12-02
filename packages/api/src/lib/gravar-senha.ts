@@ -6,15 +6,18 @@ export const MODEL_RECUPERACAO = `${PREFIXO_RESERVADO}senha`
 export const idDaRecuperacao = (userId: string): string => `nucleo_senha_${userId}`
 
 /**
- * Grava a senha de UMA conta, dentro da transação de quem chama, e invalida o código de
- * recuperação pendente dela. Ordem de trava: conta, depois a linha do pedido.
+ * Grava a senha de UMA conta, dentro da transação de quem chama, invalida o código de
+ * recuperação pendente dela e encerra a renovação de login (refresh tokens) da conta,
+ * menos a do `manterHash`, se vier. Ordem de trava: conta, depois o resto — a mesma do
+ * login e da renovação, que por isso acontecem antes ou depois disto, nunca no meio.
  * Quem chama faz o hash ANTES de abrir a transação.
  */
 export async function gravarSenha(
   tx: Prisma.TransactionClient,
   userId: string,
   passwordHash: string,
-): Promise<void> {
+  opcoes: { manterHash?: string | null; agora?: Date } = {},
+): Promise<{ refreshEncerrados: number }> {
   const travadas = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM users WHERE id = ${userId} FOR UPDATE`
   if (travadas.length !== 1) throw new Error('gravarSenha: conta não encontrada')
@@ -28,6 +31,13 @@ export async function gravarSenha(
        SET data = data || '{"u": true}'::jsonb, updated_at = now() AT TIME ZONE 'UTC'
      WHERE id = ${idDaRecuperacao(userId)} AND model_name = ${MODEL_RECUPERACAO}
        AND data->>'u' = 'false'`
+
+  const { manterHash } = opcoes
+  const encerrados = await tx.refreshToken.updateMany({
+    where: { userId, revokedAt: null, ...(manterHash ? { tokenHash: { not: manterHash } } : {}) },
+    data: { revokedAt: opcoes.agora ?? new Date() },
+  })
+  return { refreshEncerrados: encerrados.count }
 }
 
 export const TX_SENHA = { maxWait: 5_000, timeout: 10_000 }

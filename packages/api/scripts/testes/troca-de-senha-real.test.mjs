@@ -142,9 +142,9 @@ try {
     ['erro não é contado', "erros.set(userId, [...recentes, t])", 'void 0'],
     ['acerto não zera o contador', '  erros.delete(userId)\n\n  const passwordHash', '  const passwordHash'],
     ['janela que nunca esvazia', '(agora - t) < JANELA_MS', 'true'],
-    ['encerra também o token do chamador', "...(manter ? { tokenHash: { not: manter } } : {}),", ''],
-    ['não encerra nenhum token', 'data: { revokedAt: new Date(t) },', 'data: { revokedAt: null },'],
-    ['encerra os tokens de todos os usuários', '      userId,\n      revokedAt: null,', '      revokedAt: null,'],
+    // O encerramento dos tokens vive em gravar-senha.ts; as mutações dele estão em
+    // mutacao-renovacao-login.mjs. Aqui fica a parte que é da troca: passar o token a manter.
+    ['encerra também o token do chamador', '{ manterHash, agora: new Date(t) }', '{ agora: new Date(t) }'],
     ['aceita senha curta', 'next.length < SENHA_MIN ||', 'false ||'],
     ['aceita senha acima de 72 bytes', 'Buffer.byteLength(next, \'utf8\') > SENHA_MAX_BYTES', 'false'],
     ['aceita igual à atual', "if (next === current) return { ok: false, codigo: 'igual' }", ''],

@@ -39,7 +39,7 @@ const M = [
   [S, 'if (senha.length < 8) {', 'if (false) {', [N, '    senha.length < SENHA_MIN ||\n', '']],
   [S, 'codigo.length !== 6', 'false', [N, '!/^[0-9]{6}$/.test(codigo)', 'false']],
   [N, `'{"u": true, "h": []}'`, `'{"h": []}'`, [G, `'{"u": true}'`, `'{}'`]],
-  [N, '      await gravarSenha(tx, userId, passwordHash)\n', ''],
+  [N, '      await gravarSenha(tx, userId, passwordHash, { agora: new Date(agora()) })\n', ''],
   [S, "if (!ctx.users || typeof ctx.users.redefinirComCodigo !== \"function\") {", 'if (false) {'],
   [S, "!ctx.users || ", ''],
   [S, "typeof ctx.users.redefinirComCodigo !== \"function\"", 'false'],
