@@ -21,7 +21,7 @@ MUTANTES = [
     ("arquivar-em-uma-hora", AG, "Date.now() - INTERVALO_ARQUIVAR_MS + PRIMEIRO_ARQUIVAR_MS", "Date.now()", "aos 6 min, o arquivamento rodou"),
     ("hora-encurtada", AG, "INTERVALO_ARQUIVAR_MS = 60 *", "INTERVALO_ARQUIVAR_MS = 20 *", "e depois da primeira, só de hora em hora"),
     ("primeira-cedo-demais", AG, "PRIMEIRO_ARQUIVAR_MS = 5 *", "PRIMEIRO_ARQUIVAR_MS = 3 *", "aos 4 min da subida, o arquivamento ainda não rodou"),
-    ("tarefa-a-mais", AG, "            const r = await chamar(ROTA_ARQUIVAR, {})\n", "            const r = await chamar(ROTA_ARQUIVAR, {})\n            await chamar('/outra', {})\n", "o relógio só chamou as três tarefas"),
+    ("tarefa-a-mais", AG, "            const r = await chamar(ROTA_ARQUIVAR, {})\n", "            const r = await chamar(ROTA_ARQUIVAR, {})\n            await chamar('/outra', {})\n", "o relógio só chamou as quatro tarefas"),
     ("gancho-depois-do-listen", SV, ANTES, "  await app.listen({ port, host })\n  prepararAgendadorPortalSuporte(app)\n", "registra o gancho antes do listen"),
     ("servidor-sem-gancho", SV, "  prepararAgendadorPortalSuporte(app)\n", "", "registra o gancho antes do listen"),
 ]
