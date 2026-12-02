@@ -140,7 +140,7 @@ try {
     ['limite de 5 para 500', 'export const LIMITE_ERROS = 5', 'export const LIMITE_ERROS = 500'],
     ['aceita qualquer senha atual', 'if (!(await verifyPassword(current, user.passwordHash))) {', 'if (false) {'],
     ['erro não é contado', "erros.set(userId, [...recentes, t])", 'void 0'],
-    ['acerto não zera o contador', '  erros.delete(userId)\n\n  await prisma.user.update', '  await prisma.user.update'],
+    ['acerto não zera o contador', '  erros.delete(userId)\n\n  const passwordHash', '  const passwordHash'],
     ['janela que nunca esvazia', '(agora - t) < JANELA_MS', 'true'],
     ['encerra também o token do chamador', "...(manter ? { tokenHash: { not: manter } } : {}),", ''],
     ['não encerra nenhum token', 'data: { revokedAt: new Date(t) },', 'data: { revokedAt: null },'],

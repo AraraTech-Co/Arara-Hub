@@ -5,10 +5,11 @@ import { spawnSync } from 'node:child_process';
 
 const U = 'src/modules/users/routes.ts';
 const S = ['src/apps/portal-suporte/routes.generated.ts', 'POST /auth/senha/redefinir'];
+const N = 'src/lib/recuperacao-senha.ts', G = 'src/lib/gravar-senha.ts';
 const H1 = ['src/apps/portal-horas/routes.generated.ts', 'POST /users'];
 const H2 = ['src/apps/portal-horas/routes.generated.ts', 'PATCH /users/:id'];
 function roda() {
-  const r = spawnSync('./node_modules/.bin/tsx', ['--test', '--test-reporter=tap', 'scripts/testes/senha-por-chave-real.test.mjs'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['--import', 'tsx', '--test', '--test-isolation=none', '--test-timeout=30000', '--test-reporter=tap', 'scripts/testes/senha-por-chave-real.test.mjs'], { encoding: 'utf8', timeout: 900_000, killSignal: 'SIGKILL' });
   const n = (k) => Number((r.stdout.match(new RegExp(`^# ${k} (\\d+)`, 'm')) || [])[1]);
   return { pass: n('pass'), fail: n('fail'), skip: n('skipped'), nome: (r.stdout.match(/^\s*not ok \d+ - (.+)$/m) || [])[1] };
 }
@@ -18,6 +19,8 @@ const reserva = "if (ctx.fetch) { await ctx.fetch('https://x/', {}); }\n    retu
 // Fora da lista, equivalentes: tirar o `return` do forbidden da chave (a resposta já saiu e, sem
 // `actor.user`, a linha seguinte lança antes de qualquer gravação) e trocar o retorno de
 // `if (!actor)` (requireActor já respondeu 401).
+// Sem equivalente nesta lista: devolver o código depois da falha (a transação já o faz) e gravar a senha
+// fora da transação (trava a própria conta até o prazo; está em mutacao-recuperacao-senha.mjs).
 const M = [
   [U, "if (actor.type !== 'user') {", 'if (false) {'],
   [U, "if (actor.type !== 'user') {", "if (actor.type !== 'user' && !actor.scopes.some((s) => s.endsWith(':secrets:read'))) {"],
@@ -28,23 +31,24 @@ const M = [
   [U, 'if (!isSelf && !isPlatformAdmin) {', 'if (!isPlatformAdmin) {'],
   [U, 'if (!isSelf && !isPlatformAdmin) {', 'if (!isSelf) {'],
   [U, "actor.roles.includes('admin') ||", "actor.roles.includes('developer') || actor.roles.includes('admin') ||"],
-  [S, 'linha.usado === true', 'false'],
-  [S, '< Date.now()) return', '< 0) return'],
-  [S, '>= 5) return', '>= 99) return'],
-  [S, 'if (String(linha.codigo) !== codigo) {', 'if (false) {'],
-  [S, 'tentativas: Number(linha.tentativas || 0) + 1', 'tentativas: Number(linha.tentativas || 0)'],
-  [S, 'if (senha.length < 8) {', 'if (false) {'],
-  [S, 'codigo.length !== 6', 'false'],
-  [S, 'await R.update(rid, { usado: true });', ''],
-  [S, 'await ctx.users.setPassword(String(perfil.id), senha);', ''],
-  [S, "if (!ctx.users || typeof ctx.users.setPassword !== \"function\") {", 'if (false) {'],
-  [S, 'try {\n    await R.update(rid, { usado: true });\n  } catch (e) {', 'try {\n    await R.update(rid, { usado: true });\n  } catch (e) {} if (false) {'],
-  [S, '  try {\n    // Profile.id === users.id.', '  await R.update(rid, { usado: false });\n  try {\n    // Profile.id === users.id.'],
-  [S, 'try {\n    // Profile.id === users.id.\n    await ctx.users.setPassword(String(perfil.id), senha);\n  } catch (e) {', 'try {\n    await ctx.users.setPassword(String(perfil.id), senha);\n  } catch (e) { await R.update(rid, { usado: false });'],
+  [N, "       AND m.data->>'u' = 'false'\n       AND (m.data->>'x')", "       AND (m.data->>'x')"],
+  [N, "       AND (m.data->>'x')::float8 > ${t}::float8\n", ''],
+  [N, "(m.data->>'e')::int < ${TENTATIVAS_POR_CODIGO}", "(m.data->>'e')::int < 99"],
+  [N, '!timingSafeEqual(esperado, recebido)', 'false'],
+  [N, "'e', (m.data->>'e')::int + 1,", "'e', (m.data->>'e')::int,"],
+  [S, 'if (senha.length < 8) {', 'if (false) {', [N, '    senha.length < SENHA_MIN ||\n', '']],
+  [S, 'codigo.length !== 6', 'false', [N, '!/^[0-9]{6}$/.test(codigo)', 'false']],
+  [N, `'{"u": true, "h": []}'`, `'{"h": []}'`, [G, `'{"u": true}'`, `'{}'`]],
+  [N, '      await gravarSenha(tx, userId, passwordHash)\n', ''],
+  [S, "if (!ctx.users || typeof ctx.users.redefinirComCodigo !== \"function\") {", 'if (false) {'],
+  [S, "!ctx.users || ", ''],
+  [S, "typeof ctx.users.redefinirComCodigo !== \"function\"", 'false'],
+  [N, 'if (e instanceof Recusada) return', 'if (true) return'],
+  [N, 'const consumidas = await tx.', 'const consumidas = await prisma.'],
   [S, 'peça outro código', 'fale com o suporte'],
   [S, 'status(502).send({ error: "A troca', 'status(503).send({ error: "A troca'],
-  [S, 'status(502).send({ error: "Não foi possível confirmar o código', 'status(503).send({ error: "Não foi possível confirmar o código'],
   [S, 'status(502).send({\n      error: "Não foi possível confirmar a troca', 'status(503).send({\n      error: "Não foi possível confirmar a troca'],
+  [S, 'ctx.reply.status(502).send({ error: "A troca', 'ctx.reply.status(500 + 2).send({ error: "A troca'],
   ['../../apps/portal-suporte/app/(auth)/auth/forgot-password/page.tsx', 'status === 503', 'status === 502'],
   [H1, 'return {\n      ok: false,\n      status: 500,', reserva],
   [H2, 'return {\n      ok: false,\n      status: 500,', reserva],
@@ -72,17 +76,21 @@ function aplicar(alvo, de, para) {
 }
 let mortos = 0;
 const ruins = [];
-for (const [alvo, de, para] of M) {
+// O quarto item é a segunda metade de um mutante duplo: a mesma guarda existe no handler e no núcleo.
+for (const [alvo, de, para, par] of M) {
   const a = aplicar(alvo, de, para);
-  if (!a) { ruins.push('NÃO APLICOU: ' + de); continue; }
+  const b = par && aplicar(...par);
+  if (!a || (par && (!b || b[0] === a[0]))) { ruins.push('NÃO APLICOU: ' + de); continue; }
   let r;
   try {
     fs.writeFileSync(a[0], a[2]);
+    if (b) fs.writeFileSync(b[0], b[2]);
     r = roda();
   } finally {
     fs.writeFileSync(a[0], a[1]);
+    if (b) fs.writeFileSync(b[0], b[1]);
   }
-  if (r.fail > 0 && r.pass > 0 && r.nome) mortos += 1;
+  if (r.fail > 0 && r.pass > 0 && r.nome) { mortos += 1; console.log('morto |', de.trim().slice(0, 60), '|', r.nome); }
   else ruins.push('VIVO: ' + de + ' → ' + para + ' ' + JSON.stringify(r));
 }
 const fim = roda();
