@@ -33,7 +33,7 @@ MUTANTES = [
     ("edicao-nao-avisa", H, "      onSaved?.();\n", "", "edição avisa"),
     ("card-sem-tags", K + "kanban-card.tsx", "            <TagsDoCard valor={ticket.tags} />\n", "", "card mostra"),
     ("quadro-nao-filtra", B, "    if (!passaNoFiltroDeTag(t.tags, tagFilter)) return false;\n", "", "quadro aplica"),
-    ("quadro-nao-recalcula", B, "slaFilter, escalatedFilter, sourceFilter, tagFilter]);", "slaFilter, escalatedFilter, sourceFilter]);", "quadro recalcula"),
+    ("quadro-nao-recalcula", B, "sourceFilter, tagFilter, internoFilter]);", "sourceFilter, internoFilter]);", "quadro recalcula"),
     ("quadro-nao-limpa", B, "    setTagFilter('');\n", "", "quadro limpa"),
     ("preset-sem-tag", B, "sourceFilter, tagFilter,\n  });", "sourceFilter,\n  });", "guarda a tag no preset"),
     ("preset-nao-limpa", B, "config.tagFilter ?? ''", "config.tagFilter ?? tagFilter", "preset sem tag limpa"),

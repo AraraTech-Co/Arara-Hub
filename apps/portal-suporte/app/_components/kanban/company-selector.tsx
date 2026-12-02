@@ -79,6 +79,8 @@ export function CompanySelector({
 
   const companyRef  = useRef<HTMLDivElement>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Empresa cujo contexto já foi pedido; evita carregar duas vezes a mesma.
+  const contextoPedido = useRef<string | null>(null);
 
   // Outside-click closes dropdown
   useEffect(() => {
@@ -94,12 +96,20 @@ export function CompanySelector({
   // Sync display with external reset (e.g. wizard close)
   useEffect(() => {
     if (!companyId) {
+      contextoPedido.current = null;
       setSearchQuery('');
       setCompanyContext(null);
       setCompanyOptions([]);
       setShowSuggestions(false);
+      return;
     }
-  }, [companyId]);
+    // Empresa escolhida de fora (chamado interno, "Usar este contato"): o
+    // campo mostra o nome e o contexto carrega, como se tivesse sido clicada.
+    if (contextoPedido.current !== companyId) {
+      setSearchQuery((q) => q || companyName);
+      void loadCompanyContext(companyId);
+    }
+  }, [companyId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Filtra sobre a lista completa, já em memória. Era `?search=` no servidor
   // com limite 10: a busca de lá não normaliza — "2a20" achava 12 empresas e
@@ -118,6 +128,7 @@ export function CompanySelector({
   }, [todasEmpresas]);
 
   const loadCompanyContext = useCallback(async (id: string) => {
+    contextoPedido.current = id;
     setLoadingContext(true);
     try {
       const resp = await companiesApi.getContext(id);

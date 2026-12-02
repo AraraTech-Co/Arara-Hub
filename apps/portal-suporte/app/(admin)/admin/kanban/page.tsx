@@ -48,6 +48,8 @@ export default function KanbanPage() {
           source: row.source ?? null,
           tags: row.tags ?? [],
           recurring: Boolean(row.recurring),
+          // Chamado interno (PRD v3, item 6). Fora desta lista o filtro e a marca não veriam nada.
+          interno: row.interno === true,
           impact: row.impact ?? null,
           is_public: Boolean(row.is_public),
           company_name: row.company_name ?? null,

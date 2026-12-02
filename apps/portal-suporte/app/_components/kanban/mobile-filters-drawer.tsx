@@ -13,6 +13,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { TICKET_SOURCES } from '@/lib/ticket-source'
+import { OPCOES_FILTRO_INTERNO, type FiltroInterno } from '@/lib/tickets/interno'
 
 type SortBy  = 'position' | 'ticket_number' | 'created_at'
 type SortDir = 'asc' | 'desc'
@@ -42,6 +43,9 @@ interface MobileFiltersDrawerProps {
   tags: string[]
   tagFilter: string
   setTagFilter: (value: string) => void
+  /** Chamado interno: todos, só internos ou sem internos. */
+  internoFilter: FiltroInterno
+  setInternoFilter: (value: string) => void
   setEscalatedFilter: (v: boolean) => void
   // sort
   sortBy: SortBy
@@ -80,6 +84,7 @@ export function MobileFiltersDrawer({
   escalatedFilter, setEscalatedFilter,
   sourceFilter, setSourceFilter,
   tags, tagFilter, setTagFilter,
+  internoFilter, setInternoFilter,
   sortBy, onSortBy, sortDir, onSortDir,
   onRefresh, onWizard, onClearAll,
   refreshing = false,
@@ -216,6 +221,18 @@ export function MobileFiltersDrawer({
                   </SelectContent>
                 </Select>
               )}
+
+              {/* Chamado interno */}
+              <Select value={internoFilter} onValueChange={setInternoFilter}>
+                <SelectTrigger aria-label="Filtrar chamados internos" className="h-9 w-full text-sm border-border bg-background">
+                  <SelectValue placeholder="Internos" />
+                </SelectTrigger>
+                <SelectContent>
+                  {OPCOES_FILTRO_INTERNO.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
               {/* Escalado */}
               <button

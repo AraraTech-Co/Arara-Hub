@@ -21,6 +21,7 @@ import { useToast } from '@/hooks/use-toast'
 import { araraFetch } from '@/lib/arara/client'
 import { formatDate } from '@/lib/utils'
 import { tagsDoChamado } from '@/lib/tickets/tags'
+import { ehInterno } from '@/lib/tickets/interno'
 
 type Row = Record<string, unknown>
 
@@ -100,6 +101,7 @@ export function TicketSummaryCard({
   const tags = tagsDoChamado(ticket.tags)
 
   const badges = [
+    ehInterno(ticket) ? 'Interno' : '',
     str(ticket.priority) ? getPriorityLabel(str(ticket.priority)) : '',
     ORIGEM[str(ticket.source)] || str(ticket.source),
     str(ticket.ticket_type),

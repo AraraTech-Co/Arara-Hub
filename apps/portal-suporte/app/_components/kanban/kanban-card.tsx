@@ -586,6 +586,15 @@ export const KanbanCard = memo(function KanbanCard({ ticket, isDragging = false,
                     ⏸ Bloqueado
                   </span>
                 )}
+                {ticket.interno && (
+                  <span
+                    className="rounded border px-1.5 py-0 text-[10px] font-bold bg-muted text-foreground/80 border-border"
+                    title="Chamado interno, aberto pela equipe"
+                    data-testid="marca-interno"
+                  >
+                    Interno
+                  </span>
+                )}
                 {/* Sprint D: Recorrente badge */}
                 {ticket.recurring && (
                   <span

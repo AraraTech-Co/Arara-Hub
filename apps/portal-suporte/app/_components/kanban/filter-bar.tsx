@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Search, X } from 'lucide-react';
 import { CompanyCombobox } from './company-combobox';
 import { TICKET_SOURCES } from '@/lib/ticket-source';
+import { OPCOES_FILTRO_INTERNO, type FiltroInterno } from '@/lib/tickets/interno';
 import type { KanbanAgent } from './kanban.types';
 
 interface FilterBarProps {
@@ -36,11 +37,14 @@ interface FilterBarProps {
   tags: string[];
   tagFilter: string;
   setTagFilter: (value: string) => void;
+  /** Chamado interno: todos, só internos ou sem internos. */
+  internoFilter: FiltroInterno;
+  setInternoFilter: (value: string) => void;
   onClearAll: () => void;
 }
 
-export function FilterBar({ agents, agentFilter, setAgentFilter, priorityFilter, setPriorityFilter, slaFilter, setSlaFilter, search, setSearch, companyFilter, setCompanyFilter, companies, escalatedFilter, setEscalatedFilter, sourceFilter, setSourceFilter, tags, tagFilter, setTagFilter, onClearAll }: FilterBarProps) {
-  const hasFilters = agentFilter !== 'all' || priorityFilter !== 'all' || slaFilter !== 'all' || search !== '' || companyFilter !== 'all' || escalatedFilter || sourceFilter !== 'all' || tagFilter !== '';
+export function FilterBar({ agents, agentFilter, setAgentFilter, priorityFilter, setPriorityFilter, slaFilter, setSlaFilter, search, setSearch, companyFilter, setCompanyFilter, companies, escalatedFilter, setEscalatedFilter, sourceFilter, setSourceFilter, tags, tagFilter, setTagFilter, internoFilter, setInternoFilter, onClearAll }: FilterBarProps) {
+  const hasFilters = agentFilter !== 'all' || priorityFilter !== 'all' || slaFilter !== 'all' || search !== '' || companyFilter !== 'all' || escalatedFilter || sourceFilter !== 'all' || tagFilter !== '' || internoFilter !== 'todos';
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -124,6 +128,16 @@ export function FilterBar({ agents, agentFilter, setAgentFilter, priorityFilter,
           </SelectContent>
         </Select>
       )}
+      <Select value={internoFilter} onValueChange={setInternoFilter}>
+        <SelectTrigger aria-label="Filtrar chamados internos" className="h-8 w-48 text-sm border-border bg-background">
+          <SelectValue placeholder="Internos" />
+        </SelectTrigger>
+        <SelectContent>
+          {OPCOES_FILTRO_INTERNO.map((o) => (
+            <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <Button
         variant={escalatedFilter ? 'default' : 'outline'}
         size="sm"

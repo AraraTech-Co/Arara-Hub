@@ -90,6 +90,8 @@ export interface RawKanbanTicket {
   source?: string | null
   tags?: string[] | null
   recurring?: boolean
+  /** Chamado interno (PRD v3, item 6). Só `true` vale; sem o campo, é comum. */
+  interno?: boolean | null
   is_public?: boolean
   isPublic?: boolean
   company_name?: string | null
@@ -161,6 +163,8 @@ export interface KanbanTicket {
   source: string | null
   tags: string[]
   recurring: boolean
+  /** Chamado interno (PRD v3, item 6). */
+  interno: boolean
   is_public: boolean
   company_name: string | null
   contact_email: string | null

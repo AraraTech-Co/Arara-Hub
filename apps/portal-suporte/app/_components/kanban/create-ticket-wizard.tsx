@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -43,6 +43,9 @@ import { araraApiFetch } from '@/lib/arara/arara-api-fetch'
 import { anexarAoChamado } from '@/lib/anexos'
 import { mascaraTelefone } from '@/lib/utils'
 import { previaDoProtocolo, type CanalDoProtocolo } from '@/lib/tickets/protocolo'
+import { acharEmpresaInterna, exigeWhatsapp, NOME_EMPRESA_INTERNA } from '@/lib/tickets/interno'
+import { useCompanies } from '@/hooks/use-companies'
+import { useAuth } from '@/lib/arara/AuthProvider'
 
 interface WizardFormData {
   // Step 1 — Empresa & Contato
@@ -91,6 +94,9 @@ interface WizardFormData {
 
   // Protocolo ao cliente (PRD v3, item 5)
   protocolo_canal: CanalDoProtocolo;
+
+  // Chamado interno (PRD v3, item 6)
+  interno: boolean;
 
   // internal
   tagInput: string;
@@ -158,6 +164,7 @@ const EMPTY_FORM: WizardFormData = {
   time_start: '',
   time_end: '',
   protocolo_canal: 'whatsapp',
+  interno: false,
   tagInput: '',
 };
 
@@ -186,6 +193,10 @@ export function CreateTicketWizard({
   const [aiPriority, setAiPriority] = useState<{ priority: string; score: number } | null>(null);
   const [kbSuggestions, setKbSuggestions] = useState<Array<{ id: string; title: string; slug: string; category: string }>>([]);
   const [kbLoading, setKbLoading]   = useState(false);
+  const { user } = useAuth();
+  const { cadastradas } = useCompanies();
+  // `null` enquanto "Arara Tech" não estiver cadastrada: aí a empresa é pedida como sempre.
+  const empresaInterna = useMemo(() => acharEmpresaInterna(cadastradas), [cadastradas]);
 
   const descRef    = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -290,6 +301,9 @@ export function CreateTicketWizard({
     // pediu — que é o que acontecia antes de 04/09/2026.
     if (step === 0) {
       const digitos = String(form.contact_phone || '').replace(/\D/g, '');
+      // Chamado interno não tem cliente: o WhatsApp é opcional, mas se for
+      // digitado tem de estar completo.
+      if (!digitos && !exigeWhatsapp(form.interno)) return true;
       if (!digitos) {
         setError('Informe o WhatsApp do cliente — é por ele que sai o código de acompanhamento.');
         setCampoEmFalta('contact_phone');
@@ -400,6 +414,8 @@ export function CreateTicketWizard({
       if (form.team_id && form.team_id !== 'none')         body.team_id = form.team_id;
       // Só a escolha de NÃO enviar vai ao servidor; sem o campo, envia como sempre.
       if (form.protocolo_canal === 'nenhum')                body.protocolo_canal = 'nenhum';
+      // Só o interno leva o campo; sem ele, o chamado é comum, como sempre.
+      if (form.interno)                                     body.interno = true;
 
       let created: any;
       try {
@@ -483,6 +499,42 @@ export function CreateTicketWizard({
     setForm(prev => ({ ...prev, ...update }));
   };
 
+  /**
+   * Marca ou desmarca "Chamado interno". Marcar: escolhe "Arara Tech" se ela
+   * estiver cadastrada e nenhuma empresa tiver sido escolhida, põe quem abre
+   * como solicitante se o campo estiver vazio, e o protocolo começa em Nenhum.
+   * Desmarcar devolve o que a caixa preencheu.
+   */
+  const alternarInterno = (marcado: boolean) => {
+    setError('');
+    setCampoEmFalta(null);
+    setForm(prev => {
+      if (marcado) {
+        const usarEmpresa = !!empresaInterna && !prev.company_id;
+        return {
+          ...prev,
+          interno: true,
+          ...(usarEmpresa && empresaInterna ? {
+            company_id: empresaInterna.id,
+            company_name: empresaInterna.name,
+            company_cnpj: empresaInterna.cnpj ?? '',
+            unit_id: null,
+            contact_id: null,
+          } : {}),
+          requester: prev.requester || (user?.name ?? ''),
+          protocolo_canal: 'nenhum',
+        };
+      }
+      const tirarEmpresa = !!empresaInterna && prev.company_id === empresaInterna.id;
+      return {
+        ...prev,
+        interno: false,
+        ...(tirarEmpresa ? { company_id: null, company_name: '', company_cnpj: '', unit_id: null, contact_id: null } : {}),
+        protocolo_canal: 'whatsapp',
+      };
+    });
+  };
+
   // Procura quem já está cadastrado com o número digitado. Espera a digitação
   // parar, para não consultar a cada tecla, e não mostra nada quando o contato
   // já foi escolhido pelo seletor — ali o número veio dele.
@@ -515,6 +567,26 @@ export function CreateTicketWizard({
 
   const renderStep0 = () => (
     <div className="space-y-4">
+      <div className="rounded-md border border-border bg-muted/40 px-3 py-2">
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
+          <Checkbox
+            checked={form.interno}
+            onCheckedChange={v => alternarInterno(v === true)}
+            aria-label="Chamado interno"
+            data-testid="caixa-interno"
+          />
+          Chamado interno
+          <span className="text-[11px] font-normal text-muted-foreground">(aberto pela equipe, sem cliente)</span>
+        </label>
+        {form.interno && (
+          <p className="mt-1 text-[11px] text-muted-foreground" data-testid="aviso-interno">
+            {empresaInterna
+              ? `Empresa ${empresaInterna.name}, WhatsApp opcional e protocolo começa em Nenhum.`
+              : `A empresa ${NOME_EMPRESA_INTERNA} ainda não está cadastrada: escolha a empresa abaixo. WhatsApp opcional e protocolo começa em Nenhum.`}
+          </p>
+        )}
+      </div>
+
       <CompanySelector
         companyId={form.company_id}
         companyName={form.company_name}
@@ -545,7 +617,10 @@ export function CreateTicketWizard({
       {/* O WhatsApp do cliente é o que faz o chamado ser acompanhável: é por
           ele que sai o número do chamado e o código de acompanhamento. Sem
           isto, chamado aberto pelo atendimento nascia mudo para quem pediu. */}
-      <Field label="WhatsApp do cliente *" hint="(obrigatório — é por ele que sai o número do chamado e o código de acompanhamento)">
+      <Field
+        label={form.interno ? 'WhatsApp' : 'WhatsApp do cliente *'}
+        hint={form.interno ? '(opcional no chamado interno)' : '(obrigatório — é por ele que sai o número do chamado e o código de acompanhamento)'}
+      >
         <Input
           type="tel"
           value={form.contact_phone ?? ''}
@@ -1150,6 +1225,7 @@ export function CreateTicketWizard({
               <Pencil className="h-3 w-3" /> Editar
             </button>
           </div>
+          {form.interno && <ReviewRow label="Tipo" value="Chamado interno" />}
           <ReviewRow label="Empresa"    value={form.company_name} />
           <ReviewRow label="CNPJ"       value={form.company_cnpj} />
           <ReviewRow label="E-mail"     value={form.contact_email} />
