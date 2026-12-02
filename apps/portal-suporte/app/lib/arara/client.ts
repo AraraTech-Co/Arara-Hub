@@ -112,8 +112,22 @@ async function request<T>(path: string, init?: RequestInit & { auth?: AuthMode }
  * O refresh é ROTATIVO: a resposta traz um novo, e o antigo morre na hora.
  * Por isso o token novo é gravado antes de qualquer outra coisa — perder essa
  * gravação significa deslogar a pessoa na próxima abertura, sem motivo visível.
+ *
+ * Uma renovação por vez na aba: quem pede enquanto outra está em andamento
+ * recebe o resultado dela, em vez de gastar o mesmo refresh de novo.
  */
-export async function renovarSessaoPlataforma(): Promise<boolean> {
+let renovacaoEmAndamento: Promise<boolean> | null = null
+
+export function renovarSessaoPlataforma(): Promise<boolean> {
+  if (!renovacaoEmAndamento) {
+    renovacaoEmAndamento = renovarUmaVez().finally(() => {
+      renovacaoEmAndamento = null
+    })
+  }
+  return renovacaoEmAndamento
+}
+
+async function renovarUmaVez(): Promise<boolean> {
   const refresh = getRefreshToken()
   if (!refresh) return false
   try {
@@ -123,12 +137,21 @@ export async function renovarSessaoPlataforma(): Promise<boolean> {
       body: JSON.stringify({ refreshToken: refresh }),
     })
     if (!r.ok) {
-      // 401 = refresh inválido, expirado ou já usado. Não adianta insistir.
-      if (r.status === 401) setRefreshToken(null)
+      if (r.status === 401) {
+        // As abas dividem o armazenamento. Se o refresh guardado já é outro,
+        // outra aba renovou primeiro e deixou o JWT novo: segue com ele.
+        const atual = getRefreshToken()
+        if (atual && atual !== refresh) return !!getJwt()
+        // 401 com o mesmo refresh = inválido, expirado ou já usado.
+        if (atual === refresh) setRefreshToken(null)
+      }
       return false
     }
     const corpo = (await r.json()) as { token?: string; refreshToken?: string }
     if (!corpo.token) return false
+    // A ordem importa: JWT primeiro, refresh depois. Outra aba que vê o refresh
+    // novo conclui que alguém renovou e segue com o JWT guardado — então ele já
+    // tem de ser o novo quando o refresh aparecer.
     setJwt(corpo.token)
     if (corpo.refreshToken) setRefreshToken(corpo.refreshToken)
     return true
