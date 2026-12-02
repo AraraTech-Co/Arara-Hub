@@ -42,6 +42,7 @@ import { getContextFields, formatContextBlock } from './wizard/context-fields';
 import { araraApiFetch } from '@/lib/arara/arara-api-fetch'
 import { anexarAoChamado } from '@/lib/anexos'
 import { mascaraTelefone } from '@/lib/utils'
+import { previaDoProtocolo, type CanalDoProtocolo } from '@/lib/tickets/protocolo'
 
 interface WizardFormData {
   // Step 1 — Empresa & Contato
@@ -87,6 +88,9 @@ interface WizardFormData {
 
   // Reproduction steps (Step 3)
   steps: { step1: string; step2: string; step3: string };
+
+  // Protocolo ao cliente (PRD v3, item 5)
+  protocolo_canal: CanalDoProtocolo;
 
   // internal
   tagInput: string;
@@ -153,6 +157,7 @@ const EMPTY_FORM: WizardFormData = {
   is_public: false,
   time_start: '',
   time_end: '',
+  protocolo_canal: 'whatsapp',
   tagInput: '',
 };
 
@@ -393,6 +398,8 @@ export function CreateTicketWizard({
       if (form.category.trim())       body.category = form.category.trim();
       if (form.occurred_at)           body.occurred_at = new Date(form.occurred_at).toISOString();
       if (form.team_id && form.team_id !== 'none')         body.team_id = form.team_id;
+      // Só a escolha de NÃO enviar vai ao servidor; sem o campo, envia como sempre.
+      if (form.protocolo_canal === 'nenhum')                body.protocolo_canal = 'nenhum';
 
       let created: any;
       try {
@@ -1249,6 +1256,36 @@ export function CreateTicketWizard({
               />
             );
           })()}
+        </div>
+
+        {/* Section: Protocolo ao cliente (PRD v3, item 5) */}
+        <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2">
+          <span className="text-xs font-semibold text-status-migration-fg uppercase tracking-wide">Protocolo ao cliente</span>
+          <Field label="Enviar protocolo">
+            <Select value={form.protocolo_canal} onValueChange={v => set('protocolo_canal', v as CanalDoProtocolo)}>
+              <SelectTrigger className="h-9 text-sm" aria-label="Enviar protocolo">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                <SelectItem value="nenhum">Nenhum</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+          {form.protocolo_canal === 'nenhum' ? (
+            <p className="text-[12px] text-muted-foreground">O cliente não recebe mensagem. O código fica no chamado e pode ser enviado depois em “Reenviar acompanhamento”.</p>
+          ) : !String(form.contact_phone || '').replace(/\D/g, '') ? (
+            <p className="text-[12px] text-muted-foreground">Sem WhatsApp do cliente, nada é enviado.</p>
+          ) : (
+            <div>
+              <p className="text-[11px] text-muted-foreground mb-1">Prévia. O número e o código só existem depois de criar.</p>
+              <pre className="whitespace-pre-wrap break-words rounded-md border border-border bg-background p-2 text-[12px] leading-snug font-sans" data-testid="previa-protocolo">
+                {previaDoProtocolo().map((t, i) => t.marcado
+                  ? <mark key={i} className="rounded bg-sem-warning/40 px-0.5 text-foreground">{t.texto}</mark>
+                  : <span key={i}>{t.texto}</span>)}
+              </pre>
+            </div>
+          )}
         </div>
 
         {/* Section: KB Suggestions */}
