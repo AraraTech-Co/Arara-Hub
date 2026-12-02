@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import {
+  emitirRefreshDoLogin,
   hashPassword,
   issueRefreshToken,
   rotateRefreshToken,
@@ -85,8 +86,12 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return unauthorized(reply, 'Invalid credentials')
     }
 
+    // A senha conferida acima tem de ser a que está gravada quando o refresh nasce.
+    const refreshToken = await emitirRefreshDoLogin(app.prisma, user.id, user.passwordHash)
+    if (!refreshToken) {
+      return unauthorized(reply, 'Invalid credentials')
+    }
     const token = await signAccessToken({ sub: user.id, email: user.email })
-    const refreshToken = await issueRefreshToken(app.prisma, user.id)
     const { roles, permissions } = await loadUserPermissions(app.prisma, user.id)
     const memberships = await app.prisma.appMembership.findMany({
       where: { userId: user.id },
