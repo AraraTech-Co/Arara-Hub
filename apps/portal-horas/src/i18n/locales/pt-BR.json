@@ -503,5 +503,16 @@
       "modelo": "O fechamento de mes ainda nao esta ativo na plataforma.",
       "leitura": "Nao foi possivel conferir se o mes esta fechado. Tente de novo."
     }
+  },
+  "historicoRevisao": {
+    "ver": "Historico ({{n}})",
+    "ocultar": "Ocultar historico",
+    "acao": {
+      "APPROVE": "aprovou",
+      "ADJUST": "ajustou",
+      "REJECT": "rejeitou",
+      "CONTEST": "contestou",
+      "ACCEPT_REJECTION": "aceitou a rejeicao"
+    }
   }
 }

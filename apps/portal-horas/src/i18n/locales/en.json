@@ -503,5 +503,16 @@
       "modelo": "Month closing is not active on the platform yet.",
       "leitura": "Could not check whether the month is closed. Try again."
     }
+  },
+  "historicoRevisao": {
+    "ver": "History ({{n}})",
+    "ocultar": "Hide history",
+    "acao": {
+      "APPROVE": "approved",
+      "ADJUST": "adjusted",
+      "REJECT": "rejected",
+      "CONTEST": "contested",
+      "ACCEPT_REJECTION": "accepted the rejection"
+    }
   }
 }
