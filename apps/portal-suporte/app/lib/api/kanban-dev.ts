@@ -76,8 +76,9 @@ export const kanbanDevApi = {
   }) => araraFetch.post<Ok<Record<string, unknown>>>('/api/dev/tickets', body),
 
   /**
-   * A máquina de estados. Campos extras conforme a transição (DEV_EXIGE):
-   * declaração, motivo, versão. Erro 400 do servidor diz exatamente o que falta.
+   * Máquina de estados (move soft): só `status` basta. Campos extras são
+   * opcionais — gravam se vierem; faltantes viram "!" no card, não 400.
+   * Com o mesmo status, aplica só os campos (completar pendências no painel).
    */
   mover: (
     id: string,
@@ -89,7 +90,7 @@ export const kanbanDevApi = {
       assigned_to?: string
       pull_request_url?: string
       previsao_entrega?: string | null
-      /**       ASAP | meio_sprint | um_sprint | dois_sprints | indeterminado */
+      /** ASAP | meio_sprint | um_sprint | dois_sprints | indeterminado */
       esforco_entrega?: string | null
       reprovacao?: Reprovacao
     },

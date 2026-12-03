@@ -31,25 +31,25 @@
 #                                             12:00) sem mudar status.
 #
 #   POST /dev/tickets/:id/mover     developer+  a máquina de estados do quadro
-#                                             Dev, com as validações do §17
-#                                             BLOQUEANDO no servidor (uma trava
-#                                             só de tela não é trava):
+#                                             Dev. Move é SOFT (03/12/2026):
+#                                             campos faltantes NÃO bloqueiam —
+#                                             a UI mostra "!" cumulativo e o
+#                                             painel completa. Body opcional
+#                                             ainda aplica esforço, PR, versão,
+#                                             motivo, declaração, responsável.
 #
-#     no_status → backlog | descartado          (Backlog → Aguardando Início)
-#     backlog → em_desenvolvimento (exige responsável + descrição) | descartado
-#               Entrar em backlog exige esforco_entrega (ASAP | ½ | 1 | 2 | 4+)
-#     em_desenvolvimento → desenvolvimento_finalizado (exige DECLARAÇÃO
-#                          assinada: código versionado, critérios atendidos)
-#                        | descartado
+#     no_status → backlog | descartado
+#     backlog → em_desenvolvimento | descartado
+#     em_desenvolvimento → desenvolvimento_finalizado | pausado | descartado
+#     pausado → em_desenvolvimento | descartado
 #     desenvolvimento_finalizado → pronto_para_teste | volta
 #     pronto_para_teste → em_testes | volta
-#     em_testes → teste_aprovado (grant `qa` + declaração)
-#               | teste_reprovado (grant `qa` + motivo)
+#     em_testes → teste_aprovado | teste_reprovado
 #     teste_reprovado → em_desenvolvimento
-#     teste_aprovado → aplicado_no_cliente (exige versão; carimba resolved_at)
+#     teste_aprovado → aplicado_no_cliente (carimba resolved_at)
 #     aplicado_no_cliente, descartado → terminais
-#     developer+ pode saltar o grafo (arraste livre no Kanban Dev; confirmação
-#     e campos da etapa ficam no DialogoMover da UI)
+#     developer+ salta o grafo; sem cadeado de QA.
+#     Dura: um card em em_desenvolvimento por pessoa.
 #
 #     Servidores HML removidos (03/12/2026). Em Revisão removida em 25/09/2026.
 #
@@ -57,10 +57,8 @@
 #   em_atendimento, com mensagem interna e aviso ao responsável — na mesma
 #   requisição, para não existir o estado "Dev terminou e o Suporte não soube".
 #
-#   Cards `migrado: true` (virada, decisão 15): a PRIMEIRA movimentação não
-#   valida a etapa em que foram colocados — eles não passaram pelas etapas
-#   anteriores e não têm o que as validações pedem. O flag é limpo nessa
-#   primeira movimentação; daí em diante valem as regras.
+#   Cards `migrado: true` (virada, decisão 15): o flag é limpo na primeira
+#   movimentação (checklist de pendências na UI trata migrado como isento).
 #
 #   python3 scripts/kanban-dev-regras.py            # simula (grava /tmp/*.js)
 #   python3 scripts/kanban-dev-regras.py --aplicar
@@ -797,17 +795,18 @@ module.exports = { handler };
 
 # ── Rota 3: a máquina de estados ─────────────────────────────────────────────
 MOVER = ("""// %s — POST /dev/tickets/:id/mover
-// As validações do §17 vivem AQUI, no servidor. A tela repete por cortesia.
-// REVISADO 15/09/2026: Aguardando Início exige esforço/prazo.
-// REVISADO: developer+ pode saltar o grafo (arraste livre no Kanban Dev).
+// Move soft (03/12/2026): status muda sem exigir campos; a UI lista pendências.
+// Body opcional ainda grava esforço, PR, versão, motivo, declaração, responsável.
+// Dura: um card em Em Desenvolvimento por pessoa. Sem cadeado de QA.
 // Espelho GitHub: ao ir para aplicado_no_cliente ou descartado, fecha a Issue.
 """ % MARCA) + GUARDA + PRAZO_HELPERS + GITHUB_ESPELHO + """
 var TRANSICOES = {
   no_status: ["backlog", "descartado"],
   backlog: ["em_desenvolvimento", "descartado"],
-  em_desenvolvimento: ["desenvolvimento_finalizado", "descartado"],
-  // Em Revisão removida (25/09/2026): Dev Finalizado já implica código
-  // testado pelo próprio author. HML removido (03/12/2026).
+  em_desenvolvimento: ["desenvolvimento_finalizado", "pausado", "descartado"],
+  // Pausado (06/11/2026): o trabalho parou por uma pendência.
+  pausado: ["em_desenvolvimento", "descartado"],
+  // Em Revisão removida (25/09/2026). HML removido (03/12/2026).
   desenvolvimento_finalizado: ["pronto_para_teste", "em_desenvolvimento"],
   pronto_para_teste: ["em_testes", "em_desenvolvimento"],
   em_testes: ["teste_aprovado", "teste_reprovado"],
@@ -839,107 +838,120 @@ async function handler(ctx) {
   var de = String(card.status || "no_status");
   var para = String(body.status || "").trim();
   if (!para) return ctx.reply.status(400).send({ error: "status required" });
-  if (de === para) return ctx.reply.send({ success: true, data: card });
+
+  // Mesmo status: ainda aplica campos opcionais do body (painel completa
+  // pendências sem mudar de coluna). Sem campos → no-op.
+  var soCompletar = de === para;
 
   // Legado (25/09/2026): coluna Em Revisão removida. Cards que ainda estão
   // nela passam a Dev Finalizado na primeira movimentação.
   if (de === "em_revisao") {
     de = "desenvolvimento_finalizado";
     card.status = de;
+    if (soCompletar) soCompletar = false;
   }
 
-  var permitidas = TRANSICOES[de] || [];
-  // Developer+ pode saltar colunas — espelho do arraste livre na UI.
-  var podeSaltar = eu.servico || eu.nivel >= _RANK.developer;
-  if (permitidas.indexOf(para) < 0 && !podeSaltar) {
-    return ctx.reply.status(400).send({
-      error: "Transição inválida: " + de + " → " + para,
-      permitidas: permitidas,
-    });
-  }
-
-  // QA valida, dev faz — a separação inteira do documento está nesta linha.
-  if ((para === "teste_aprovado" || para === "teste_reprovado") &&
-      !eu.servico && eu.nivel < _RANK.admin && eu.grants.indexOf("qa") < 0) {
-    return ctx.reply.status(403).send({ error: "Aprovar ou reprovar teste exige a permissão de QA" });
+  if (!soCompletar) {
+    var permitidas = TRANSICOES[de] || [];
+    // Developer+ pode saltar colunas — espelho do arraste livre na UI.
+    var podeSaltar = eu.servico || eu.nivel >= _RANK.developer;
+    if (permitidas.indexOf(para) < 0 && !podeSaltar) {
+      return ctx.reply.status(400).send({
+        error: "Transição inválida: " + de + " → " + para,
+        permitidas: permitidas,
+      });
+    }
   }
 
   var now = new Date().toISOString();
-  var patch = { status: para, updated_at: now };
+  var patch = { updated_at: now };
+  if (!soCompletar) patch.status = para;
   var declaracaoNova = null;
+  var reprovacaoNova = null;
 
-  // ── Validações do §17 — cada erro diz EXATAMENTE o que falta ──
-  // Card migrado na virada não passou pelas etapas anteriores: a primeira
-  // movimentação não valida (decisão 15), e o flag é limpo aqui.
-  var isento = card.migrado === true;
-  if (isento) patch.migrado = false;
+  // Card migrado: limpa o flag na primeira movimentação (ou ao completar).
+  if (card.migrado === true) patch.migrado = false;
 
-  if (!isento) {
-    if (para === "backlog") {
-      var ESFORCOS = { asap: 1, meio_sprint: 1, um_sprint: 1, dois_sprints: 1, indeterminado: 1 };
-      var esforco = String(body.esforco_entrega || "").trim();
-      if (!ESFORCOS[esforco]) {
+  // ── Campos opcionais (soft) — grava se vierem no body ──
+  var ESFORCOS = { asap: 1, meio_sprint: 1, um_sprint: 1, dois_sprints: 1, indeterminado: 1 };
+  if (body.esforco_entrega !== undefined) {
+    var esforcoBody = String(body.esforco_entrega || "").trim();
+    if (esforcoBody && ESFORCOS[esforcoBody]) {
+      patch.esforco_entrega = esforcoBody;
+      if (body.previsao_entrega !== undefined) {
+        patch.previsao_entrega = body.previsao_entrega || null;
+      } else {
+        patch.previsao_entrega = _previsaoDeEsforco(esforcoBody);
+      }
+    } else if (!esforcoBody) {
+      patch.esforco_entrega = null;
+      if (body.previsao_entrega !== undefined) patch.previsao_entrega = body.previsao_entrega || null;
+    }
+  } else if (body.previsao_entrega !== undefined) {
+    patch.previsao_entrega = body.previsao_entrega || null;
+  }
+  if (body.assigned_to) patch.assigned_to = body.assigned_to;
+  if (body.pull_request_url !== undefined) {
+    patch.pull_request_url = String(body.pull_request_url || "").trim() || null;
+  }
+  if (body.version !== undefined) {
+    var versaoBody = String(body.version || "").trim();
+    if (versaoBody) patch.version = versaoBody;
+  }
+  if (body.declaracao && String(body.declaracao).trim()) {
+    declaracaoNova = {
+      etapa: para,
+      texto: String(body.declaracao).trim(),
+      autor: eu.id,
+      em: now,
+    };
+  }
+  if (body.motivo && String(body.motivo).trim()) {
+    var motivoBody = String(body.motivo).trim();
+    if (para === "pausado") patch.motivo_pausa = motivoBody;
+    if (!declaracaoNova) {
+      declaracaoNova = { etapa: para, texto: motivoBody, autor: eu.id, em: now };
+    }
+  }
+  // Saiu de Pausado: o motivo deixa de valer no card; o histórico fica.
+  if (!soCompletar && de === "pausado") patch.motivo_pausa = null;
+
+  if (body.reprovacao && typeof body.reprovacao === "object") {
+    var rep = body.reprovacao;
+    reprovacaoNova = {
+      motivo: String(rep.motivo || "").trim(),
+      encontrado: String(rep.encontrado || "").trim(),
+      esperado: String(rep.esperado || "").trim(),
+      observacoes: String(rep.observacoes || "").trim() || null,
+      orientacoes: String(rep.orientacoes || "").trim() || null,
+      autor: eu.id,
+      em: now,
+    };
+    if (reprovacaoNova.motivo && !declaracaoNova) {
+      declaracaoNova = { etapa: para, texto: reprovacaoNova.motivo, autor: eu.id, em: now };
+    }
+  }
+
+  // ── Um card em Em Desenvolvimento por pessoa (06/11/2026) ──
+  if (!soCompletar && para === "em_desenvolvimento") {
+    var respAtivo = String(patch.assigned_to || card.assigned_to || card.assignedTo || "").trim();
+    if (respAtivo) {
+      var ativos = (await Ticket.findMany({ assigned_to: respAtivo, status: "em_desenvolvimento", limit: 500 })) || [];
+      for (var ai = 0; ai < ativos.length; ai++) {
+        var at = ativos[ai];
+        if (String(at.quadro || "suporte") !== "dev") continue;
+        if (String(at.id) === String(id)) continue;
+        var nomeAtivo = respAtivo;
+        try {
+          var pa = ctx.models.Profile ? await ctx.models.Profile.findById(respAtivo) : null;
+          if (pa && (pa.full_name || pa.email)) nomeAtivo = pa.full_name || pa.email;
+        } catch (e) {}
+        var numAtivo = at.dev_ticket_number || at.ticket_number || at.id;
         return ctx.reply.status(400).send({
-          error: "Defina o esforço/prazo ao entrar em Aguardando Início (ASAP, 1/2 Sprint, 1 Sprint, 2 Sprints ou 4+)",
+          error: nomeAtivo + " já tem o card " + numAtivo + " em desenvolvimento. Pause ou finalize esse antes de começar outro.",
+          card_ativo: String(at.id),
         });
       }
-      patch.esforco_entrega = esforco;
-      patch.previsao_entrega = _previsaoDeEsforco(esforco);
-    }
-    if (para === "em_desenvolvimento" && de === "backlog") {
-      var resp = body.assigned_to || card.assigned_to || card.assignedTo;
-      if (!resp) return ctx.reply.status(400).send({ error: "Defina o responsável pelo desenvolvimento antes de iniciar" });
-      if (!String(card.description || "").trim()) {
-        return ctx.reply.status(400).send({ error: "A demanda precisa de descrição antes de sair de Aguardando Início" });
-      }
-      if (body.assigned_to) patch.assigned_to = body.assigned_to;
-    }
-    if (para === "desenvolvimento_finalizado") {
-      var decl = String(body.declaracao || "").trim();
-      if (!decl) {
-        return ctx.reply.status(400).send({
-          error: "Finalizar exige a declaração: código versionado, alterações identificadas e critérios de aceite atendidos",
-        });
-      }
-      var linkPr = String(body.pull_request_url || card.pull_request_url || "").trim();
-      if (!linkPr) {
-        return ctx.reply.status(400).send({ error: "Informe o link do GitHub (branch ou Pull Request) ao finalizar o desenvolvimento" });
-      }
-      declaracaoNova = { etapa: para, texto: decl, autor: eu.id, em: now };
-      if (body.pull_request_url) patch.pull_request_url = String(body.pull_request_url).trim();
-    }
-    if (para === "pronto_para_teste") {
-      // Versão NÃO é exigida aqui (scripts/dev-versao-so-na-entrega.py).
-      // Servidor HML removido (03/12/2026) — a coluna não reserva máquina.
-      if (body.version) patch.version = String(body.version).trim();
-    }
-    if (para === "teste_aprovado") {
-      var declQa = String(body.declaracao || "").trim();
-      if (!declQa) {
-        return ctx.reply.status(400).send({ error: "Aprovar exige a declaração do QA: cenários e critérios de aceite validados" });
-      }
-      declaracaoNova = { etapa: para, texto: declQa, autor: eu.id, em: now };
-    }
-    if (para === "teste_reprovado") {
-      var motivoRep = String(body.motivo || "").trim();
-      if (!motivoRep) {
-        return ctx.reply.status(400).send({ error: "Reprovar exige o motivo — é o que o desenvolvedor vai corrigir" });
-      }
-      declaracaoNova = { etapa: para, texto: motivoRep, autor: eu.id, em: now };
-    }
-    if (para === "aplicado_no_cliente") {
-      var versaoAp = String(body.version || card.version || "").trim();
-      if (!versaoAp) {
-        return ctx.reply.status(400).send({ error: "Informe a versão aplicada no cliente" });
-      }
-      if (body.version) patch.version = String(body.version).trim();
-    }
-    if (para === "descartado") {
-      var motivoDesc = String(body.motivo || "").trim();
-      if (!motivoDesc) {
-        return ctx.reply.status(400).send({ error: "Descartar exige o motivo — ele volta para o atendente responder ao cliente" });
-      }
-      declaracaoNova = { etapa: para, texto: motivoDesc, autor: eu.id, em: now };
     }
   }
 
@@ -948,13 +960,18 @@ async function handler(ctx) {
     lista.push(declaracaoNova);
     patch.declaracoes = lista;
   }
-  if (body.previsao_entrega !== undefined && patch.previsao_entrega === undefined) {
-    patch.previsao_entrega = body.previsao_entrega || null;
+  if (reprovacaoNova && reprovacaoNova.motivo) {
+    var listaRep = Array.isArray(card.reprovacoes) ? card.reprovacoes.slice() : [];
+    listaRep.push(reprovacaoNova);
+    patch.reprovacoes = listaRep;
   }
-  if (body.esforco_entrega !== undefined && patch.esforco_entrega === undefined) {
-    patch.esforco_entrega = body.esforco_entrega || null;
+  if (!soCompletar && para === "aplicado_no_cliente") patch.resolved_at = now;
+
+  // Só completar sem nenhum campo útil → no-op.
+  if (soCompletar) {
+    var chaves = Object.keys(patch).filter(function (k) { return k !== "updated_at" && k !== "migrado"; });
+    if (chaves.length === 0) return ctx.reply.send({ success: true, data: card });
   }
-  if (para === "aplicado_no_cliente") patch.resolved_at = now;
 
   var row = await Ticket.update(id, patch);
 

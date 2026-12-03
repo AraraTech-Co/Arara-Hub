@@ -8,9 +8,8 @@
 // do projeto é não engordar os gigantes. Este quadro tem regras próprias
 // (máquina de estados com validações por etapa) e vive em um arquivo enxuto.
 //
-// Quem manda é o servidor (POST /dev/tickets/:id/mover): a tela oferece os
-// botões possíveis e pede os campos exigidos, mas um 400 de lá é exibido como
-// veio — a mensagem já diz exatamente o que falta.
+// Move soft: arraste/menu muda o status na hora. Campos faltantes viram "!"
+// cumulativo no card; o painel completa. Servidor só trava um-em-dev por pessoa.
 // =============================================================================
 
 import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
@@ -35,8 +34,9 @@ import {
 import { useAuth } from '@/lib/arara/AuthProvider'
 import { hasMinRole } from '@/lib/arara/auth-storage'
 import {
-  DEV_COLUNAS, DEV_EXIGE, DEV_LABELS, DEV_MARCADOR, DEV_TRANSICOES,
-  cardAtivoDaPessoa, corpoDaTrocaDeResponsavel, numeroDev, type DevStatus,
+  DEV_COLUNAS, DEV_EXIGE, DEV_LABELS, DEV_MARCADOR,
+  cardAtivoDaPessoa, corpoDaTrocaDeResponsavel, numeroDev, pendenciasDoCard,
+  type DevStatus, type PendenciaId,
 } from '@/lib/kanban-dev'
 import { AVISO_SEM_HISTORICO, historicoFalhou } from '@/lib/tickets/atribuicao'
 import {
@@ -114,7 +114,6 @@ export default function KanbanDevPage() {
     origem: { de_chamado: number; internas: number }
     tempo_por_etapa: Record<string, { media_horas: number; amostras: number }>
   } | null>(null)
-  const [movendo, setMovendo] = useState<{ card: Card; para: DevStatus } | null>(null)
   const [reestimando, setReestimando] = useState<Card | null>(null)
   const [detalhe, setDetalhe] = useState<Card | null>(null)
   // Equipe elegível a responsável de desenvolvimento: developer+.
@@ -129,7 +128,7 @@ export default function KanbanDevPage() {
   const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
 
   // A régua de quem MOVE — espelho da regra do servidor, só para desabilitar botão.
-  // Arraste/destinos são livres (qualquer coluna); a confirmação é o DialogoMover.
+  // Arraste/destinos são livres (qualquer coluna); campos faltantes viram "!".
   const podeMover = hasMinRole(user?.roles?.[0], 'developer')
 
   const carregar = useCallback(() => {
@@ -241,10 +240,32 @@ export default function KanbanDevPage() {
   const descartados = useMemo(() => cards.filter((c) => c.status === 'descartado'), [cards])
 
   // ── Drag-and-drop ──
-  // Soltar numa coluna NÃO move na hora: abre o MESMO diálogo dos botões, que
-  // pede o que a etapa exige — a máquina de estados do servidor continua sendo
-  // a única verdade. O alvo é o primeiro status da coluna alcançável a partir
-  // do status atual; se nenhum for, mostramos aonde o card PODE ir.
+  // Soltar numa coluna move na hora (soft). Campos faltantes viram "!" no card.
+  const executarMover = useCallback(async (card: Card, para: DevStatus) => {
+    if (card.status === para) return
+    // Cortesia: um em desenvolvimento por pessoa — o servidor também recusa.
+    if (para === 'em_desenvolvimento') {
+      const ocupado = cardAtivoDaPessoa(cards, card.assignee?.id, card.id)
+      if (ocupado) {
+        setAvisoDrag(
+          `${ocupado.assignee?.full_name || 'Essa pessoa'} já tem o card ${numeroDev(ocupado.ticket_number, ocupado.dev_ticket_number ?? ocupado.devTicketNumber)} em desenvolvimento. Pause ou finalize esse antes de começar outro.`,
+        )
+        return
+      }
+    }
+    const anterior = card.status
+    setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, status: para } : c)))
+    if (detalhe?.id === card.id) setDetalhe((d) => (d ? { ...d, status: para } : d))
+    try {
+      await kanbanDevApi.mover(card.id, para)
+      carregar()
+    } catch (err) {
+      setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, status: anterior } : c)))
+      if (detalhe?.id === card.id) setDetalhe((d) => (d ? { ...d, status: anterior } : d))
+      setAvisoDrag(err instanceof Error ? err.message : String(err))
+    }
+  }, [cards, carregar, detalhe?.id])
+
   const aoComecarArrasto = useCallback((e: DragStartEvent) => {
     setAvisoDrag('')
     setArrastando(cards.find((c) => c.id === String(e.active.id)) || null)
@@ -284,11 +305,10 @@ export default function KanbanDevPage() {
       col = colAlvo
     }
     if (!col || col.statuses.includes(card.status)) return
-    // Arraste livre: a coluna alvo é o primeiro status dela; DialogoMover confirma.
     const alvo = col.statuses[0]
     if (!alvo) return
-    setMovendo({ card, para: alvo })
-  }, [cards, manual, ordenacao.por, carregar])
+    void executarMover(card, alvo)
+  }, [cards, manual, ordenacao.por, carregar, executarMover])
 
   if (carregando) return <div className="p-6 text-sm text-muted-foreground">Carregando Kanban Dev…</div>
   if (erro) return <div className="m-6 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm">{erro}</div>
@@ -379,7 +399,7 @@ export default function KanbanDevPage() {
                       {doGrupo.map((c) => (
                         <CartaoArrastavel key={c.id} card={c} habilitado={podeMover} alvoDeOrdem={manual && podeMover}>
                           <CardDev card={c} podeMover={podeMover} onAbrir={setDetalhe}
-                            onMover={(para) => setMovendo({ card: c, para })}
+                            onMover={(para) => { void executarMover(c, para) }}
                             onReestimar={podeMover ? setReestimando : undefined} />
                         </CartaoArrastavel>
                       ))}
@@ -410,13 +430,6 @@ export default function KanbanDevPage() {
         </div>
       </main>
 
-      {movendo && (
-        <DialogoMover card={movendo.card} para={movendo.para}
-          cards={cards}
-          devs={devs} euId={user?.id || ''}
-          onFechar={() => setMovendo(null)}
-          onFeito={() => { setMovendo(null); carregar() }} />
-      )}
       {reestimando && (
         <DialogoReestimar card={reestimando}
           onFechar={() => setReestimando(null)}
@@ -488,20 +501,35 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar }: {
   onReestimar?: (c: Card) => void
 }) {
   const marcador = DEV_MARCADOR[card.status]
-  const grafo = DEV_TRANSICOES[card.status] || []
-  // Destinos livres: qualquer coluna do quadro + descartar se o grafo permitir.
+  // Destinos livres: qualquer coluna do quadro + descartado.
   const listaDestinos: DevStatus[] = [
     ...DEV_COLUNAS.flatMap((c) => c.statuses).filter((s) => s !== card.status),
-    ...(grafo.includes('descartado') ? (['descartado'] as DevStatus[]) : []),
+    ...(card.status !== 'descartado' ? (['descartado'] as DevStatus[]) : []),
   ]
   const urgente = prazoDoCard(card).urgente
   const reestimavel = !!onReestimar && podeReestimar(card)
+  const pendencias = pendenciasDoCard(card)
+  const avisoPendencias = pendencias.map((p) => p.label).join('\n')
   return (
     <div
       onClick={onAbrir ? () => onAbrir(card) : undefined}
       className={`rounded-md border border-l-4 bg-background p-3 shadow-sm ${onAbrir ? 'cursor-pointer hover:border-primary/50' : ''} ${getPriorityBorder(card.priority || 'medium')} ${urgente ? 'ring-2 ring-red-500/50 bg-red-500/[0.06]' : ''}`}>
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-xs font-semibold text-muted-foreground">{numeroDev(card.ticket_number, card.dev_ticket_number ?? card.devTicketNumber)}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="font-mono text-xs font-semibold text-muted-foreground">{numeroDev(card.ticket_number, card.dev_ticket_number ?? card.devTicketNumber)}</span>
+          {pendencias.length > 0 && (
+            <button
+              type="button"
+              title={avisoPendencias}
+              aria-label={`Faltam informações: ${pendencias.map((p) => p.label).join(', ')}`}
+              onClick={(e) => { e.stopPropagation(); onAbrir?.(card) }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[11px] font-bold leading-none text-white shadow-sm hover:bg-amber-600"
+            >
+              !
+            </button>
+          )}
+        </span>
         {/* Um card pode ser bug E melhoria: mostra todos, não só o principal. */}
         <span className="flex flex-wrap justify-end gap-1">
           {tiposDoCard(card).map((t) => (
@@ -683,8 +711,7 @@ function DialogoReestimar({ card, onFechar, onFeito }: {
   )
 }
 
-// ── Diálogo de movimentação: pede o que a etapa exige; o servidor confere ────
-// ── Reprovação estruturada (item 2.6 da documentação de melhorias) ───────────
+// ── Reprovação estruturada (item 2.6) — usada no painel de pendências ────────
 function limparReprovacao(r: Reprovacao): Reprovacao {
   const t = (v?: string) => (v || '').trim()
   return {
@@ -712,266 +739,6 @@ function CampoReprovacao({ rotulo, obrigatorio, valor, onChange, placeholder, li
   )
 }
 
-function DialogoMover({ card, para, cards, devs, euId, onFechar, onFeito }: {
-  card: Card; para: DevStatus; cards: Card[]; devs: { id: string; nome: string }[]; euId: string
-  onFechar: () => void; onFeito: () => void
-}) {
-  const exige = { ...(DEV_EXIGE[para] || {}) }
-
-  // Quadro de puxar trabalho: quem move assume por padrão; o card que já tem
-  // responsável mantém o dele até alguém escolher diferente.
-  const [responsavel, setResponsavel] = useState(card.assignee?.id || euId)
-  const [declarado, setDeclarado] = useState(false)
-  const [motivo, setMotivo] = useState('')
-  const [reprovacao, setReprovacao] = useState<Reprovacao>({ motivo: '', encontrado: '', esperado: '', observacoes: '', orientacoes: '' })
-  const [evidencias, setEvidencias] = useState<File[]>([])
-  // Movido mas com evidência que não subiu: o card já mudou de coluna, então o
-  // botão vira "Fechar" em vez de deixar mover de novo.
-  const [movido, setMovido] = useState(false)
-  const [versao, setVersao] = useState(card.version || '')
-  const [linkGithub, setLinkGithub] = useState(card.pull_request_url || '')
-  const [versoes, setVersoes] = useState<Versao[]>([])
-  const [novaVersao, setNovaVersao] = useState('')
-  const [esforco, setEsforco] = useState<EsforcoEntrega | ''>('')
-  // ASAP é urgência, mas o suporte precisa saber quando esperar: a data é obrigatória (o servidor recusa sem ela).
-  const [dataAsap, setDataAsap] = useState('')
-  const hojeIso = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
-  const asapSemData = esforco === 'asap' && !(dataAsap && dataAsap >= hojeIso)
-  const [salvando, setSalvando] = useState(false)
-  const [erro, setErro] = useState('')
-
-  const previsaoPreview = esforco && esforcoValido(esforco) ? previsaoDeEsforco(esforco) : null
-
-  useEffect(() => {
-    if (exige.versao) kanbanDevApi.versoes.listar().then((r) => setVersoes(r.data || [])).catch(() => {})
-  }, [exige.versao])
-
-  const confirmar = async () => {
-    setErro(''); setSalvando(true)
-    try {
-      let v = versao
-      // Cadastro rápido (decisão 14): a lista padroniza, não bloqueia às 23h.
-      if (exige.versao && !v && novaVersao.trim()) {
-        const r = await kanbanDevApi.versoes.criar(novaVersao.trim())
-        v = r.data.numero
-      }
-      const extras: Parameters<typeof kanbanDevApi.mover>[2] = {
-        declaracao: exige.declaracao && declarado ? exige.declaracao : undefined,
-        motivo: exige.motivo ? motivo.trim() : undefined,
-        version: exige.versao ? v : undefined,
-        assigned_to: exige.responsavel ? responsavel : undefined,
-        pull_request_url: exige.linkGithub ? linkGithub.trim() : undefined,
-        reprovacao: exige.reprovacao ? limparReprovacao(reprovacao) : undefined,
-      }
-      if (exige.esforco && esforcoValido(esforco)) {
-        extras.esforco_entrega = esforco
-        extras.previsao_entrega = esforco === 'asap' ? dataAsap : previsaoDeEsforco(esforco)
-      }
-      await kanbanDevApi.mover(card.id, para, extras)
-      // Evidências sobem DEPOIS do mover, no próprio card. Se uma falhar, a
-      // reprovação já está registrada — o QA só precisa reenviar o arquivo.
-      const falhas: string[] = []
-      for (const f of evidencias) {
-        try {
-          await anexarAoChamado(card.id, f)
-        } catch (e) {
-          falhas.push(`${f.name}: ${e instanceof Error ? e.message : String(e)}`)
-        }
-      }
-      if (falhas.length) {
-        setMovido(true)
-        setErro(`Card movido, mas ${falhas.length === 1 ? 'uma evidência não subiu' : `${falhas.length} evidências não subiram`} — ${falhas.join('; ')}`)
-        return
-      }
-      onFeito()
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : String(e))
-    } finally {
-      setSalvando(false)
-    }
-  }
-
-  // Um card em desenvolvimento por pessoa: a tela avisa antes de mandar (o
-  // servidor recusa de qualquer jeito) e diz qual card pausar.
-  const vagaOcupada = para === 'em_desenvolvimento'
-    ? cardAtivoDaPessoa(cards, exige.responsavel ? responsavel : card.assignee?.id, card.id)
-    : null
-
-  const pronto =
-    (!exige.responsavel || !!responsavel) &&
-    (!exige.linkGithub || linkGithub.trim() || card.migrado) &&
-    (!exige.declaracao || declarado || card.migrado) &&
-    // O motivo da pausa vale também para card migrado: o servidor exige.
-    (!exige.motivo || motivo.trim() || (card.migrado && para !== 'pausado')) &&
-    !vagaOcupada &&
-    (!exige.versao || versao || novaVersao.trim() || card.migrado) &&
-    (!exige.esforco || (esforcoValido(esforco) && !asapSemData) || card.migrado) &&
-    (!exige.reprovacao || card.migrado ||
-      (reprovacao.motivo.trim() && reprovacao.encontrado.trim() && reprovacao.esperado.trim()))
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onFechar}>
-      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-lg border bg-background p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-base font-semibold text-foreground">
-          {numeroDev(card.ticket_number, card.dev_ticket_number ?? card.devTicketNumber)} → {DEV_LABELS[para]}
-        </h2>
-        {exige.qa && <p className="mt-1 text-xs text-muted-foreground">Esta etapa exige a permissão de QA.</p>}
-        {vagaOcupada && (
-          <p className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
-            {vagaOcupada.assignee?.full_name || 'Essa pessoa'} já tem o card{' '}
-            {numeroDev(vagaOcupada.ticket_number, vagaOcupada.dev_ticket_number ?? vagaOcupada.devTicketNumber)}{' '}
-            em desenvolvimento. Pause ou finalize esse antes de começar outro.
-          </p>
-        )}
-
-        {exige.esforco && (
-          <div className="mt-4">
-            <label className="text-sm font-medium text-foreground">Prazo / esforço *</label>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Sprint = 2 semanas (terça → sexta meio-dia). A opção define a data de entrega.
-            </p>
-            <div className="mt-2 space-y-1.5">
-              {ESFORCO_OPCOES.map((op) => (
-                <label key={op.value} className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm ${esforco === op.value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'}`}>
-                  <input
-                    type="radio"
-                    name="esforco"
-                    className="mt-0.5"
-                    checked={esforco === op.value}
-                    onChange={() => setEsforco(op.value)}
-                  />
-                  <span>
-                    <span className="font-medium text-foreground">{op.label}</span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{op.ajuda}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-            {esforco === 'asap' && (
-              <div className="mt-2">
-                <label htmlFor="asap-data" className="text-xs font-medium text-foreground">Entrega até (obrigatório) *</label>
-                <input
-                  id="asap-data"
-                  type="date"
-                  min={hojeIso}
-                  value={dataAsap}
-                  onChange={(e) => setDataAsap(e.target.value)}
-                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                />
-                <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
-                  O card fica destacado como urgente, e o suporte vê esta data como o prazo do dev.
-                </p>
-              </div>
-            )}
-            {previsaoPreview && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                Entrega até <strong className="text-foreground">{dataCurta(previsaoPreview)}</strong> às 12:00.
-              </p>
-            )}
-            {esforco === 'indeterminado' && (
-              <p className="mt-2 text-xs text-muted-foreground">Sem data de entrega.</p>
-            )}
-          </div>
-        )}
-
-        {exige.responsavel && (
-          <div className="mt-4">
-            <label className="text-sm font-medium text-foreground">Responsável pelo desenvolvimento</label>
-            <select value={responsavel} onChange={(e) => setResponsavel(e.target.value)}
-              className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm">
-              {devs.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.nome}{d.id === euId ? ' (eu)' : ''}
-                </option>
-              ))}
-            </select>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Quem move assume por padrão — troque se estiver puxando para outra pessoa.
-            </p>
-          </div>
-        )}
-        {exige.linkGithub && (
-          <div className="mt-4">
-            <label className="text-sm font-medium text-foreground">Link do GitHub (branch ou Pull Request)</label>
-            <input value={linkGithub} onChange={(e) => setLinkGithub(e.target.value)}
-              placeholder="https://github.com/araratec/…/pull/123"
-              className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm" />
-            <p className="mt-1 text-xs text-muted-foreground">Branch ou Pull Request desta entrega.</p>
-          </div>
-        )}
-        {exige.declaracao && (
-          <label className="mt-4 flex items-start gap-2 text-sm text-foreground">
-            <input type="checkbox" checked={declarado} onChange={(e) => setDeclarado(e.target.checked)} className="mt-0.5" />
-            <span>{exige.declaracao}<br />
-              <span className="text-xs text-muted-foreground">Fica registrado no histórico com seu nome e a hora.</span></span>
-          </label>
-        )}
-        {exige.motivo && (
-          <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={3}
-            placeholder={para === 'descartado'
-              ? 'Motivo — ele volta para o atendente responder ao cliente'
-              : para === 'pausado'
-                ? 'Qual pendência está segurando o card — aparece no próprio card'
-                : 'O que precisa ser corrigido — é o que o desenvolvedor vai ler'}
-            className="mt-4 w-full rounded-md border bg-background px-3 py-2 text-sm" />
-        )}
-        {exige.reprovacao && (
-          <div className="mt-4 space-y-3">
-            <CampoReprovacao rotulo="Motivo da reprovação" obrigatorio linhas={2}
-              placeholder="Em uma frase: por que não passou"
-              valor={reprovacao.motivo} onChange={(v) => setReprovacao({ ...reprovacao, motivo: v })} />
-            <CampoReprovacao rotulo="Comportamento encontrado" obrigatorio linhas={3}
-              placeholder="O que aconteceu, com os passos para reproduzir"
-              valor={reprovacao.encontrado} onChange={(v) => setReprovacao({ ...reprovacao, encontrado: v })} />
-            <CampoReprovacao rotulo="Comportamento esperado" obrigatorio linhas={2}
-              placeholder="O que deveria ter acontecido"
-              valor={reprovacao.esperado} onChange={(v) => setReprovacao({ ...reprovacao, esperado: v })} />
-            <CampoReprovacao rotulo="Orientações para correção" linhas={2}
-              placeholder="Pista de onde mexer, se você souber"
-              valor={reprovacao.orientacoes || ''} onChange={(v) => setReprovacao({ ...reprovacao, orientacoes: v })} />
-            <CampoReprovacao rotulo="Observações" linhas={2}
-              placeholder="Ambiente, dados usados, o que mais ajudar"
-              valor={reprovacao.observacoes || ''} onChange={(v) => setReprovacao({ ...reprovacao, observacoes: v })} />
-            <div>
-              <label className="text-sm font-medium text-foreground">
-                Evidências <span className="font-normal text-muted-foreground">(opcional)</span>
-              </label>
-              <input type="file" multiple accept={ANEXO_ACCEPT}
-                onChange={(e) => setEvidencias(Array.from(e.target.files || []))}
-                className="mt-1 block w-full text-sm text-muted-foreground" />
-              <p className="mt-1 text-xs text-muted-foreground">
-                Prints, vídeo curto ou arquivo — até {ANEXO_MAX_MB} MB cada. Ficam anexados ao próprio card.
-              </p>
-            </div>
-          </div>
-        )}
-        {exige.versao && (
-          <div className="mt-4 space-y-2">
-            <select value={versao} onChange={(e) => setVersao(e.target.value)}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-              <option value="">— escolher versão —</option>
-              {versoes.map((v) => <option key={v.id} value={v.numero}>{v.numero}</option>)}
-            </select>
-            <input value={novaVersao} onChange={(e) => { setNovaVersao(e.target.value); setVersao('') }}
-              placeholder="…ou cadastrar nova (ex.: 2.7.2)"
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
-          </div>
-        )}
-
-        {erro && <p className="mt-3 rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400">{erro}</p>}
-        <div className="mt-5 flex justify-end gap-2">
-          <button onClick={onFechar} className="rounded-md border px-3 py-1.5 text-sm">Cancelar</button>
-          <button onClick={movido ? onFeito : confirmar} disabled={!movido && (!pronto || salvando)}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">
-            {movido ? 'Fechar' : salvando ? 'Movendo…' : 'Confirmar'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ── Demanda que nasce no Dev (decisão 16) ────────────────────────────────────
 function DialogoCriar({ onFechar, onFeito }: { onFechar: () => void; onFeito: () => void }) {
   const [titulo, setTitulo] = useState('')
   // Seleção MÚLTIPLA (18/09/2026): a mesma tela costuma render melhoria e bug
@@ -1169,43 +936,43 @@ function CartaoArrastavel({ card, habilitado, alvoDeOrdem, children }: {
 // Painel do PRÓPRIO quadro, de propósito: a tela de detalhe do Suporte oferece
 // as ações daquele quadro (Em Atendimento, Resolvido…), que corromperiam o
 // estado de um card Dev. Aqui é leitura + o link para o chamado de origem.
-function PainelDetalhe({ card, devs, onFechar, onAtualizado, onReestimar }: {
+function PainelDetalhe({ card: cardProp, devs, onFechar, onAtualizado, onReestimar }: {
   card: Card
   devs: { id: string; nome: string }[]
   onFechar: () => void; onAtualizado: () => void
   onReestimar?: () => void
 }) {
-  // Branch/PR editável AQUI, a qualquer momento — não só na transição para
-  // Dev Finalizado, onde o link passa a ser obrigatório.
   const { user: usuarioPainel } = useAuth()
-  // Mesma régua para as duas edições do painel (link do PR e responsável):
-  // quem move o card no quadro Dev é developer+.
   const podeEditar = hasMinRole(usuarioPainel?.roles?.[0], 'developer')
-  const [linkEdit, setLinkEdit] = useState(card.pull_request_url || '')
+  // Espelho local: completar pendências atualiza o "!" sem esperar o reload.
+  const [card, setCard] = useState(cardProp)
+  useEffect(() => { setCard(cardProp) }, [cardProp])
+  const pendencias = useMemo(() => pendenciasDoCard(card), [card])
+  const falta = (id: PendenciaId) => pendencias.some((p) => p.id === id)
+
+  const [linkEdit, setLinkEdit] = useState(cardProp.pull_request_url || '')
   const [salvandoLink, setSalvandoLink] = useState(false)
-  const [linkSalvo, setLinkSalvo] = useState(card.pull_request_url || '')
+  const [linkSalvo, setLinkSalvo] = useState(cardProp.pull_request_url || '')
+  useEffect(() => {
+    setLinkEdit(cardProp.pull_request_url || '')
+    setLinkSalvo(cardProp.pull_request_url || '')
+  }, [cardProp.id, cardProp.pull_request_url])
   const salvarLink = async () => {
     setSalvandoLink(true)
     try {
       await araraFetch.put(`/api/tickets/${card.id}`, { pull_request_url: linkEdit.trim() || null })
       setLinkSalvo(linkEdit.trim())
-      card.pull_request_url = linkEdit.trim() || null
+      setCard((c) => ({ ...c, pull_request_url: linkEdit.trim() || null }))
+      onAtualizado()
     } finally {
       setSalvandoLink(false)
     }
   }
-  // Responsável editável AQUI. Antes só dava para escolher dentro do diálogo de
-  // mover, e mesmo assim apenas nas transições que EXIGEM responsável — então
-  // trocar o dono de um card parado dependia de movê-lo, que é justamente o que
-  // não se quer fazer. Usa a rota dedicada `/assign` e não um PUT cru: é ela que
-  // notifica quem recebeu o card.
-  const [responsavelAtual, setResponsavelAtual] = useState(card.assignee?.id || '')
+
+  const [responsavelAtual, setResponsavelAtual] = useState(cardProp.assignee?.id || '')
   const [salvandoResp, setSalvandoResp] = useState(false)
   const [erroResp, setErroResp] = useState('')
-  // `devs` traz só developer+. Se o card estiver com alguém de fora dessa régua
-  // (veio do Suporte, ou a pessoa mudou de papel depois), o seletor mostraria
-  // vazio e a primeira troca apagaria o dono sem ninguém perceber. Então o
-  // responsável atual entra na lista, mesmo fora da régua.
+  useEffect(() => { setResponsavelAtual(cardProp.assignee?.id || '') }, [cardProp.id, cardProp.assignee?.id])
   const opcoes = card.assignee && !devs.some((d) => d.id === card.assignee!.id)
     ? [{ id: card.assignee.id, nome: card.assignee.full_name || 'Responsável atual' }, ...devs]
     : devs
@@ -1219,17 +986,55 @@ function PainelDetalhe({ card, devs, onFechar, onAtualizado, onReestimar }: {
       const resposta = await araraFetch.post(`/api/tickets/${card.id}/assign`, corpoDaTrocaDeResponsavel(novo))
       if (historicoFalhou(resposta)) setErroResp(AVISO_SEM_HISTORICO)
       const achado = opcoes.find((d) => d.id === novo)
-      card.assignee = novo ? { id: novo, full_name: achado?.nome ?? null } : null
+      const assignee = novo ? { id: novo, full_name: achado?.nome ?? null } : null
+      setCard((c) => ({ ...c, assignee }))
       onAtualizado()
     } catch (e) {
-      // Volta ao que era: deixar o seletor mostrando um dono que o servidor
-      // recusou é pior do que não ter trocado.
       setResponsavelAtual(anterior)
       setErroResp(e instanceof Error ? e.message : 'Não foi possível trocar o responsável.')
     } finally {
       setSalvandoResp(false)
     }
   }
+
+  // Completar campos sem mudar status (move soft com status atual).
+  const [erroPend, setErroPend] = useState('')
+  const [salvandoPend, setSalvandoPend] = useState<string | null>(null)
+  const completar = async (extras: Parameters<typeof kanbanDevApi.mover>[2], patchLocal: Partial<Card>) => {
+    setErroPend('')
+    setSalvandoPend(Object.keys(extras || {})[0] || 'ok')
+    try {
+      const r = await kanbanDevApi.mover(card.id, card.status, extras)
+      const data = (r.data || {}) as Partial<Card>
+      setCard((c) => ({ ...c, ...patchLocal, ...data, status: c.status }))
+      onAtualizado()
+    } catch (e) {
+      setErroPend(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSalvandoPend(null)
+    }
+  }
+
+  const [esforco, setEsforco] = useState<EsforcoEntrega | ''>('')
+  const [dataAsap, setDataAsap] = useState('')
+  const hojeIso = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+  const asapSemData = esforco === 'asap' && !(dataAsap && dataAsap >= hojeIso)
+
+  const [versao, setVersao] = useState(cardProp.version || '')
+  const [novaVersao, setNovaVersao] = useState('')
+  const [versoes, setVersoes] = useState<Versao[]>([])
+  useEffect(() => {
+    if (falta('versao') || !card.version) {
+      kanbanDevApi.versoes.listar().then((r) => setVersoes(r.data || [])).catch(() => {})
+    }
+  }, [card.id, card.version, card.status]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [motivo, setMotivo] = useState('')
+  const [declaradoDev, setDeclaradoDev] = useState(false)
+  const [declaradoQa, setDeclaradoQa] = useState(false)
+  const [reprovacao, setReprovacao] = useState<Reprovacao>({ motivo: '', encontrado: '', esperado: '', observacoes: '', orientacoes: '' })
+  const [descEdit, setDescEdit] = useState('')
+  const [salvandoDesc, setSalvandoDesc] = useState(false)
 
   // O atendimento vem PARA CÁ: o dev lê evidências, mensagens e anexos sem
   // trocar de página. O link para o Suporte vira atalho, não caminho.
@@ -1295,6 +1100,215 @@ function PainelDetalhe({ card, devs, onFechar, onAtualizado, onReestimar }: {
           </div>
           <button onClick={onFechar} className="rounded-md border px-2 py-1 text-sm text-muted-foreground hover:bg-muted">✕</button>
         </div>
+
+        {pendencias.length > 0 && podeEditar && (
+          <div className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
+            <div className="flex items-start gap-2">
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[11px] font-bold text-white">!</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Faltam informações nesta etapa</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-amber-900/90 dark:text-amber-200/90">
+                  {pendencias.map((p) => <li key={p.id}>{p.label}</li>)}
+                </ul>
+              </div>
+            </div>
+            {erroPend && <p className="mt-2 text-xs text-destructive">{erroPend}</p>}
+
+            {falta('esforco') && (
+              <div className="mt-3 space-y-2 border-t border-amber-500/20 pt-3">
+                <p className="text-xs font-medium text-foreground">Estimar esforço</p>
+                <div className="space-y-1">
+                  {ESFORCO_OPCOES.map((op) => (
+                    <label key={op.value} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${esforco === op.value ? 'border-primary bg-background' : 'border-transparent hover:bg-background/60'}`}>
+                      <input type="radio" name="esforco-painel" className="mt-0.5" checked={esforco === op.value} onChange={() => setEsforco(op.value)} />
+                      <span><span className="font-medium">{op.label}</span> — {op.ajuda}</span>
+                    </label>
+                  ))}
+                </div>
+                {esforco === 'asap' && (
+                  <input type="date" min={hojeIso} value={dataAsap} onChange={(e) => setDataAsap(e.target.value)}
+                    className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" />
+                )}
+                <button type="button" disabled={!esforcoValido(esforco) || asapSemData || salvandoPend === 'esforco_entrega'}
+                  onClick={() => {
+                    if (!esforcoValido(esforco)) return
+                    void completar(
+                      {
+                        esforco_entrega: esforco,
+                        previsao_entrega: esforco === 'asap' ? dataAsap : previsaoDeEsforco(esforco),
+                      },
+                      { esforco_entrega: esforco, previsao_entrega: esforco === 'asap' ? dataAsap : previsaoDeEsforco(esforco) },
+                    )
+                  }}
+                  className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
+                  {salvandoPend === 'esforco_entrega' ? 'Salvando…' : 'Salvar esforço'}
+                </button>
+              </div>
+            )}
+
+            {falta('responsavel') && (
+              <div className="mt-3 space-y-1 border-t border-amber-500/20 pt-3">
+                <p className="text-xs font-medium text-foreground">Delegar responsável</p>
+                <select value={responsavelAtual} disabled={salvandoResp}
+                  onChange={(e) => trocarResponsavel(e.target.value)}
+                  className="w-full rounded-md border bg-background px-2 py-1.5 text-sm disabled:opacity-50">
+                  <option value="">Sem responsável</option>
+                  {opcoes.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
+                </select>
+              </div>
+            )}
+
+            {falta('descricao') && (
+              <div className="mt-3 space-y-1 border-t border-amber-500/20 pt-3">
+                <p className="text-xs font-medium text-foreground">Preencher descrição</p>
+                <textarea value={descEdit} onChange={(e) => setDescEdit(e.target.value)} rows={3}
+                  placeholder="O que precisa ser feito"
+                  className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" />
+                <button type="button" disabled={!descEdit.trim() || salvandoDesc}
+                  onClick={async () => {
+                    setSalvandoDesc(true); setErroPend('')
+                    try {
+                      await araraFetch.put(`/api/tickets/${card.id}`, { description: descEdit.trim() })
+                      setCard((c) => ({ ...c, description: descEdit.trim() }))
+                      setDescricaoCompleta(descEdit.trim())
+                      onAtualizado()
+                    } catch (e) {
+                      setErroPend(e instanceof Error ? e.message : String(e))
+                    } finally {
+                      setSalvandoDesc(false)
+                    }
+                  }}
+                  className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
+                  {salvandoDesc ? 'Salvando…' : 'Salvar descrição'}
+                </button>
+              </div>
+            )}
+
+            {falta('linkGithub') && (
+              <div className="mt-3 space-y-1 border-t border-amber-500/20 pt-3">
+                <p className="text-xs font-medium text-foreground">Link do Pull Request</p>
+                <div className="flex gap-2">
+                  <input value={linkEdit} onChange={(e) => setLinkEdit(e.target.value)}
+                    placeholder="https://github.com/…"
+                    className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1.5 text-sm" />
+                  <button type="button" onClick={salvarLink} disabled={salvandoLink || !linkEdit.trim()}
+                    className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
+                    {salvandoLink ? '…' : 'Salvar'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {falta('declaracao_dev') && DEV_EXIGE.desenvolvimento_finalizado?.declaracao && (
+              <div className="mt-3 space-y-2 border-t border-amber-500/20 pt-3">
+                <label className="flex items-start gap-2 text-xs text-foreground">
+                  <input type="checkbox" checked={declaradoDev} onChange={(e) => setDeclaradoDev(e.target.checked)} className="mt-0.5" />
+                  <span>{DEV_EXIGE.desenvolvimento_finalizado.declaracao}</span>
+                </label>
+                <button type="button" disabled={!declaradoDev || !!salvandoPend}
+                  onClick={() => void completar(
+                    { declaracao: DEV_EXIGE.desenvolvimento_finalizado!.declaracao },
+                    { declaracoes: [...(card.declaracoes || []), { etapa: 'desenvolvimento_finalizado', texto: DEV_EXIGE.desenvolvimento_finalizado!.declaracao! }] },
+                  )}
+                  className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
+                  Registrar declaração
+                </button>
+              </div>
+            )}
+
+            {falta('declaracao_qa') && DEV_EXIGE.teste_aprovado?.declaracao && (
+              <div className="mt-3 space-y-2 border-t border-amber-500/20 pt-3">
+                <label className="flex items-start gap-2 text-xs text-foreground">
+                  <input type="checkbox" checked={declaradoQa} onChange={(e) => setDeclaradoQa(e.target.checked)} className="mt-0.5" />
+                  <span>{DEV_EXIGE.teste_aprovado.declaracao}</span>
+                </label>
+                <button type="button" disabled={!declaradoQa || !!salvandoPend}
+                  onClick={() => void completar(
+                    { declaracao: DEV_EXIGE.teste_aprovado!.declaracao },
+                    { declaracoes: [...(card.declaracoes || []), { etapa: 'teste_aprovado', texto: DEV_EXIGE.teste_aprovado!.declaracao! }] },
+                  )}
+                  className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
+                  Registrar declaração QA
+                </button>
+              </div>
+            )}
+
+            {falta('reprovacao') && (
+              <div className="mt-3 space-y-2 border-t border-amber-500/20 pt-3">
+                <p className="text-xs font-medium text-foreground">Motivo da reprovação</p>
+                <CampoReprovacao rotulo="Motivo" obrigatorio linhas={2} placeholder="Por que não passou"
+                  valor={reprovacao.motivo} onChange={(v) => setReprovacao({ ...reprovacao, motivo: v })} />
+                <CampoReprovacao rotulo="Encontrado" obrigatorio linhas={2} placeholder="O que aconteceu"
+                  valor={reprovacao.encontrado} onChange={(v) => setReprovacao({ ...reprovacao, encontrado: v })} />
+                <CampoReprovacao rotulo="Esperado" obrigatorio linhas={2} placeholder="O que deveria acontecer"
+                  valor={reprovacao.esperado} onChange={(v) => setReprovacao({ ...reprovacao, esperado: v })} />
+                <button type="button"
+                  disabled={!reprovacao.motivo.trim() || !reprovacao.encontrado.trim() || !reprovacao.esperado.trim() || !!salvandoPend}
+                  onClick={() => {
+                    const limpa = limparReprovacao(reprovacao)
+                    void completar(
+                      { motivo: limpa.motivo, reprovacao: limpa },
+                      {
+                        reprovacoes: [...(card.reprovacoes || []), limpa],
+                        declaracoes: [...(card.declaracoes || []), { etapa: 'teste_reprovado', texto: limpa.motivo }],
+                      },
+                    )
+                  }}
+                  className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
+                  Salvar reprovação
+                </button>
+              </div>
+            )}
+
+            {falta('versao') && (
+              <div className="mt-3 space-y-2 border-t border-amber-500/20 pt-3">
+                <p className="text-xs font-medium text-foreground">Versão aplicada</p>
+                <select value={versao} onChange={(e) => { setVersao(e.target.value); setNovaVersao('') }}
+                  className="w-full rounded-md border bg-background px-2 py-1.5 text-sm">
+                  <option value="">— escolher versão —</option>
+                  {versoes.map((v) => <option key={v.id} value={v.numero}>{v.numero}</option>)}
+                </select>
+                <input value={novaVersao} onChange={(e) => { setNovaVersao(e.target.value); setVersao('') }}
+                  placeholder="…ou cadastrar nova (ex.: 2.7.2)"
+                  className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" />
+                <button type="button" disabled={!(versao || novaVersao.trim()) || !!salvandoPend}
+                  onClick={async () => {
+                    let v = versao
+                    if (!v && novaVersao.trim()) {
+                      const r = await kanbanDevApi.versoes.criar(novaVersao.trim())
+                      v = r.data.numero
+                    }
+                    if (!v) return
+                    void completar({ version: v }, { version: v })
+                  }}
+                  className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
+                  Salvar versão
+                </button>
+              </div>
+            )}
+
+            {(falta('motivo_pausa') || falta('motivo_descarte')) && (
+              <div className="mt-3 space-y-2 border-t border-amber-500/20 pt-3">
+                <p className="text-xs font-medium text-foreground">
+                  {falta('motivo_pausa') ? 'Motivo da pausa' : 'Motivo do descarte'}
+                </p>
+                <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={3}
+                  placeholder={falta('motivo_pausa') ? 'Qual pendência segura o card' : 'Motivo — volta para o atendente'}
+                  className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" />
+                <button type="button" disabled={motivo.trim().length < 3 || !!salvandoPend}
+                  onClick={() => void completar(
+                    { motivo: motivo.trim() },
+                    falta('motivo_pausa')
+                      ? { motivo_pausa: motivo.trim(), declaracoes: [...(card.declaracoes || []), { etapa: 'pausado', texto: motivo.trim() }] }
+                      : { declaracoes: [...(card.declaracoes || []), { etapa: 'descartado', texto: motivo.trim() }] },
+                  )}
+                  className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
+                  Salvar motivo
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
           {tiposDoCard(card).length > 0 && (
