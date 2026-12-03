@@ -44,6 +44,7 @@ import { anexarAoChamado } from '@/lib/anexos'
 import { mascaraTelefone } from '@/lib/utils'
 import { previaDoProtocolo, type CanalDoProtocolo } from '@/lib/tickets/protocolo'
 import { acharEmpresaInterna, exigeWhatsapp, NOME_EMPRESA_INTERNA } from '@/lib/tickets/interno'
+import { deveAvisarTime } from '@/lib/tickets/aviso-time'
 import { useCompanies } from '@/hooks/use-companies'
 import { useAuth } from '@/lib/arara/AuthProvider'
 
@@ -416,6 +417,9 @@ export function CreateTicketWizard({
       if (form.protocolo_canal === 'nenhum')                body.protocolo_canal = 'nenhum';
       // Só o interno leva o campo; sem ele, o chamado é comum, como sempre.
       if (form.interno)                                     body.interno = true;
+      // Sem responsável, o servidor avisa o time escolhido (PRD v3, item 4).
+      // Com responsável, quem avisa é a atribuição logo abaixo, como antes.
+      if (deveAvisarTime(form.team_id, form.assigned_to))     body.avisar_time = true;
 
       let created: any;
       try {

@@ -10,6 +10,7 @@ import { Clock, Loader2, History } from 'lucide-react'
 import { formatDate } from '@/lib/utils'
 import { araraApiFetch } from '@/lib/arara/arara-api-fetch'
 import { textoDoDesfecho, type DesfechoDoAviso } from '@/lib/tickets/desfecho-do-aviso'
+import { textoDoAvisoAoTime } from '@/lib/tickets/aviso-time'
 
 const BATCH = 3
 
@@ -268,6 +269,9 @@ function buildDetailText(evt: TimelineEvent): string | null {
   if (evt.action === 'acompanhamento_aviso') {
     return textoDoDesfecho(d.desfecho as DesfechoDoAviso, typeof d.destino === 'string' ? d.destino : null)
   }
+
+  // Aviso ao time escolhido na abertura: quantos receberam, ou que ninguém.
+  if (evt.action === 'time_avisado') return textoDoAvisoAoTime(d)
 
   if (typeof d.message === 'string') return d.message
   if (typeof d.reason  === 'string') return d.reason
