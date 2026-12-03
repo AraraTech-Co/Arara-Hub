@@ -4,6 +4,7 @@ import { api, getErrorMessage } from '../api/client.js';
 import { mensagemFechamento } from '../lib/fechamento.js';
 import { fetchAdminIds } from '../lib/team.js';
 import { HourTypeBadge } from '../components/hour-type/HourTypeBadge.jsx';
+import HistoricoRevisao from '../components/HistoricoRevisao.jsx';
 
 function getLastContestMessage(reviewHistory) {
   if (!Array.isArray(reviewHistory)) return null;
@@ -459,6 +460,7 @@ export default function Approvals() {
                           </div>
                         </div>
                         <p className="mt-2 text-sm text-ink">{en.description}</p>
+                        <HistoricoRevisao lancamento={en} className="mt-2" />
                         {contestMsg && (
                           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
                             <div className="font-medium text-amber-900">
