@@ -9,5 +9,5 @@
 
 ## Domínio
 
-- **[Espelho GitHub](./github-kanban-sync.md)** — cria Issue na escalação; fecha em Aplicado no Cliente
+- **[Espelho GitHub](./github-kanban-sync.md)** — cria Issue na escalação; fecha em Aplicado no Cliente ou Descartado
 - **[Validador SPED — design](./2026-05-29-sped-validator-design.md)** — especificação do validador SPED.

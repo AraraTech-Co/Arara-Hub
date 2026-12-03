@@ -12,9 +12,9 @@
 #                                             Espelho GitHub: body exige
 #                                             github_repo ∈ {SGC,PDV,SGI}; cria
 #                                             a Issue no repo. Ao mover para
-#                                             aplicado_no_cliente, fecha a Issue
-#                                             (state=closed). Sem Project /
-#                                             sem espelhar os dois Kanbans.
+#                                             aplicado_no_cliente ou descartado,
+#                                             fecha a Issue (state=closed).
+#                                             Sem Project / sem espelhar Kanbans.
 #                                             Falha GitHub NÃO desfaz o card.
 #                                             Ver docs/github-kanban-sync.md.
 #
@@ -467,7 +467,7 @@ async function _ghEspelharCard(ctx, card, opts) {
 
 /** Fecha a Issue vinculada. Best-effort: não lança se faltar vínculo. */
 async function _ghFecharIssue(ctx, card, opts) {
-  // opts: { versao? }
+  // opts: { motivo: "aplicado_no_cliente"|"descartado", versao?, texto? }
   var repo = String(card.github_repo || "").trim().toUpperCase();
   var num = card.github_issue_number;
   if (!repo || !_GH_REPOS[repo] || num == null || num === "") return { skipped: true };
@@ -477,11 +477,21 @@ async function _ghFecharIssue(ctx, card, opts) {
   var n = typeof num === "number" ? num : parseInt(String(num), 10);
   if (!n || isNaN(n)) throw new Error("github_issue_number inválido: " + String(num));
 
-  var comentario = "Resolvido no Portal Suporte"
-    + (card.dev_ticket_number || card.ticket_number ? " (" + (card.dev_ticket_number || card.ticket_number) + ")" : "")
-    + " — Aplicado no Cliente"
-    + (opts && opts.versao ? " (versão " + opts.versao + ")" : "")
-    + ".";
+  var descartou = opts && opts.motivo === "descartado";
+  var stateReason = descartou ? "not_planned" : "completed";
+  var cardRef = card.dev_ticket_number || card.ticket_number
+    ? " (" + (card.dev_ticket_number || card.ticket_number) + ")" : "";
+  var comentario;
+  if (descartou) {
+    var motivoTxt = opts && opts.texto ? String(opts.texto).trim() : "";
+    comentario = "Descartado no Portal Suporte" + cardRef
+      + (motivoTxt ? ": " + motivoTxt : "") + ".";
+  } else {
+    comentario = "Resolvido no Portal Suporte" + cardRef
+      + " — Aplicado no Cliente"
+      + (opts && opts.versao ? " (versão " + opts.versao + ")" : "")
+      + ".";
+  }
 
   // Comentário opcional — se falhar, ainda tenta fechar.
   try {
@@ -492,7 +502,7 @@ async function _ghFecharIssue(ctx, card, opts) {
 
   var closeRes = await _ghFetch(ctx,
     "https://api.github.com/repos/" + _GH_ORG + "/" + repo + "/issues/" + n,
-    "PATCH", token, { state: "closed", state_reason: "completed" });
+    "PATCH", token, { state: "closed", state_reason: stateReason });
   if (closeRes.status >= 300) {
     throw new Error("Fechar Issue HTTP " + closeRes.status + ": " +
       String((closeRes.body && (closeRes.body.message || JSON.stringify(closeRes.body))) || "").slice(0, 240));
@@ -502,6 +512,7 @@ async function _ghFecharIssue(ctx, card, opts) {
     github_repo: repo,
     github_issue_number: n,
     github_issue_url: (closeRes.body && closeRes.body.html_url) || card.github_issue_url || null,
+    state_reason: stateReason,
   };
 }
 """
@@ -791,7 +802,7 @@ MOVER = ("""// %s — POST /dev/tickets/:id/mover
 // As validações do §17 vivem AQUI, no servidor. A tela repete por cortesia.
 // REVISADO 15/09/2026: Aguardando Início exige esforço/prazo.
 // REVISADO: developer+ pode saltar o grafo (arraste livre no Kanban Dev).
-// Espelho GitHub: ao ir para aplicado_no_cliente, fecha a Issue vinculada.
+// Espelho GitHub: ao ir para aplicado_no_cliente ou descartado, fecha a Issue.
 """ % MARCA) + GUARDA + PRAZO_HELPERS + GITHUB_ESPELHO + """
 var TRANSICOES = {
   no_status: ["backlog", "descartado"],
@@ -995,10 +1006,12 @@ async function handler(ctx) {
   } catch (e) {}
 
   // ── Fecha Issue no GitHub (best-effort) ──
-  if (para === "aplicado_no_cliente" && (card.github_issue_number || card.github_repo)) {
+  if ((para === "aplicado_no_cliente" || para === "descartado") && (card.github_issue_number || card.github_repo)) {
     try {
       var ghClose = await _ghFecharIssue(ctx, card, {
+        motivo: para,
         versao: patch.version || card.version || null,
+        texto: declaracaoNova ? declaracaoNova.texto : null,
       });
       if (ghClose && !ghClose.skipped) {
         try {
@@ -1010,6 +1023,8 @@ async function handler(ctx) {
                 github_repo: ghClose.github_repo,
                 github_issue_number: ghClose.github_issue_number,
                 github_issue_url: ghClose.github_issue_url,
+                state_reason: ghClose.state_reason || null,
+                motivo_portal: para,
               },
               created_at: now, visible_to_client: false,
             });
@@ -1030,7 +1045,7 @@ async function handler(ctx) {
           await Log.create({
             ticket_id: id, user_id: eu.id,
             action: "github_sync_error",
-            details: { error: errClose, fase: "fechar_issue", github_repo: card.github_repo, github_issue_number: card.github_issue_number },
+            details: { error: errClose, fase: "fechar_issue", motivo_portal: para, github_repo: card.github_repo, github_issue_number: card.github_issue_number },
             created_at: now, visible_to_client: false,
           });
         }

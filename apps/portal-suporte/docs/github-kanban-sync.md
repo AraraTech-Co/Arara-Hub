@@ -7,7 +7,8 @@ Tracking mínimo Portal → GitHub (sem espelhar os dois Kanbans):
 | Momento no Portal | No GitHub |
 |-------------------|-----------|
 | Escala para Dev (`POST /tickets/:id/escalar-dev`) | **Cria** a Issue no repo (`SGC` \| `PDV` \| `SGI`) |
-| Card vai para **Aplicado no Cliente** (`POST /dev/tickets/:id/mover`) | **Fecha** a Issue (`state: closed`, `state_reason: completed`) + comentário curto |
+| Card → **Aplicado no Cliente** | **Fecha** (`state_reason: completed`) + comentário |
+| Card → **Descartado** | **Fecha** (`state_reason: not_planned`) + comentário com o motivo |
 
 Grava no card Dev: `github_repo`, `github_issue_*`, `github_sync_status`.
 
@@ -18,8 +19,7 @@ Se o GitHub falhar, a ação no Portal **não** é revertida (card criado ou mov
 ## Regra
 
 - **Kanban / status:** só no Portal.
-- **Issue:** aberta na escalação, resolvida quando o card é aplicado no cliente.
-- Descarte **não** fecha a Issue (só Aplicado no Cliente).
+- **Issue:** aberta na escalação; fechada em Aplicado no Cliente **ou** Descartado.
 - Sync GitHub → Portal (webhook) é fase futura e opcional.
 
 ## Ops
