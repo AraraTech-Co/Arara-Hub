@@ -8,9 +8,9 @@
  *   'fora'        → 405 em tudo
  *   'admin'       → ler e gravar só admin
  *   'admin-grava' → ler: quem está logado · gravar: só admin
- *   'pessoal'     → ler: quem está logado (filtro por dono na fatia B) · criar grava
+ *   'pessoal'     → ler: só os próprios (inclusive o admin) · criar grava
  *                   user_id = quem pede · alterar e apagar só o próprio registro
- *   'csv'         → ler: quem está logado (fatia B) · criar grava o autor = quem pede ·
+ *   'csv'         → ler: admin todos, os demais só os que geraram · criar grava o autor = quem pede ·
  *                   alterar e apagar só admin
  * Toda chamada exige pessoa (sessão); chave sem pessoa recebe 401.
  */
@@ -54,13 +54,31 @@ async function handler(ctx) {
 
   var corpo = Object.assign({}, ctx.body || {});
 
+  // Leitura por dono (fatia B): em 'pessoal' cada um lê só os próprios,
+  // inclusive o admin; em 'csv' o admin lê todos e os demais só os que geraram.
+  // O filtro de dono é forçado na leitura (o da query é ignorado) e registro
+  // de outra pessoa responde 404, sem revelar que existe.
+  var campoDono = POLITICA === 'pessoal' ? 'user_id' : POLITICA === 'csv' ? 'generated_by_id' : null;
+  var filtraDono = campoDono && (POLITICA === 'pessoal' || !(await souAdmin()));
+  function doDono(r) {
+    if (!r) return false;
+    var d = campoDono === 'user_id' ? r.user_id || r.userId : r.generated_by_id || r.generatedById;
+    return String(d || '') === quem;
+  }
+
   if (op === 'lista') {
-    var rows = await model.findMany(ctx.query || {});
+    var filtro = Object.assign({}, ctx.query || {});
+    if (filtraDono) {
+      delete filtro.userId;
+      delete filtro.generatedById;
+      filtro[campoDono] = quem;
+    }
+    var rows = await model.findMany(filtro);
     return ctx.reply.send({ data: rows, count: rows.length });
   }
   if (op === 'um') {
     var row = await model.findById(id);
-    if (!row) return ctx.reply.status(404).send({ error: 'not found' });
+    if (!row || (filtraDono && !doDono(row))) return ctx.reply.status(404).send({ error: 'not found' });
     return ctx.reply.send({ data: row });
   }
 
