@@ -7,7 +7,8 @@ const handler = carregarHandler('490b profiles POST /admin/membros')
 function mundo({ perfis = {}, contas = {} } = {}) {
   return { perfis, contas, log: { criados: [], atualizados: [], senhas: [] } };
 }
-function ctxDe(w, { body, quem = "adm", semUsers = false }) {
+// `alcance`: resposta da plataforma a podeAgirSobre / podeGravarTelefone (0.2).
+function ctxDe(w, { body, quem = "adm", semUsers = false, alcance = true, alcanceFone = true }) {
   return {
     params: {}, query: {}, body, headers: {}, user: quem ? { id: quem } : {},
     models: {
@@ -21,6 +22,8 @@ function ctxDe(w, { body, quem = "adm", semUsers = false }) {
     users: semUsers ? undefined : {
       findByEmail: async (e) => w.contas[e] || null,
       setPassword: async (id, s) => { w.log.senhas.push([id, s.length]); },
+      podeAgirSobre: async (id) => { (w.log.perguntas = w.log.perguntas || []).push(id); return alcance; },
+      podeGravarTelefone: async () => alcanceFone,
     },
     reply: reply(),
   };
@@ -30,8 +33,20 @@ const CONTA = { "pessoa@exemplo.test": { id: "u9", status: "active" } };
 const corpo = (extra) => Object.assign({ email: "pessoa@exemplo.test", nome: "Pessoa", role: "support" }, extra);
 
 (async () => {
+  // 0.2: pessoa fora do alcance de quem pede — 403 antes de qualquer gravação.
   let w = mundo({ perfis: Object.assign({}, ADM), contas: CONTA });
-  let r = await handler(ctxDe(w, { body: corpo() }));
+  let r = await handler(ctxDe(w, { body: corpo({ senha: "senha-forte-1", phone: "19999990000" }), alcance: false }));
+  ok("fora do alcance: 403 sem senha, sem criar e sem atualizar perfil",
+    r.status === 403 && r.body.codigo === "fora_do_alcance" && w.log.senhas.length === 0 && w.log.criados.length === 0 && w.log.atualizados.length === 0, { r, log: w.log });
+  ok("fora do alcance: perguntou pela conta do e-mail", JSON.stringify(w.log.perguntas) === '["u9"]', w.log.perguntas);
+  w = mundo({ perfis: Object.assign({}, ADM, { adm: { id: "adm", role: "admin", email: "adm@x.test", phone: "19911112222" } }), contas: { "adm@x.test": { id: "adm", status: "active" } } });
+  r = await handler(ctxDe(w, { body: corpo({ email: "adm@x.test", role: "admin", phone: "19933334444" }), alcanceFone: false }));
+  ok("o próprio telefone fora do alcance: 403 sem gravar", r.status === 403 && r.body.codigo === "telefone_proprio" && w.log.atualizados.length === 0, { r, log: w.log });
+  r = await handler(ctxDe(w, { body: corpo({ email: "adm@x.test", role: "admin", phone: "(19) 91111-2222" }), alcanceFone: false }));
+  ok("o próprio telefone igual passa", r.status === 201, r);
+
+  w = mundo({ perfis: Object.assign({}, ADM), contas: CONTA });
+  r = await handler(ctxDe(w, { body: corpo() }));
   ok("admin adiciona membro de suporte", r.status === 201 && r.body.data.role === "support", r);
   ok("  perfil criado ativo, com e-mail e nome", w.perfis.u9.active === true && w.perfis.u9.full_name === "Pessoa", w.perfis.u9);
 

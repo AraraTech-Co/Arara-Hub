@@ -397,7 +397,8 @@ for (const troca of [false, true]) {
 // ── gravação única ──
 const pendente = async () => { const r = await pedir(); return r.codigo; };
 test('toda gravação de senha invalida o código pendente', async () => {
-  const ctx = await ctxDe({});
+  // setPassword só grava a pedido de uma pessoa (podeAgirSobre): aqui, a própria conta.
+  const ctx = await ctxDe({ user: { id: 'u1' } });
   const jwt = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'u1', email: 'u1@x.test' })) };
   const casos = [
     ['setPassword', async () => { await ctx.users.setPassword('u1', 'por-set-1234'); return 'por-set-1234'; }],
@@ -412,7 +413,7 @@ test('toda gravação de senha invalida o código pendente', async () => {
 });
 test('gravação única: sem pedido pendente grava; outra conta não é tocada; código da outra continua', async () => {
   const b = await pedir(T0, 'u2@x.test');
-  await (await ctxDe({})).users.setPassword('u1', 'por-set-1234');
+  await (await ctxDe({ user: { id: 'u1' } })).users.setPassword('u1', 'por-set-1234');
   assert.deepEqual([await vale('por-set-1234'), await vale(ANTIGA, 'u2'), (await linha('nucleo_senha_u2')).u], [true, true, false]);
   assert.deepEqual(await usar(b.codigo, T0, { email: 'u2@x.test' }), { ok: true });
 });
@@ -436,7 +437,7 @@ test('gravação única: a conta travada segura a emissão de refresh', async ()
   assert.deepEqual(ordem, ['fim', 'refresh']);
 });
 test('erros de setPassword com o texto de sempre', async () => {
-  const { users } = await ctxDe({});
+  const { users } = await ctxDe({ user: { id: 'u1' } });
   await assert.rejects(users.setPassword('', 'senha-valida'), { message: 'users.setPassword: userId required' });
   await assert.rejects(users.setPassword('u1', 'curta'), { message: 'users.setPassword: password must have at least 8 characters' });
   await assert.rejects(users.setPassword('nao', 'senha-valida'), { message: 'users.setPassword: user not found' });

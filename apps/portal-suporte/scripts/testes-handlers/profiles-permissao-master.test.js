@@ -20,8 +20,10 @@ const { carregarHandler, reply, ok, fim } = require('./_carregar.js')
 
 const ROTA = '286 profiles PUT /profiles/:id'
 
-function montar({ eu, alvo, body }) {
-  const reg = { update: [], findById: [] }
+// `alcance` é a resposta da plataforma a `podeGravarTelefone` (0.2): a regra em si é
+// provada em packages/api/scripts/testes/quem-redefine-senha-real.test.mjs.
+function montar({ eu, alvo, body, alcance = true }) {
+  const reg = { update: [], findById: [], perguntas: [] }
   const perfis = {}
   perfis[eu.id] = eu
   if (alvo && alvo.id !== eu.id) perfis[alvo.id] = alvo
@@ -41,6 +43,9 @@ function montar({ eu, alvo, body }) {
         },
       },
       Sessao: { findById: async () => null },
+    },
+    users: {
+      podeGravarTelefone: async (id) => { reg.perguntas.push(String(id)); return alcance },
     },
   }
   return { ctx, reg }
@@ -240,6 +245,21 @@ const copia = (p, extra) => Object.assign({}, p, extra || {})
       rP.status !== 403 && ((proprio.reg.update[0] || {}).dados || {}).phone === '5511888880000',
       { status: rP.status, reg: proprio.reg.update })
 
+    // 0.2: a plataforma diz que o telefone está fora do alcance (o próprio, sem ser
+    // admin global, ou pessoa de outro sistema): 403 e nada gravado.
+    for (const [nome, eu2, alvo2] of [['proprio', copia(MASTER), null], ['de-outro', copia(ADMIN), copia(DEV)]]) {
+      const fora = montar({ eu: eu2, alvo: alvo2 || eu2, body: { phone: '5511888880000' }, alcance: false })
+      const rF2 = await handler(fora.ctx)
+      ok('telefone-fora-do-alcance-recusa:' + nome, rF2.status === 403 && fora.reg.update.length === 0,
+        { status: rF2.status, reg: fora.reg.update })
+      ok('telefone-fora-do-alcance-pergunta-pelo-alvo:' + nome,
+        fora.reg.perguntas.length === 1 && fora.reg.perguntas[0] === (alvo2 || eu2).id, fora.reg.perguntas)
+    }
+    // Contraste: sem mudar o número, a plataforma nem é consultada e o nome grava.
+    const semFone = montar({ eu: copia(ADMIN), alvo: copia(DEV), body: { full_name: 'X', phone: DEV.phone }, alcance: false })
+    ok('telefone-igual-nao-consulta-e-grava', (await handler(semFone.ctx)).status !== 403
+      && semFone.reg.perguntas.length === 0 && semFone.reg.update.length === 1, semFone.reg)
+
     // Alvo que NÃO é master segue editável pelo admin: a trava é sobre master.
     const outro = montar({ eu: copia(ADMIN), alvo: copia(DEV), body: { phone: '5511888880000' } })
     ok('admin-continua-trocando-o-telefone-de-quem-nao-e-master',
@@ -353,6 +373,8 @@ const copia = (p, extra) => Object.assign({}, p, extra || {})
           },
           // Registrado para o caso poder afirmar que a senha NÃO foi trocada.
           setPassword: async (uid, senha) => { reg.setPassword.push({ uid, senha }) },
+          podeAgirSobre: async () => true,
+          podeGravarTelefone: async () => true,
         },
       }
       return { ctx, reg }
