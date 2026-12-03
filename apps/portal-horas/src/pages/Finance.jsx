@@ -387,7 +387,7 @@ export default function Finance() {
                   <th className="px-3 py-3 text-right">{t('finance.cct.col.faixa', { defaultValue: 'Horas 75% (dia útil, 2 primeiras)' })}</th>
                   <th className="px-3 py-3 text-right">{t('finance.cct.col.excedente', { defaultValue: '100%: dia útil após 2h' })}</th>
                   <th className="px-3 py-3 text-right">{t('finance.cct.col.fimDeSemana', { defaultValue: '100%: fim de semana/feriado' })}</th>
-                  <th className="bg-gray-100/70 px-3 py-3 text-right">{t('finance.cct.col.cem', { defaultValue: 'Horas 100% (total)' })}</th>
+                  <th className="px-3 py-3 text-right">{t('finance.cct.col.cem', { defaultValue: 'Horas 100% (total)' })}</th>
                   <th className="px-3 py-3 text-right">{t('finance.cct.col.sobreaviso', { defaultValue: 'Sobreaviso 0,333' })}</th>
                   <th className="px-3 py-3 text-right">{t('finance.cct.col.backup', { defaultValue: 'Backup 1/3' })}</th>
                   <th className="px-3 py-3 text-right">{t('finance.col.incremental')}</th>
@@ -428,7 +428,7 @@ export default function Finance() {
                       <td className="px-3 py-3 text-right">{cel(c.faixaMinutes, c.faixaValue)}</td>
                       <td className="px-3 py-3 text-right">{cel(c.excedenteMinutes, c.excedenteValue)}</td>
                       <td className="px-3 py-3 text-right">{cel(c.fimDeSemanaMinutes, c.fimDeSemanaValue)}</td>
-                      <td className="bg-gray-50/80 px-3 py-3 text-right font-medium">
+                      <td className="px-3 py-3 text-right font-semibold">
                         {cel(
                           (c.excedenteMinutes || 0) + (c.fimDeSemanaMinutes || 0),
                           Math.round(((c.excedenteValue || 0) + (c.fimDeSemanaValue || 0)) * 100) / 100,
