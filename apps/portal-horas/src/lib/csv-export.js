@@ -91,6 +91,38 @@ export function applySummaryGroups(row, groups) {
   };
 }
 
+/**
+ * Campos da regra da CCT para o resumo exportado, iguais ao quadro do
+ * Financeiro: horas 75% (dia útil, 2 primeiras), 100% após 2h, 100% em fim de
+ * semana/feriado, 100% total, sobreaviso e backup. Minutos inteiros (a hora
+ * decimal sai de minutos ÷ 60) e valores do próprio servidor; o total de 100%
+ * soma os dois valores de 100%. Linha sem CCT (PJ ou mês anterior a out/2026)
+ * fica com os campos vazios.
+ */
+export const CCT_FIELDS = Object.freeze([
+  'he75Min', 'he75Value', 'he100DiaUtilMin', 'he100DiaUtilValue', 'he100FdsMin', 'he100FdsValue',
+  'he100TotalMin', 'he100TotalValue', 'sobreavisoMin', 'sobreavisoValue', 'backupMin', 'backupValue',
+]);
+export function cctFields(row) {
+  const c = row && row.cct;
+  if (!c) return Object.fromEntries(CCT_FIELDS.map((f) => [f, null]));
+  const n = (v) => Number(v) || 0;
+  return {
+    he75Min: n(c.faixaMinutes),
+    he75Value: n(c.faixaValue),
+    he100DiaUtilMin: n(c.excedenteMinutes),
+    he100DiaUtilValue: n(c.excedenteValue),
+    he100FdsMin: n(c.fimDeSemanaMinutes),
+    he100FdsValue: n(c.fimDeSemanaValue),
+    he100TotalMin: n(c.excedenteMinutes) + n(c.fimDeSemanaMinutes),
+    he100TotalValue: round2(n(c.excedenteValue) + n(c.fimDeSemanaValue)),
+    sobreavisoMin: n(c.sobreavisoMinutes),
+    sobreavisoValue: n(c.sobreavisoValue),
+    backupMin: n(c.backupMinutes),
+    backupValue: n(c.backupValue),
+  };
+}
+
 /** Soma os campos numéricos indicados em todas as linhas (para a linha Totais). */
 export function sumFields(rows, fields) {
   const out = {};
