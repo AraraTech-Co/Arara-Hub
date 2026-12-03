@@ -360,7 +360,7 @@ export default function Dashboard() {
       await api.post(`/api/hour-entries/${en.id}/rejection-response`, { action: 'accept' });
       await load();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(mensagemFechamento(err, t));
     } finally {
       setActingId(null);
     }
@@ -383,7 +383,7 @@ export default function Dashboard() {
       setContestMessage('');
       await load();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(mensagemFechamento(err, t));
     } finally {
       setActingId(null);
     }
