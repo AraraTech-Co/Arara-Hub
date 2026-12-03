@@ -6,6 +6,7 @@ import { api, getErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { fetchAdminIds } from '../lib/team.js';
 import FechamentoMes from '../components/FechamentoMes.jsx';
+import HistoricoExtras from '../components/HistoricoExtras.jsx';
 
 function currentMonthYm() {
   return format(new Date(), 'yyyy-MM');
@@ -37,6 +38,7 @@ export default function Finance() {
   const [error, setError] = useState('');
   const [adminIds, setAdminIds] = useState(() => new Set());
   const [recarga, setRecarga] = useState(0);
+  const [historico, setHistorico] = useState(null); // { userId, fullName }
 
   const moneyFmt = useMemo(() => {
     const locale = i18n.language?.toLowerCase().startsWith('pt') ? 'pt-BR' : 'en-US';
@@ -239,7 +241,14 @@ export default function Finance() {
                   {isAdmin && (
                     <td className="px-3 py-3">
                       <div className="font-medium text-ink">
-                        {row.fullName}
+                        <button
+                          type="button"
+                          onClick={() => setHistorico({ userId: row.userId, fullName: row.fullName })}
+                          title={t('finance.historico.abrir', { defaultValue: 'Ver histórico de horas extras dos últimos 2 meses' })}
+                          className="text-left font-medium text-ink underline decoration-dotted underline-offset-4 hover:text-accent"
+                        >
+                          {row.fullName}
+                        </button>
                         {row.contractType === 'CLT' && (
                           <span className="ml-2 whitespace-nowrap rounded bg-gray-100 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-ink-muted">
                             {row.cct ? 'CLT · CCT' : 'CLT'}
@@ -375,9 +384,10 @@ export default function Finance() {
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">
                   <th className="px-3 py-3">{t('finance.col.employee')}</th>
-                  <th className="px-3 py-3 text-right">{t('finance.cct.col.faixa', { defaultValue: 'Dia útil 1,75×' })}</th>
-                  <th className="px-3 py-3 text-right">{t('finance.cct.col.excedente', { defaultValue: 'Dia útil 2× (após 2h)' })}</th>
-                  <th className="px-3 py-3 text-right">{t('finance.cct.col.fimDeSemana', { defaultValue: 'Fim de semana/feriado 2×' })}</th>
+                  <th className="px-3 py-3 text-right">{t('finance.cct.col.faixa', { defaultValue: 'Horas 75% (dia útil, 2 primeiras)' })}</th>
+                  <th className="px-3 py-3 text-right">{t('finance.cct.col.excedente', { defaultValue: '100%: dia útil após 2h' })}</th>
+                  <th className="px-3 py-3 text-right">{t('finance.cct.col.fimDeSemana', { defaultValue: '100%: fim de semana/feriado' })}</th>
+                  <th className="bg-gray-100/70 px-3 py-3 text-right">{t('finance.cct.col.cem', { defaultValue: 'Horas 100% (total)' })}</th>
                   <th className="px-3 py-3 text-right">{t('finance.cct.col.sobreaviso', { defaultValue: 'Sobreaviso 0,333' })}</th>
                   <th className="px-3 py-3 text-right">{t('finance.cct.col.backup', { defaultValue: 'Backup 1/3' })}</th>
                   <th className="px-3 py-3 text-right">{t('finance.col.incremental')}</th>
@@ -418,6 +428,12 @@ export default function Finance() {
                       <td className="px-3 py-3 text-right">{cel(c.faixaMinutes, c.faixaValue)}</td>
                       <td className="px-3 py-3 text-right">{cel(c.excedenteMinutes, c.excedenteValue)}</td>
                       <td className="px-3 py-3 text-right">{cel(c.fimDeSemanaMinutes, c.fimDeSemanaValue)}</td>
+                      <td className="bg-gray-50/80 px-3 py-3 text-right font-medium">
+                        {cel(
+                          (c.excedenteMinutes || 0) + (c.fimDeSemanaMinutes || 0),
+                          Math.round(((c.excedenteValue || 0) + (c.fimDeSemanaValue || 0)) * 100) / 100,
+                        )}
+                      </td>
                       <td className="px-3 py-3 text-right">{cel(c.sobreavisoMinutes, c.sobreavisoValue)}</td>
                       <td className="px-3 py-3 text-right">{cel(c.backupMinutes, c.backupValue)}</td>
                       <td className="px-3 py-3 text-right font-semibold tabular-nums">{moneyFmt.format(row.incrementalTotal)}</td>
@@ -428,6 +444,16 @@ export default function Finance() {
             </table>
           </div>
         </section>
+      )}
+      {historico && (
+        <HistoricoExtras
+          userId={historico.userId}
+          fullName={historico.fullName}
+          month={month}
+          moneyFmt={moneyFmt}
+          numFmt={numFmt}
+          onClose={() => setHistorico(null)}
+        />
       )}
     </div>
   );
