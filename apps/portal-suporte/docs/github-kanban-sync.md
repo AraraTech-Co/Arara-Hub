@@ -18,9 +18,26 @@ Se o GitHub falhar, a ação no Portal **não** é revertida (card criado ou mov
 
 ## Regra
 
-- **Kanban / status:** só no Portal.
-- **Issue:** aberta na escalação; fechada em Aplicado no Cliente **ou** Descartado.
-- Sync GitHub → Portal (webhook) é fase futura e opcional.
+- **Kanban Dev / status (escalação e Nova demanda):** só no Portal.
+- **Issue (escalação):** aberta na escalação; fechada em Aplicado no Cliente **ou** Descartado.
+
+## Demandas internas / Projects (ex. 8PA)
+
+**Decisão de processo (03/12/2026):** planejamento interno em GitHub Projects (ex.: Project **8PA**) fica **só no GitHub** por enquanto — Issues, colunas e arraste no GitHub. O Portal **não** espelha esses Projects.
+
+| Onde | O quê |
+|------|--------|
+| GitHub Project (ex. 8PA) | Planejamento de features / Issues internas |
+| Kanban Dev | Escalação do Suporte + “Nova demanda” no Portal |
+| Módulo **Projetos** do Portal (`/admin/projetos`) | Cronograma/Gantt e `ProjetoAtividade` — **não** é o mesmo que um GitHub Project |
+
+**Projetos Portal ≠ Project GitHub.** O módulo Projetos tem atividades próprias (`ProjetoAtividade`) e pode vincular cards Dev ao Gantt; isso é independente do Project 8PA no GitHub.
+
+Limpeza de cards 8PA que ainda existam no Kanban Dev é operacional (sem migração automática neste momento).
+
+### Direção futura (não implementada)
+
+Se houver sync GitHub → Portal: Issues do Project → **`ProjetoAtividade` somente leitura** sob um Projeto Portal (ex. “8PA”), **não** cards no Kanban Dev. Status/arraste continuam só no GitHub.
 
 ## Ops
 
@@ -29,7 +46,7 @@ Se o GitHub falhar, a ação no Portal **não** é revertida (card criado ou mov
 | GitHub Actions secret | `KEY_GITHUB` | CI |
 | AppSecret `portal-suporte` | `github_pat` | Runtime (`ctx.secrets.get`) — mesmo valor da PAT da org |
 
-Scopes: `repo` (Issues nos 3 repos). **Project não é necessário.**
+Scopes: `repo` (Issues nos 3 repos). **Project não é necessário** nesta fase.
 
 Allowlist: `portal-suporte:api.github.com` em `SANDBOX_FETCH_ALLOWLIST_BY_APP`.
 
