@@ -367,11 +367,12 @@
       "sobrepostos": "{{tempo}} repeated across entries: counted once",
       "duracaoMaior": "{{count}} entry(ies) with duration longer than the time range: {{tempo}} left out",
       "col": {
-        "faixa": "Weekday 1.75x",
-        "excedente": "Weekday 2x (after 2h)",
-        "fimDeSemana": "Weekend/holiday 2x",
+        "faixa": "75% hours (weekday, first 2h)",
+        "excedente": "100%: weekday after 2h",
+        "fimDeSemana": "100%: weekend/holiday",
         "sobreaviso": "On-call 0.333",
-        "backup": "Backup 1/3"
+        "backup": "Backup 1/3",
+        "cem": "100% hours (total)"
       }
     },
     "rateOriginPending": "Review the pay type on the profile",
@@ -396,7 +397,27 @@
       "incremental": "Incremental cost",
       "totalCost": "Total cost"
     },
-    "congelado": "Values frozen when the month was closed: later changes to salary, hourly rate, holidays or entries do not change this result."
+    "congelado": "Values frozen when the month was closed: later changes to salary, hourly rate, holidays or entries do not change this result.",
+    "historico": {
+      "abrir": "View overtime history for the last 2 months",
+      "titulo": "Overtime history",
+      "periodo": "{{de}} and {{ate}}",
+      "fechar": "Close",
+      "feriado": "Holiday",
+      "fimDeSemana": "Weekend",
+      "congelado": "Values frozen at month close",
+      "semLinha": "No Finance data for this person in this month.",
+      "he75": "75% hours",
+      "he100": "100% hours",
+      "pendente": "Awaiting approval",
+      "pendenteNota": "not included in the values beside it",
+      "semLancamentos": "No overtime or attendance logged this month.",
+      "data": "Date",
+      "tipo": "Type",
+      "horario": "Time",
+      "duracao": "Duration",
+      "status": "Status"
+    }
   },
   "users": {
     "title": "Users",

@@ -7,7 +7,6 @@ async function handler(ctx) {
 
   var requester = ctx.user;
   var q = ctx.query || {};
-  var all = await Hour.findMany({});
   var Profile = ctx.models.StaffProfile;
   var profile = requester && requester.id && Profile ? await Profile.findById(String(requester.id)) : null;
   var roles = (requester && requester.roles) || [];
@@ -22,6 +21,39 @@ async function handler(ctx) {
     }
     filterUser = String(requester.id);
   }
+
+  // A camada devolve no máximo 500 registros por chamada, os mais recentes
+  // primeiro. Lê todas as páginas, já filtrando por pessoa e status no banco
+  // (igualdade), para não perder lançamento além dos 500 mais recentes.
+  async function lerTudo(filtro) {
+    var vistos = {};
+    var out = [];
+    for (var pg = 0; pg < 40; pg++) {
+      var pagina = await Hour.findMany(Object.assign({}, filtro, { limit: 500, offset: pg * 500 }));
+      var lista = Array.isArray(pagina) ? pagina : [];
+      for (var i = 0; i < lista.length; i++) {
+        var rid = lista[i] && lista[i].id != null ? String(lista[i].id) : null;
+        if (rid !== null) {
+          if (vistos[rid]) continue;
+          vistos[rid] = true;
+        }
+        out.push(lista[i]);
+      }
+      if (lista.length < 500) return out;
+    }
+    return null;
+  }
+  var filtroBanco = {};
+  if (q.status) filtroBanco.status = String(q.status);
+  var all;
+  if (filterUser) {
+    all = await lerTudo(Object.assign({ user_id: String(filterUser) }, filtroBanco));
+    // Lançamento antigo gravado com userId (camelCase): só procura se não achou nada.
+    if (all && !all.length) all = await lerTudo(Object.assign({ userId: String(filterUser) }, filtroBanco));
+  } else {
+    all = await lerTudo(filtroBanco);
+  }
+  if (!all) return ctx.reply.status(503).send({ error: 'leitura_incompleta' });
 
   var rows = all.filter(function (r) {
     if (filterUser) {
