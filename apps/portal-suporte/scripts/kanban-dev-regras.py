@@ -319,16 +319,30 @@ function _limitePrevisaoMs(data) {
 }
 """
 
+# Contador materializado de mensagens (Parte A, 13/10/2026): o quadro lê
+# `message_count` em vez de varrer a tabela de mensagens, que passa do teto de 500.
+# Toda rota que grava TicketMessage soma aqui, no chamado que recebeu a mensagem.
+CONTADOR_MENSAGEM = """
+async function _contarMensagem(ctx, ticketId, delta) {
+  try {
+    var T = ctx.models.Ticket;
+    if (!T || !ticketId) return;
+    var t = await T.findById(String(ticketId));
+    if (!t) return;
+    var atual = Number(t.message_count || 0) + delta;
+    await T.update(t.id, { message_count: atual < 0 ? 0 : atual });
+  } catch (e) {}
+}
+"""
+
 # Guarda de sessão embutida (igual ao MOVER) — rotas novas não têm handler em
 # produção para _fundir_guarda copiar.
 GUARDA_SESSAO = """
 // ── Guarda de sessão (scripts/guarda-sessao.py) ──
 // Nada responde sem pessoa identificada. A identidade vem do JWT (`ctx.user`)
 // ou da sessão do portal (`x-portal-sessao`); sem nenhuma das duas, 401.
-//
-// O desenho anterior tratava "sem pessoa" como chamada de serviço e liberava
-// tudo. Como a chave de API de app não carrega pessoa, qualquer credencial
-// aceita pelo app — inclusive a de um cliente — passava por cima do nível.
+// Chave de API de app não carrega pessoa, então não identifica ninguém.
+// Membro desativado (`active: false` no Profile) recebe 403 em toda rota.
 async function _gsSessao(ctx) {
   try {
     var h = (ctx.headers && (ctx.headers["x-portal-sessao"] || ctx.headers["X-Portal-Sessao"])) || "";
@@ -357,13 +371,21 @@ async function _gsEuSou(ctx) {
   if (ctx.models && ctx.models.Profile) {
     p = await ctx.models.Profile.findById(quem).catch(function () { return null; });
   }
-  return { id: quem, nivel: _gsRANK[_gsCanonico(p ? p.role : "")] || 0 };
+  return {
+    id: quem,
+    nivel: _gsRANK[_gsCanonico(p ? p.role : "")] || 0,
+    // Só `false` literal desativa: cadastro sem o campo é de antes dele existir.
+    desativado: !!(p && p.active === false),
+  };
 }
 var _gsOriginal = handler;
 async function _gsComSessao(ctx) {
   var eu = await _gsEuSou(ctx);
   if (!eu) {
     return ctx.reply.status(401).send({ success: false, error: "Requer sessão do portal" });
+  }
+  if (eu.desativado) {
+    return ctx.reply.status(403).send({ success: false, error: "Acesso desativado", desativado: true });
   }
   if (eu.nivel < _gsRANK["user"]) {
     return ctx.reply.status(403).send({ success: false, error: "Sem permissão para esta operação" });
@@ -518,7 +540,7 @@ ESCALAR = ("""// %s — POST /tickets/:id/escalar-dev
 // Escalar NÃO move o chamado para o quadro Dev: cria um card Dev NOVO
 // (decisão 2) e deixa o chamado em pendencia_dev esperando a resposta.
 // Body: motivo + github_repo (SGC|PDV|SGI). Espelho GitHub é best-effort.
-""" % MARCA) + ALOCADOR_DEV + GITHUB_ESPELHO + GUARDA + """
+""" % MARCA) + ALOCADOR_DEV + GITHUB_ESPELHO + CONTADOR_MENSAGEM + GUARDA + """
 async function handler(ctx) {
   var Ticket = ctx.models.Ticket;
   var Seq = ctx.models.TicketSequence;
@@ -619,6 +641,7 @@ async function handler(ctx) {
         message: "Escalado para o Desenvolvimento (card " + numeroDev + ", origem " + numeroOrigem + ", repo " + githubRepo + "). Motivo: " + motivo,
         is_internal: true, created_at: now,
       });
+      await _contarMensagem(ctx, id, 1);
     }
   } catch (e) {}
 
@@ -778,6 +801,20 @@ async function handler(ctx) {
     }
   } catch (e) {}
   var card = await Ticket.create(patch);
+  // Histórico da troca de responsável: só quando há responsável, em registro próprio.
+  var _historicoFalhou = false;
+  if (patch.assigned_to) {
+    try {
+      await ctx.models.OwnerHistory.create({
+        ticket_id: String(card.id),
+        from_user_id: null,
+        to_user_id: String(patch.assigned_to),
+        changed_by_id: eu.id,
+        reason: "Definido ao criar",
+        changed_at: now,
+      });
+    } catch (e) { _historicoFalhou = true; }
+  }
   try {
     if (Log) {
       await Log.create({
@@ -788,7 +825,9 @@ async function handler(ctx) {
       });
     }
   } catch (e) {}
-  return ctx.reply.status(201).send({ success: true, data: card });
+  return ctx.reply.status(201).send(_historicoFalhou
+    ? { success: true, data: card, historico_gravado: false }
+    : { success: true, data: card });
 }
 module.exports = { handler };
 """
@@ -799,7 +838,7 @@ MOVER = ("""// %s — POST /dev/tickets/:id/mover
 // Body opcional ainda grava esforço, PR, versão, motivo, declaração, responsável.
 // Dura: um card em Em Desenvolvimento por pessoa. Sem cadeado de QA.
 // Espelho GitHub: ao ir para aplicado_no_cliente ou descartado, fecha a Issue.
-""" % MARCA) + GUARDA + PRAZO_HELPERS + GITHUB_ESPELHO + """
+""" % MARCA) + GUARDA + PRAZO_HELPERS + GITHUB_ESPELHO + CONTADOR_MENSAGEM + """
 var TRANSICOES = {
   no_status: ["backlog", "descartado"],
   backlog: ["em_desenvolvimento", "descartado"],
@@ -973,7 +1012,23 @@ async function handler(ctx) {
     if (chaves.length === 0) return ctx.reply.send({ success: true, data: card });
   }
 
+  var _respAntes = card.assigned_to || card.assignedTo;
+  var _deResp = _respAntes ? String(_respAntes) : null;
   var row = await Ticket.update(id, patch);
+  // Histórico da troca de responsável: só quando muda, em registro próprio.
+  var _historicoFalhou = false;
+  if (patch.assigned_to && _deResp !== String(patch.assigned_to)) {
+    try {
+      await ctx.models.OwnerHistory.create({
+        ticket_id: String(id),
+        from_user_id: _deResp,
+        to_user_id: String(patch.assigned_to),
+        changed_by_id: eu.id,
+        reason: "Definido ao mover no quadro Dev",
+        changed_at: now,
+      });
+    } catch (e) { _historicoFalhou = true; }
+  }
 
   try {
     if (Log) {
@@ -983,7 +1038,8 @@ async function handler(ctx) {
         details: {
           from: de, to: para, origem: "kanban_dev",
           declaracao: declaracaoNova ? declaracaoNova.texto : null,
-          migrado_isento: isento || null,
+          // Card migrado (sem os campos que o quadro pede hoje) fica marcado no evento.
+          migrado_isento: card.migrado === true || null,
         },
         created_at: now, visible_to_client: false,
       });
@@ -1064,6 +1120,7 @@ async function handler(ctx) {
               ticket_id: origem.id, user_id: eu.id,
               message: texto, is_internal: true, created_at: now,
             });
+            await _contarMensagem(ctx, origem.id, 1);
           }
         } catch (e) {}
         var dono = origem.assigned_to || origem.assignedTo;
@@ -1083,7 +1140,9 @@ async function handler(ctx) {
     } catch (e) {}
   }
 
-  return ctx.reply.send({ success: true, data: row });
+  return ctx.reply.send(_historicoFalhou
+    ? { success: true, data: row, historico_gravado: false }
+    : { success: true, data: row });
 }
 """ + GUARDA_SESSAO
 
@@ -1206,6 +1265,8 @@ def _marcas(codigo):
         marcas.add("erro “" + m.group(1) + "”")
     for m in re.finditer(r"\bvar\s+(souMaster|isento|podeSaltar)\b", codigo):
         marcas.add("regra " + m.group(1))
+    for m in re.finditer(r"ctx\.models\.([A-Za-z_$][\w$]*)\.(create|update)\(", codigo):
+        marcas.add("grava em " + m.group(1))
     return marcas
 
 
@@ -1335,7 +1396,7 @@ def sync_routes_local():
     if not os.path.isfile(arq):
         print(f"❌ {arq} não encontrado")
         sys.exit(1)
-    texto = open(arq, encoding="utf-8").read()
+    fundidas = []
     for metodo, caminho, codigo in ROTAS:
         prod, _ = _handler_em_producao(metodo, caminho)
         # Rota nova: copiar guarda do mover se o template ainda não embute.
@@ -1344,6 +1405,12 @@ def sync_routes_local():
             merged = _fundir_guarda(codigo, prod_mover)
         else:
             merged = _fundir_guarda(codigo, prod)
+        fundidas.append((metodo, caminho, merged))
+    # A mesma trava do caminho remoto, sobre o que vai ser gravado (já com a
+    # guarda fundida): o template não pode apagar o que roda hoje.
+    conferir_regressao(fundidas, "--forcar" in sys.argv)
+    texto = open(arq, encoding="utf-8").read()
+    for metodo, caminho, merged in fundidas:
         novo_texto = _substituir_handler_no_arquivo(texto, metodo, caminho, merged)
         if novo_texto is None:
             novo_texto = _inserir_handler_apos(
