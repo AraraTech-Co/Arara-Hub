@@ -65,7 +65,7 @@ export function EscalarDevDialog({ open, onOpenChange, ticketId, onDone, onError
         <DialogHeader>
           <DialogTitle>Escalar para o Dev</DialogTitle>
           <DialogDescription>
-            Cria um card no Kanban Dev do Portal e uma Issue no GitHub (Project Kanban Dev).
+            Cria um card no Kanban Dev do Portal e uma Issue no repositório do GitHub.
           </DialogDescription>
         </DialogHeader>
 

@@ -75,7 +75,7 @@ type Card = {
   created_at?: string
   description?: string | null
   pull_request_url?: string | null
-  /** Issue espelhada no GitHub (fase 1 — docs/github-kanban-sync.md). */
+  /** Issue vinculada no GitHub (docs/github-kanban-sync.md). */
   github_repo?: string | null
   github_issue_number?: number | null
   github_issue_url?: string | null
@@ -1433,7 +1433,7 @@ function PainelDetalhe({ card, cards, devs, onFechar, onAtualizado, onReestimar 
 
         {(card.github_issue_url || card.github_sync_status === 'error' || card.github_repo) && (
           <div className="mt-4">
-            <label className="text-xs font-medium uppercase text-muted-foreground">Issue no GitHub (espelho)</label>
+            <label className="text-xs font-medium uppercase text-muted-foreground">Issue no GitHub</label>
             {card.github_issue_url ? (
               <a href={card.github_issue_url} target="_blank" rel="noreferrer"
                 className="mt-1 flex items-center justify-between rounded-md border px-3 py-2 text-sm text-primary hover:bg-muted">
@@ -1444,11 +1444,11 @@ function PainelDetalhe({ card, cards, devs, onFechar, onAtualizado, onReestimar 
               </a>
             ) : card.github_sync_status === 'error' ? (
               <p className="mt-1 text-sm text-sem-error-fg">
-                Falha ao espelhar{card.github_repo ? ` em ${card.github_repo}` : ''}: {card.github_sync_error || 'erro desconhecido'}
+                Falha ao criar Issue{card.github_repo ? ` em ${card.github_repo}` : ''}: {card.github_sync_error || 'erro desconhecido'}
               </p>
             ) : (
               <p className="mt-1 text-sm text-muted-foreground">
-                Aguardando espelho{card.github_repo ? ` (${card.github_repo})` : ''}…
+                Aguardando Issue{card.github_repo ? ` (${card.github_repo})` : ''}…
               </p>
             )}
           </div>

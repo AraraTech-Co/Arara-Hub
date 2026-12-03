@@ -9,12 +9,12 @@
 #                                             "DEV" é exibição), move o chamado
 #                                             para pendencia_dev, grava mensagem
 #                                             interna e avisa a equipe de Dev.
-#                                             Fase 1 espelho GitHub: body exige
+#                                             Espelho GitHub: body exige
 #                                             github_repo ∈ {SGC,PDV,SGI}; cria
-#                                             Issue + item no Project "Kanban Dev"
-#                                             (falha GitHub NÃO desfaz o card).
-#                                             Sync de colunas: Portal → GitHub
-#                                             (fase 2+; ver docs/github-kanban-sync.md).
+#                                             só a Issue no repo (sem Project /
+#                                             sem espelhar os dois Kanbans).
+#                                             Falha GitHub NÃO desfaz o card.
+#                                             Ver docs/github-kanban-sync.md.
 #
 #   POST /dev/tickets               developer+  demanda que NASCE no Dev
 #                                             (melhoria, dívida técnica). Sem
@@ -375,15 +375,13 @@ async function _gsComSessao(ctx) {
 module.exports = { handler: _gsComSessao };
 """
 
-# ── Espelho GitHub (fase 1: só criação; sync Portal→GitHub depois) ────────────
-# Token: AppSecret `github_pat` (= KEY_GITHUB da org). Project: AppSecret
-# opcional `github_project_id`, senão resolve pelo título "Kanban Dev".
+# ── Espelho GitHub (só Issue; sem Project / sem espelhar Kanbans) ─────────────
+# Token: AppSecret `github_pat` (= KEY_GITHUB da org).
 GITHUB_ESPELHO = r"""
-// ── Espelho GitHub Kanban Dev (fase 1 — docs/github-kanban-sync.md) ──
-// Regra futura: Portal → GitHub. Aqui só cria Issue + item no Project.
+// ── Espelho GitHub (docs/github-kanban-sync.md) ──
+// Só cria Issue no repo. Kanban fica só no Portal — não espelhamos Project.
 var _GH_ORG = "AraraTech-Co";
 var _GH_REPOS = { SGC: 1, PDV: 1, SGI: 1 };
-var _GH_PROJECT_TITLE = "Kanban Dev";
 
 async function _ghToken(ctx) {
   try {
@@ -412,28 +410,6 @@ async function _ghFetch(ctx, url, method, token, bodyObj) {
   return { status: res.status, body: parsed };
 }
 
-async function _ghProjectId(ctx, token) {
-  try {
-    var fixo = await ctx.secrets.get("github_project_id");
-    if (fixo && String(fixo).trim()) return String(fixo).trim();
-  } catch (e) {}
-  var q = "query($login:String!){organization(login:$login){projectsV2(first:40){nodes{id title}}}}";
-  var res = await _ghFetch(ctx, "https://api.github.com/graphql", "POST", token, {
-    query: q, variables: { login: _GH_ORG },
-  });
-  if (res.status >= 300) throw new Error("GraphQL projects HTTP " + res.status);
-  if (res.body && res.body.errors && res.body.errors.length) {
-    throw new Error("GraphQL projects: " + String((res.body.errors[0] && res.body.errors[0].message) || "erro"));
-  }
-  var nodes = ((((res.body || {}).data || {}).organization || {}).projectsV2 || {}).nodes || [];
-  for (var i = 0; i < nodes.length; i++) {
-    if (String(nodes[i].title || "").trim().toLowerCase() === _GH_PROJECT_TITLE.toLowerCase()) {
-      return nodes[i].id;
-    }
-  }
-  throw new Error('Project "' + _GH_PROJECT_TITLE + '" não encontrado na org');
-}
-
 async function _ghEspelharCard(ctx, card, opts) {
   // opts: { repo, motivo, numeroOrigem, tituloOrigem }
   var token = await _ghToken(ctx);
@@ -456,7 +432,7 @@ async function _ghEspelharCard(ctx, card, opts) {
     "### Motivo",
     opts.motivo || "",
     "",
-    "> Espelho fase 1: criação apenas. Sync de colunas (Portal → GitHub) vem depois.",
+    "> O Kanban Dev vive no Portal. Esta Issue é vínculo/consulta — sem espelho de colunas.",
   ].join("\n");
 
   var issueRes = await _ghFetch(ctx,
@@ -478,34 +454,12 @@ async function _ghEspelharCard(ctx, card, opts) {
   }
 
   var issue = issueRes.body;
-  var projectId = await _ghProjectId(ctx, token);
-  var addRes = await _ghFetch(ctx, "https://api.github.com/graphql", "POST", token, {
-    query: "mutation($projectId:ID!,$contentId:ID!){addProjectV2ItemById(input:{projectId:$projectId,contentId:$contentId}){item{id}}}",
-    variables: { projectId: projectId, contentId: issue.node_id },
-  });
-  if (addRes.status >= 300 || (addRes.body && addRes.body.errors && addRes.body.errors.length)) {
-    var msgAdd = (addRes.body && addRes.body.errors && addRes.body.errors[0] && addRes.body.errors[0].message) ||
-      ("HTTP " + addRes.status);
-    // Issue já existe — grava vínculo parcial e sinaliza erro no Project.
-    return {
-      ok: false,
-      parcial: true,
-      github_repo: repo,
-      github_issue_number: issue.number,
-      github_issue_node_id: issue.node_id,
-      github_issue_url: issue.html_url,
-      github_project_item_id: null,
-      error: "Issue criada; Project falhou: " + String(msgAdd).slice(0, 200),
-    };
-  }
-  var itemId = ((((addRes.body || {}).data || {}).addProjectV2ItemById || {}).item || {}).id || null;
   return {
     ok: true,
     github_repo: repo,
     github_issue_number: issue.number,
     github_issue_node_id: issue.node_id,
     github_issue_url: issue.html_url,
-    github_project_item_id: itemId,
   };
 }
 """
@@ -633,7 +587,6 @@ async function handler(ctx) {
       github_issue_number: gh.github_issue_number,
       github_issue_node_id: gh.github_issue_node_id,
       github_issue_url: gh.github_issue_url,
-      github_project_item_id: gh.github_project_item_id || null,
       github_sync_status: gh.ok ? "ok" : "error",
       github_sync_error: gh.ok ? null : (gh.error || "erro"),
       updated_at: new Date().toISOString(),
@@ -649,7 +602,6 @@ async function handler(ctx) {
             github_repo: gh.github_repo,
             github_issue_number: gh.github_issue_number,
             github_issue_url: gh.github_issue_url,
-            github_project_item_id: gh.github_project_item_id,
             error: gh.error || null,
           },
           created_at: new Date().toISOString(), visible_to_client: false,

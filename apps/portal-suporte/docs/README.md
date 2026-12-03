@@ -9,5 +9,5 @@
 
 ## Domínio
 
-- **[Espelho GitHub Kanban Dev](./github-kanban-sync.md)** — Issue + Project na escalação (fase 1); sync Portal → GitHub depois
+- **[Espelho GitHub](./github-kanban-sync.md)** — Issue na escalação (Kanban só no Portal; sem Project)
 - **[Validador SPED — design](./2026-05-29-sped-validator-design.md)** — especificação do validador SPED.

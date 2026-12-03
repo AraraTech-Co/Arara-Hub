@@ -49,7 +49,7 @@ export const kanbanDevApi = {
 
   /**
    * Escala um chamado do Suporte: cria o card Dev, move o chamado p/ Pendência DEV
-   * e espelha Issue no GitHub (repo SGC|PDV|SGI + Project Kanban Dev).
+   * e cria Issue no GitHub (repo SGC|PDV|SGI). Sem Project / sem espelhar Kanbans.
    * Falha do GitHub não desfaz o card — ver `github_sync` / `github_sync_status`.
    */
   escalar: (ticketId: string, motivo: string, githubRepo: GithubRepo) =>
