@@ -2,21 +2,25 @@
 
 ## O que faz
 
-Quando o suporte escala um chamado (`POST /tickets/:id/escalar-dev`):
+Tracking mínimo Portal → GitHub (sem espelhar os dois Kanbans):
 
-1. Cria o card no **Kanban Dev do Portal** (quadro interno).
-2. Cria uma **Issue** no repositório escolhido (`SGC` | `PDV` | `SGI` na org `AraraTech-Co`).
-3. Grava no card Dev: `github_repo`, `github_issue_*`, `github_sync_status`.
+| Momento no Portal | No GitHub |
+|-------------------|-----------|
+| Escala para Dev (`POST /tickets/:id/escalar-dev`) | **Cria** a Issue no repo (`SGC` \| `PDV` \| `SGI`) |
+| Card vai para **Aplicado no Cliente** (`POST /dev/tickets/:id/mover`) | **Fecha** a Issue (`state: closed`, `state_reason: completed`) + comentário curto |
 
-**Não** espelhamos os dois Kanbans: não há Project do GitHub, nem sync de colunas.
+Grava no card Dev: `github_repo`, `github_issue_*`, `github_sync_status`.
 
-Se o GitHub falhar, a escalação **não** é revertida: o card Dev fica com `github_sync_status: "error"`.
+**Não** há Project do GitHub nem sync de colunas/status intermediários.
+
+Se o GitHub falhar, a ação no Portal **não** é revertida (card criado ou movido mesmo assim; `github_sync_status: "error"`).
 
 ## Regra
 
 - **Kanban / status:** só no Portal.
-- **Issue no GitHub:** vínculo e consulta (código, PR, discussão no repo).
-- Sync GitHub → Portal (webhook) é fase futura e opcional — não mexe no quadro.
+- **Issue:** aberta na escalação, resolvida quando o card é aplicado no cliente.
+- Descarte **não** fecha a Issue (só Aplicado no Cliente).
+- Sync GitHub → Portal (webhook) é fase futura e opcional.
 
 ## Ops
 

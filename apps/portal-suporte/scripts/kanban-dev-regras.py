@@ -11,8 +11,10 @@
 #                                             interna e avisa a equipe de Dev.
 #                                             Espelho GitHub: body exige
 #                                             github_repo ∈ {SGC,PDV,SGI}; cria
-#                                             só a Issue no repo (sem Project /
-#                                             sem espelhar os dois Kanbans).
+#                                             a Issue no repo. Ao mover para
+#                                             aplicado_no_cliente, fecha a Issue
+#                                             (state=closed). Sem Project /
+#                                             sem espelhar os dois Kanbans.
 #                                             Falha GitHub NÃO desfaz o card.
 #                                             Ver docs/github-kanban-sync.md.
 #
@@ -379,7 +381,7 @@ module.exports = { handler: _gsComSessao };
 # Token: AppSecret `github_pat` (= KEY_GITHUB da org).
 GITHUB_ESPELHO = r"""
 // ── Espelho GitHub (docs/github-kanban-sync.md) ──
-// Só cria Issue no repo. Kanban fica só no Portal — não espelhamos Project.
+// Cria Issue na escalação; fecha ao Aplicado no Cliente. Sem Project/colunas.
 var _GH_ORG = "AraraTech-Co";
 var _GH_REPOS = { SGC: 1, PDV: 1, SGI: 1 };
 
@@ -432,7 +434,7 @@ async function _ghEspelharCard(ctx, card, opts) {
     "### Motivo",
     opts.motivo || "",
     "",
-    "> O Kanban Dev vive no Portal. Esta Issue é vínculo/consulta — sem espelho de colunas.",
+    "> O Kanban Dev vive no Portal. Esta Issue fecha quando o card vai para Aplicado no Cliente.",
   ].join("\n");
 
   var issueRes = await _ghFetch(ctx,
@@ -460,6 +462,46 @@ async function _ghEspelharCard(ctx, card, opts) {
     github_issue_number: issue.number,
     github_issue_node_id: issue.node_id,
     github_issue_url: issue.html_url,
+  };
+}
+
+/** Fecha a Issue vinculada. Best-effort: não lança se faltar vínculo. */
+async function _ghFecharIssue(ctx, card, opts) {
+  // opts: { versao? }
+  var repo = String(card.github_repo || "").trim().toUpperCase();
+  var num = card.github_issue_number;
+  if (!repo || !_GH_REPOS[repo] || num == null || num === "") return { skipped: true };
+  var token = await _ghToken(ctx);
+  if (!token) throw new Error("AppSecret github_pat ausente — copie KEY_GITHUB da org");
+
+  var n = typeof num === "number" ? num : parseInt(String(num), 10);
+  if (!n || isNaN(n)) throw new Error("github_issue_number inválido: " + String(num));
+
+  var comentario = "Resolvido no Portal Suporte"
+    + (card.dev_ticket_number || card.ticket_number ? " (" + (card.dev_ticket_number || card.ticket_number) + ")" : "")
+    + " — Aplicado no Cliente"
+    + (opts && opts.versao ? " (versão " + opts.versao + ")" : "")
+    + ".";
+
+  // Comentário opcional — se falhar, ainda tenta fechar.
+  try {
+    await _ghFetch(ctx,
+      "https://api.github.com/repos/" + _GH_ORG + "/" + repo + "/issues/" + n + "/comments",
+      "POST", token, { body: comentario });
+  } catch (eCom) {}
+
+  var closeRes = await _ghFetch(ctx,
+    "https://api.github.com/repos/" + _GH_ORG + "/" + repo + "/issues/" + n,
+    "PATCH", token, { state: "closed", state_reason: "completed" });
+  if (closeRes.status >= 300) {
+    throw new Error("Fechar Issue HTTP " + closeRes.status + ": " +
+      String((closeRes.body && (closeRes.body.message || JSON.stringify(closeRes.body))) || "").slice(0, 240));
+  }
+  return {
+    ok: true,
+    github_repo: repo,
+    github_issue_number: n,
+    github_issue_url: (closeRes.body && closeRes.body.html_url) || card.github_issue_url || null,
   };
 }
 """
@@ -749,7 +791,8 @@ MOVER = ("""// %s — POST /dev/tickets/:id/mover
 // As validações do §17 vivem AQUI, no servidor. A tela repete por cortesia.
 // REVISADO 15/09/2026: Aguardando Início exige esforço/prazo.
 // REVISADO: developer+ pode saltar o grafo (arraste livre no Kanban Dev).
-""" % MARCA) + GUARDA + PRAZO_HELPERS + """
+// Espelho GitHub: ao ir para aplicado_no_cliente, fecha a Issue vinculada.
+""" % MARCA) + GUARDA + PRAZO_HELPERS + GITHUB_ESPELHO + """
 var TRANSICOES = {
   no_status: ["backlog", "descartado"],
   backlog: ["em_desenvolvimento", "descartado"],
@@ -950,6 +993,50 @@ async function handler(ctx) {
       });
     }
   } catch (e) {}
+
+  // ── Fecha Issue no GitHub (best-effort) ──
+  if (para === "aplicado_no_cliente" && (card.github_issue_number || card.github_repo)) {
+    try {
+      var ghClose = await _ghFecharIssue(ctx, card, {
+        versao: patch.version || card.version || null,
+      });
+      if (ghClose && !ghClose.skipped) {
+        try {
+          if (Log) {
+            await Log.create({
+              ticket_id: id, user_id: eu.id,
+              action: "github_issue_closed",
+              details: {
+                github_repo: ghClose.github_repo,
+                github_issue_number: ghClose.github_issue_number,
+                github_issue_url: ghClose.github_issue_url,
+              },
+              created_at: now, visible_to_client: false,
+            });
+          }
+        } catch (eLogGh) {}
+      }
+    } catch (eGhClose) {
+      var errClose = String((eGhClose && eGhClose.message) || eGhClose).slice(0, 300);
+      try {
+        row = await Ticket.update(id, {
+          github_sync_status: "error",
+          github_sync_error: "fechar: " + errClose,
+          updated_at: now,
+        }) || Object.assign({}, row || {}, { github_sync_status: "error", github_sync_error: "fechar: " + errClose });
+      } catch (e3) {}
+      try {
+        if (Log) {
+          await Log.create({
+            ticket_id: id, user_id: eu.id,
+            action: "github_sync_error",
+            details: { error: errClose, fase: "fechar_issue", github_repo: card.github_repo, github_issue_number: card.github_issue_number },
+            created_at: now, visible_to_client: false,
+          });
+        }
+      } catch (e4) {}
+    }
+  }
 
   // ── Retorno automático ao Suporte (decisão 13) ──
   var terminou = para === "aplicado_no_cliente" || para === "descartado";
