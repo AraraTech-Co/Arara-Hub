@@ -5,6 +5,7 @@ import { inputClass } from '../lib/ui.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import i18n, { STORAGE_KEY } from '../i18n/index.js';
 import { SCREEN_KEYS } from '../config/screenPermissions.js';
+import { configuracaoDaResposta, salvarConfiguracao } from '../lib/configuracoes.js';
 
 export default function Settings() {
   const { refreshUser, isAdmin } = useAuth();
@@ -27,7 +28,7 @@ export default function Settings() {
     (async () => {
       try {
         const { data } = await api.get('/api/user-settings');
-        setSettings(data);
+        setSettings(configuracaoDaResposta(data));
       } catch (err) {
         setError(getErrorMessage(err));
       }
@@ -119,8 +120,7 @@ export default function Settings() {
     setSaved(false);
     setSaving(true);
     try {
-      const { data } = await api.put('/api/user-settings', settings);
-      setSettings(data);
+      setSettings(await salvarConfiguracao(api, settings));
       setSaved(true);
       await refreshUser();
     } catch (err) {
