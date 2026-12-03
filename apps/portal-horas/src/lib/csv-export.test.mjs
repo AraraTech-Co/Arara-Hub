@@ -45,3 +45,47 @@ test('buildCsv aplica a proteção em cabeçalho e linhas', () => {
   ]);
   assert.equal(csv, "﻿Descrição;Horas\r\n'=cmd;-1,50\r\n");
 });
+
+import { cctFields, CCT_FIELDS, sumFields } from './csv-export.js';
+
+const linhaCct = {
+  userId: 'a',
+  cct: {
+    faixaMinutes: 120, faixaValue: 105,
+    excedenteMinutes: 90, excedenteValue: 90,
+    fimDeSemanaMinutes: 125, fimDeSemanaValue: 125.01,
+    sobreavisoMinutes: 720, sobreavisoValue: 119.88,
+    backupMinutes: 0, backupValue: 0,
+  },
+};
+
+test('cctFields separa 75%, 100% (após 2h, fim de semana/feriado e total), sobreaviso e backup', () => {
+  assert.deepEqual(cctFields(linhaCct), {
+    he75Min: 120, he75Value: 105,
+    he100DiaUtilMin: 90, he100DiaUtilValue: 90,
+    he100FdsMin: 125, he100FdsValue: 125.01,
+    he100TotalMin: 215, he100TotalValue: 215.01,
+    sobreavisoMin: 720, sobreavisoValue: 119.88,
+    backupMin: 0, backupValue: 0,
+  });
+});
+
+test('linha sem CCT (PJ ou mês antes de out/2026) fica com os campos vazios', () => {
+  const f = cctFields({ userId: 'p', cct: null });
+  assert.deepEqual(Object.keys(f).sort(), [...CCT_FIELDS].sort());
+  assert.ok(Object.values(f).every((v) => v === null));
+});
+
+test('o total de 100% soma em centavos, sem erro de ponto flutuante', () => {
+  const f = cctFields({ cct: { excedenteValue: 0.1, fimDeSemanaValue: 0.2, excedenteMinutes: 1, fimDeSemanaMinutes: 2 } });
+  assert.equal(f.he100TotalValue, 0.3);
+  assert.equal(f.he100TotalMin, 3);
+});
+
+test('a linha de totais soma minutos e valores das pessoas com CCT; as sem CCT contam zero', () => {
+  const linhas = [{ ...cctFields(linhaCct) }, { ...cctFields(linhaCct) }, { ...cctFields({}) }];
+  const t = sumFields(linhas, CCT_FIELDS);
+  assert.equal(t.he75Min, 240);
+  assert.equal(t.he100TotalMin, 430);
+  assert.equal(t.he100TotalValue, 430.02);
+});

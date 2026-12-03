@@ -4,8 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { api, getErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
+  CCT_FIELDS,
   SUMMARY_GROUPS,
   applySummaryGroups,
+  cctFields,
   buildCsv,
   downloadCsvText,
   sumFields,
@@ -87,8 +89,18 @@ export default function CsvExports() {
 
   // Colunas do resumo — mesmas do Financeiro, reaproveitando as traduções finance.col.*.
   // As colunas de cada grupo de tipo de hora só entram se o grupo estiver marcado.
-  function summaryColumns(groups) {
+  function summaryColumns(groups, exportRows) {
     const has = new Set(groups || SUMMARY_GROUPS);
+    // Colunas da CCT (as mesmas do quadro do Financeiro) só quando alguma linha
+    // é de CLT na regra da CCT.
+    const temCct = (exportRows || []).some((r) => r && r.cct);
+    const horas = (min) => (min === null || min === undefined ? '' : num2(Number(min) / 60));
+    const cctCol = (grupo, chave, padrao, campoMin, campoValor) =>
+      temCct &&
+      has.has(grupo) && [
+        { header: `${t(chave, { defaultValue: padrao })} (h)`, value: (r) => horas(r[campoMin]) },
+        { header: `${t(chave, { defaultValue: padrao })} (R$)`, value: (r) => num2(r[campoValor]) },
+      ];
     return [
       { header: t('finance.col.employee'), value: (r) => r.fullName || '' },
       { header: t('csvExports.colEmail', { defaultValue: 'E-mail' }), value: (r) => r.email || '' },
@@ -108,6 +120,10 @@ export default function CsvExports() {
         header: t('finance.col.extraAttValue'),
         value: (r) => num2(r.extraAndAttendanceValue),
       },
+      ...(cctCol('extraAtt', 'finance.cct.col.faixa', 'Horas 75% (dia útil, 2 primeiras)', 'he75Min', 'he75Value') || []),
+      ...(cctCol('extraAtt', 'finance.cct.col.excedente', '100%: dia útil após 2h', 'he100DiaUtilMin', 'he100DiaUtilValue') || []),
+      ...(cctCol('extraAtt', 'finance.cct.col.fimDeSemana', '100%: fim de semana/feriado', 'he100FdsMin', 'he100FdsValue') || []),
+      ...(cctCol('extraAtt', 'finance.cct.col.cem', 'Horas 100% (total)', 'he100TotalMin', 'he100TotalValue') || []),
       has.has('standbyBackup') && {
         header: t('finance.col.standbyH'),
         value: (r) => num2(r.standbyAndBackupHours),
@@ -116,6 +132,8 @@ export default function CsvExports() {
         header: t('finance.col.standbyValue'),
         value: (r) => num2(r.standbyAndBackupValue),
       },
+      ...(cctCol('standbyBackup', 'finance.cct.col.sobreaviso', 'Sobreaviso 0,333', 'sobreavisoMin', 'sobreavisoValue') || []),
+      ...(cctCol('standbyBackup', 'finance.cct.col.backup', 'Backup 1/3', 'backupMin', 'backupValue') || []),
       { header: t('finance.col.incrementalHours'), value: (r) => num2(r.incrementalHours) },
       { header: t('finance.col.incremental'), value: (r) => num2(r.incrementalTotal) },
       { header: t('finance.col.totalCost'), value: (r) => num2(r.totalCost) },
@@ -131,10 +149,17 @@ export default function CsvExports() {
     const sel = Array.isArray(employeeIds) && employeeIds.length
       ? new Set(employeeIds.map((x) => String(x)))
       : null;
-    const rows = (sel ? allRows.filter((r) => sel.has(String(r.userId))) : allRows).map((r) =>
-      applySummaryGroups(r, groups)
-    );
-    const totals = { fullName: t('finance.totals'), email: '', squad: '', ...sumFields(rows, SUM_FIELDS) };
+    const rows = (sel ? allRows.filter((r) => sel.has(String(r.userId))) : allRows).map((r) => ({
+      ...applySummaryGroups(r, groups),
+      ...cctFields(r),
+    }));
+    const totals = {
+      fullName: t('finance.totals'),
+      email: '',
+      squad: '',
+      ...sumFields(rows, SUM_FIELDS),
+      ...(rows.some((r) => r.cct) ? sumFields(rows, CCT_FIELDS) : {}),
+    };
     const exportRows = rows.length ? [...rows, totals] : rows;
     return { rows, exportRows, meta: res.data };
   }
@@ -195,7 +220,7 @@ export default function CsvExports() {
       }
       const fileName = `resumo_custos_${form.month}.csv`;
       // Baixa primeiro: o download não pode depender do registro no histórico.
-      downloadCsvText(fileName, buildCsv(exportRows, summaryColumns(form.groups)));
+      downloadCsvText(fileName, buildCsv(exportRows, summaryColumns(form.groups, exportRows)));
       setSuccess(t('csvExports.generatedSuccess'));
       try {
         await api.post('/api/csv-exports', {
@@ -231,7 +256,7 @@ export default function CsvExports() {
       const { exportRows } = await buildSummaryForMonth(month, item.employeeIds || [], groups);
       downloadCsvText(
         item.fileName || `resumo_custos_${month}.csv`,
-        buildCsv(exportRows, summaryColumns(groups))
+        buildCsv(exportRows, summaryColumns(groups, exportRows))
       );
     } catch (err) {
       setError(getErrorMessage(err));
