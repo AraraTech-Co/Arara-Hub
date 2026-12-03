@@ -77,6 +77,8 @@ CAMPOS_TICKET = {
     "github_issue_url": {"type": "string"},
     "github_sync_status": {"type": "string"},
     "github_sync_error": {"type": "string"},
+    # Arquivo semanal da coluna Aplicado no Cliente (segunda 00:00 BRT)
+    "dev_arquivado_em": {"type": "string"},
 }
 
 # ── Model novo: cadastro de versões ──────────────────────────────────────────

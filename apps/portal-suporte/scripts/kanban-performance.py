@@ -74,6 +74,8 @@ var CAMPOS = ["id","title","status","priority","severity","category","ticket_num
   "follow_up_date","is_blocked","blocked_reason","column_entered_at",
   "pull_request_url","quadro","origem_ticket_id","migrado","version","environment",
   "previsao_entrega","esforco_entrega","declaracoes","unit_id","attachment_count","resolved_at",
+  // Arquivo semanal Aplicado no Cliente (scripts/kanban-dev-arquivar-aplicados.py)
+  "dev_arquivado_em",
   // Planejamento (scripts/projetos-campos-quadro.py)
   "projeto_id","fase_id","inicio_planejado","estimativa_min","progresso",
   // Espelho GitHub (docs/github-kanban-sync.md)

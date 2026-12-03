@@ -32,8 +32,9 @@ type Ok<T> = { success?: boolean; data: T }
 
 export const kanbanDevApi = {
   /** O quadro Dev — mesma rota rica do Suporte, filtrada por quadro. Sem
-   *  `arquivados`, o servidor deixa de fora os cards aplicados no cliente há mais
-   *  de uma semana e diz quantos em `aplicados_ocultos`. */
+   *  `arquivados`, o servidor deixa de fora os aplicados arquivados (job de
+   *  segunda 00:00 BRT / anteriores à semana corrente) e diz quantos em
+   *  `aplicados_ocultos`. */
   listar: (arquivados = false) =>
     araraFetch.get<{ tickets?: Record<string, unknown>[]; count?: number; aplicados_ocultos?: number }>(
       '/api/tickets/kanban?quadro=dev' + (arquivados ? '&arquivados=1' : ''),

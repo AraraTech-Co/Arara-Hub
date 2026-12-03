@@ -70,6 +70,40 @@ const PRIMEIRO_ARQUIVAR_MS = 5 * 60 * 1000
 let ultimoArquivamento = Date.now() - INTERVALO_ARQUIVAR_MS + PRIMEIRO_ARQUIVAR_MS
 
 /**
+ * Arquivo semanal dos cards Dev em "Aplicado no Cliente" (03/12/2026).
+ * Toda segunda (America/Sao_Paulo) carimba `dev_arquivado_em`. Idempotente:
+ * card já carimbado é ignorado. Se a API estiver fora à meia-noite, o primeiro
+ * tick de segunda depois do boot ainda arquiva.
+ */
+const ROTA_ARQUIVAR_DEV = '/dev/manutencao/arquivar-aplicados'
+/** Chave `YYYY-MM-DD` da segunda da semana (SP) já arquivada neste processo. */
+let semanaDevArquivada = ''
+
+function segundaDaSemanaSp(agora = new Date()): string {
+  // Brasil sem horário de verão: SP = UTC-3 o ano inteiro.
+  const sp = new Date(agora.getTime() - 3 * 60 * 60 * 1000)
+  const y = sp.getUTCFullYear()
+  const m = sp.getUTCMonth()
+  const d = sp.getUTCDate()
+  const dow = sp.getUTCDay() // 0=dom … 1=seg
+  const diasDesdeSegunda = (dow + 6) % 7
+  const segunda = new Date(Date.UTC(y, m, d - diasDesdeSegunda))
+  const pad = (n: number) => (n < 10 ? '0' : '') + n
+  return (
+    segunda.getUTCFullYear() +
+    '-' +
+    pad(segunda.getUTCMonth() + 1) +
+    '-' +
+    pad(segunda.getUTCDate())
+  )
+}
+
+function ehSegundaSp(agora = new Date()): boolean {
+  const sp = new Date(agora.getTime() - 3 * 60 * 60 * 1000)
+  return sp.getUTCDay() === 1
+}
+
+/**
  * Token que prova que a chamada veio daqui de dentro.
  *
  * Fica em `globalThis` como propriedade não enumerável e não gravável: os
@@ -267,6 +301,28 @@ export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
           } catch (err) {
             app.log.error({ err }, '[agendador] fechamento dos resolvidos falhou')
           }
+        }
+
+        // Arquivo semanal do Kanban Dev — só segunda, uma vez por semana-chave.
+        try {
+          const semana = segundaDaSemanaSp()
+          if (ehSegundaSp() && semana !== semanaDevArquivada) {
+            semanaDevArquivada = semana
+            const r = await chamar(ROTA_ARQUIVAR_DEV, {})
+            const d = (r as {
+              body?: { data?: { arquivados?: number; falhas?: number; restantes?: number } }
+            })?.body?.data
+            if (d?.arquivados || d?.falhas || d?.restantes) {
+              app.log.info(d, '[agendador] cards Dev aplicados arquivados (segunda)')
+            }
+            // Se sobrou lote (> teto da rota), libera outra rodada no próximo minuto.
+            if ((d?.restantes ?? 0) > 0) {
+              semanaDevArquivada = ''
+            }
+          }
+        } catch (err) {
+          semanaDevArquivada = ''
+          app.log.error({ err }, '[agendador] arquivo dos aplicados Dev falhou')
         }
       } catch (err) {
         app.log.error({ err }, '[agendador] falhou')
