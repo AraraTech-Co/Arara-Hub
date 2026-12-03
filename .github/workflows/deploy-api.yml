@@ -56,7 +56,7 @@ jobs:
           : "${SSH_CONFIG:?Setup SSH did not export SSH_CONFIG}"
           RAW="${{ vars.API_REMOTE_DIR || 'arara-platform-api' }}"
           IMAGE="${{ vars.API_IMAGE || 'arara-api:local' }}"
-          DEFAULT_FETCH_BY_APP='portal-suporte:www.avisaapi.com.br,portal-suporte:mmg.whatsapp.net,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-horas:api.arara-tech.com'
+          DEFAULT_FETCH_BY_APP='portal-suporte:www.avisaapi.com.br,portal-suporte:mmg.whatsapp.net,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-suporte:api.github.com,portal-horas:api.arara-tech.com'
           ssh -F "$SSH_CONFIG" deploy-target bash -s <<REMOTE
           set -euo pipefail
           RAW="${RAW}"
@@ -118,7 +118,7 @@ jobs:
           ensure_env DISABLE_APP_HOSTING 1
           ensure_env ALLOW_DB_CONTROLLER_PUBLISH 0
           ensure_env SANDBOX_FETCH_ALLOWLIST_BY_APP "\$DEFAULT_FETCH_BY_APP"
-          ensure_env SANDBOX_FETCH_TIMEOUT_MS 8000
+          ensure_env SANDBOX_FETCH_TIMEOUT_MS 15000
 
           if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*api\.anthropic\.com' "\$ENV_FILE" \\
             && ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*openrouter\.ai' "\$ENV_FILE"; then
@@ -133,6 +133,11 @@ jobs:
           if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=' "\$ENV_FILE" \\
             && ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*mmg\.whatsapp\.net' "\$ENV_FILE"; then
             sed -i "s|^SANDBOX_FETCH_ALLOWLIST_BY_APP=\\(.*\\)|SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-suporte:mmg.whatsapp.net,\\1|" "\$ENV_FILE"
+          fi
+          # Espelho GitHub Kanban Dev (Issue + Project V2).
+          if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=' "\$ENV_FILE" \\
+            && ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*api\.github\.com' "\$ENV_FILE"; then
+            sed -i "s|^SANDBOX_FETCH_ALLOWLIST_BY_APP=\\(.*\\)|SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-suporte:api.github.com,\\1|" "\$ENV_FILE"
           fi
 
           # TRAVA ANTES DE REMOVER O CONTAINER.

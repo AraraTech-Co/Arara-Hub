@@ -75,6 +75,12 @@ type Card = {
   created_at?: string
   description?: string | null
   pull_request_url?: string | null
+  /** Issue espelhada no GitHub (fase 1 — docs/github-kanban-sync.md). */
+  github_repo?: string | null
+  github_issue_number?: number | null
+  github_issue_url?: string | null
+  github_sync_status?: 'pending' | 'ok' | 'error' | string | null
+  github_sync_error?: string | null
   /** A pendência que segura o card em Pausado; limpa quando ele sai de lá. */
   motivo_pausa?: string | null
   declaracoes?: { etapa: string; texto: string; autor?: string | null; em?: string }[]
@@ -513,11 +519,24 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar }: {
         {card.origem_ticket_id
           ? <span>de chamado</span>
           : <span className="rounded bg-muted px-1.5 py-0.5">interna</span>}
+        {card.github_issue_url && (
+          <a href={card.github_issue_url} target="_blank" rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="rounded bg-muted px-1.5 py-0.5 font-medium text-primary hover:underline"
+            title={card.github_repo ? `Issue em ${card.github_repo}` : 'Issue no GitHub'}>
+            {card.github_repo || 'Issue'}{card.github_issue_number != null ? `#${card.github_issue_number}` : ''} ↗
+          </a>
+        )}
+        {card.github_sync_status === 'error' && !card.github_issue_url && (
+          <span className="rounded bg-sem-error/15 px-1.5 py-0.5 text-sem-error-fg" title={card.github_sync_error || ''}>
+            GitHub falhou
+          </span>
+        )}
         {card.pull_request_url && (
           <a href={card.pull_request_url} target="_blank" rel="noreferrer"
             onClick={(e) => e.stopPropagation()}
             className="rounded bg-muted px-1.5 py-0.5 font-medium text-primary hover:underline">
-            GitHub ↗
+            PR ↗
           </a>
         )}
         {card.version && <span>v{card.version}</span>}
@@ -1411,6 +1430,29 @@ function PainelDetalhe({ card, cards, devs, onFechar, onAtualizado, onReestimar 
           podeEditar={podeEditar}
           aoTrocar={onAtualizado}
         />
+
+        {(card.github_issue_url || card.github_sync_status === 'error' || card.github_repo) && (
+          <div className="mt-4">
+            <label className="text-xs font-medium uppercase text-muted-foreground">Issue no GitHub (espelho)</label>
+            {card.github_issue_url ? (
+              <a href={card.github_issue_url} target="_blank" rel="noreferrer"
+                className="mt-1 flex items-center justify-between rounded-md border px-3 py-2 text-sm text-primary hover:bg-muted">
+                <span className="truncate">
+                  {card.github_repo || 'AraraTech-Co'}{card.github_issue_number != null ? `#${card.github_issue_number}` : ''} — abrir Issue
+                </span>
+                <span aria-hidden>↗</span>
+              </a>
+            ) : card.github_sync_status === 'error' ? (
+              <p className="mt-1 text-sm text-sem-error-fg">
+                Falha ao espelhar{card.github_repo ? ` em ${card.github_repo}` : ''}: {card.github_sync_error || 'erro desconhecido'}
+              </p>
+            ) : (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Aguardando espelho{card.github_repo ? ` (${card.github_repo})` : ''}…
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="mt-4">
           <label className="text-xs font-medium uppercase text-muted-foreground">Branch / Pull Request no GitHub</label>

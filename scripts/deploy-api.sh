@@ -8,7 +8,7 @@ REMOTE_DIR="${REMOTE_DIR:-~/arara-platform-api}"
 IMAGE="${API_IMAGE:-arara-api:local}"
 
 # Least-privilege ctx.fetch hosts (env does not travel in git — must live in prd.env).
-DEFAULT_FETCH_BY_APP='portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-horas:api.arara-tech.com'
+DEFAULT_FETCH_BY_APP='portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-suporte:api.github.com,portal-horas:api.arara-tech.com'
 
 echo "==> rsync packages/api → ${REMOTE_HOST}:${REMOTE_DIR}"
 rsync -az --delete \
@@ -49,7 +49,7 @@ ensure_env DISABLE_HOSTING_RESTORE 1
 ensure_env DISABLE_APP_HOSTING 1
 ensure_env ALLOW_DB_CONTROLLER_PUBLISH 0
 ensure_env SANDBOX_FETCH_ALLOWLIST_BY_APP "${DEFAULT_FETCH_BY_APP}"
-ensure_env SANDBOX_FETCH_TIMEOUT_MS 8000
+ensure_env SANDBOX_FETCH_TIMEOUT_MS 15000
 
 # Anthropic → OpenRouter (portal-suporte IA); keep other slug:host entries.
 if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*api\.anthropic\.com' "${ENV_FILE}" \
@@ -60,6 +60,11 @@ fi
 if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=' "${ENV_FILE}" \
   && ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*www\.avisaapi\.com\.br' "${ENV_FILE}"; then
   sed -i "s|^SANDBOX_FETCH_ALLOWLIST_BY_APP=\\(.*\\)|SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-suporte:www.avisaapi.com.br,\\1|" "${ENV_FILE}"
+fi
+# Espelho GitHub Kanban Dev (Issue + Project V2).
+if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=' "${ENV_FILE}" \
+  && ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*api\.github\.com' "${ENV_FILE}"; then
+  sed -i "s|^SANDBOX_FETCH_ALLOWLIST_BY_APP=\\(.*\\)|SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-suporte:api.github.com,\\1|" "${ENV_FILE}"
 fi
 
 docker rm -f arara-platform-prd

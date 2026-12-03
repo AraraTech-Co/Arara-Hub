@@ -19,6 +19,15 @@
 #                            Início; a previsão (sexta 12:00) deriva daqui
 #   Ticket.declaracoes       declarações assinadas do §17 (autor, hora, texto)
 #
+#   Espelho GitHub (fase 1 — só criação; sync Portal→GitHub fica para depois):
+#   Ticket.github_repo              SGC | PDV | SGI
+#   Ticket.github_issue_number      número da Issue
+#   Ticket.github_issue_node_id     node id GraphQL (I_…)
+#   Ticket.github_issue_url         html_url
+#   Ticket.github_project_item_id   item no Project V2 (PVTI_…)
+#   Ticket.github_sync_status       pending | ok | error
+#   Ticket.github_sync_error        mensagem curta se error
+#
 #   Versao (model novo)      numero, descricao, data, criado_por
 #
 # SEM BACKFILL de `quadro`: ausência lê como "suporte" no portal, que é o que
@@ -62,6 +71,14 @@ CAMPOS_TICKET = {
     "previsao_entrega": {"type": "string"},
     "esforco_entrega": {"type": "string"},
     "declaracoes": {"type": "array"},
+    # Espelho GitHub (docs/github-kanban-sync.md)
+    "github_repo": {"type": "string"},
+    "github_issue_number": {"type": "number"},
+    "github_issue_node_id": {"type": "string"},
+    "github_issue_url": {"type": "string"},
+    "github_project_item_id": {"type": "string"},
+    "github_sync_status": {"type": "string"},
+    "github_sync_error": {"type": "string"},
 }
 
 # ── Model novo: cadastro de versões ──────────────────────────────────────────

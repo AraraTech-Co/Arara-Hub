@@ -25,6 +25,9 @@ export type Versao = {
   created_at?: string
 }
 
+/** Repos principais da org AraraTech-Co usados na escalação → Issue. */
+export type GithubRepo = 'SGC' | 'PDV' | 'SGI'
+
 type Ok<T> = { success?: boolean; data: T }
 
 export const kanbanDevApi = {
@@ -44,11 +47,18 @@ export const kanbanDevApi = {
   membrosDosTimes: () =>
     araraFetch.get<{ data: { profile_id: string; team_id: string; team_name: string }[]; times: number }>('/api/times/membros'),
 
-  /** Escala um chamado do Suporte: cria o card Dev e move o chamado p/ Pendência DEV. */
-  escalar: (ticketId: string, motivo: string) =>
-    araraFetch.post<Ok<{ dev_ticket: Record<string, unknown> }>>(
+  /**
+   * Escala um chamado do Suporte: cria o card Dev, move o chamado p/ Pendência DEV
+   * e espelha Issue no GitHub (repo SGC|PDV|SGI + Project Kanban Dev).
+   * Falha do GitHub não desfaz o card — ver `github_sync` / `github_sync_status`.
+   */
+  escalar: (ticketId: string, motivo: string, githubRepo: GithubRepo) =>
+    araraFetch.post<Ok<{
+      dev_ticket: Record<string, unknown>
+      github_sync?: { status?: string; issue_url?: string | null; error?: string | null }
+    }>>(
       `/api/tickets/${ticketId}/escalar-dev`,
-      { motivo },
+      { motivo, github_repo: githubRepo },
     ),
 
   /** Demanda que nasce no Dev (developer+). Tipo é obrigatório — §5.1. */

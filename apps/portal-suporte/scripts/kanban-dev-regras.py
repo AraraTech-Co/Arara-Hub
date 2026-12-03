@@ -9,6 +9,12 @@
 #                                             "DEV" é exibição), move o chamado
 #                                             para pendencia_dev, grava mensagem
 #                                             interna e avisa a equipe de Dev.
+#                                             Fase 1 espelho GitHub: body exige
+#                                             github_repo ∈ {SGC,PDV,SGI}; cria
+#                                             Issue + item no Project "Kanban Dev"
+#                                             (falha GitHub NÃO desfaz o card).
+#                                             Sync de colunas: Portal → GitHub
+#                                             (fase 2+; ver docs/github-kanban-sync.md).
 #
 #   POST /dev/tickets               developer+  demanda que NASCE no Dev
 #                                             (melhoria, dívida técnica). Sem
@@ -369,11 +375,147 @@ async function _gsComSessao(ctx) {
 module.exports = { handler: _gsComSessao };
 """
 
+# ── Espelho GitHub (fase 1: só criação; sync Portal→GitHub depois) ────────────
+# Token: AppSecret `github_pat` (= KEY_GITHUB da org). Project: AppSecret
+# opcional `github_project_id`, senão resolve pelo título "Kanban Dev".
+GITHUB_ESPELHO = r"""
+// ── Espelho GitHub Kanban Dev (fase 1 — docs/github-kanban-sync.md) ──
+// Regra futura: Portal → GitHub. Aqui só cria Issue + item no Project.
+var _GH_ORG = "AraraTech-Co";
+var _GH_REPOS = { SGC: 1, PDV: 1, SGI: 1 };
+var _GH_PROJECT_TITLE = "Kanban Dev";
+
+async function _ghToken(ctx) {
+  try {
+    if (!ctx.secrets || typeof ctx.secrets.get !== "function") return null;
+    var t = await ctx.secrets.get("github_pat");
+    return t ? String(t).trim() : null;
+  } catch (e) { return null; }
+}
+
+async function _ghFetch(ctx, url, method, token, bodyObj) {
+  if (typeof ctx.fetch !== "function") throw new Error("ctx.fetch indisponível");
+  var headers = {
+    Authorization: "Bearer " + token,
+    Accept: "application/vnd.github+json",
+    "User-Agent": "arara-portal-suporte",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  var init = { method: method || "GET", headers: headers };
+  if (bodyObj !== undefined && bodyObj !== null) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(bodyObj);
+  }
+  var res = await ctx.fetch(url, init);
+  var parsed = null;
+  try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = { raw: String(res.body || "").slice(0, 400) }; }
+  return { status: res.status, body: parsed };
+}
+
+async function _ghProjectId(ctx, token) {
+  try {
+    var fixo = await ctx.secrets.get("github_project_id");
+    if (fixo && String(fixo).trim()) return String(fixo).trim();
+  } catch (e) {}
+  var q = "query($login:String!){organization(login:$login){projectsV2(first:40){nodes{id title}}}}";
+  var res = await _ghFetch(ctx, "https://api.github.com/graphql", "POST", token, {
+    query: q, variables: { login: _GH_ORG },
+  });
+  if (res.status >= 300) throw new Error("GraphQL projects HTTP " + res.status);
+  if (res.body && res.body.errors && res.body.errors.length) {
+    throw new Error("GraphQL projects: " + String((res.body.errors[0] && res.body.errors[0].message) || "erro"));
+  }
+  var nodes = ((((res.body || {}).data || {}).organization || {}).projectsV2 || {}).nodes || [];
+  for (var i = 0; i < nodes.length; i++) {
+    if (String(nodes[i].title || "").trim().toLowerCase() === _GH_PROJECT_TITLE.toLowerCase()) {
+      return nodes[i].id;
+    }
+  }
+  throw new Error('Project "' + _GH_PROJECT_TITLE + '" não encontrado na org');
+}
+
+async function _ghEspelharCard(ctx, card, opts) {
+  // opts: { repo, motivo, numeroOrigem, tituloOrigem }
+  var token = await _ghToken(ctx);
+  if (!token) throw new Error("AppSecret github_pat ausente — copie KEY_GITHUB da org");
+
+  var repo = opts.repo;
+  var titulo = "[" + (card.dev_ticket_number || card.ticket_number || card.id) + "] " +
+    String(opts.tituloOrigem || card.title || "Demanda Dev").trim();
+  if (titulo.length > 240) titulo = titulo.slice(0, 237) + "...";
+
+  var portalHref = "https://suporte.arara-tech.com/admin/kanban-dev?id=" + encodeURIComponent(card.id);
+  var corpo = [
+    "## Escalado do Portal Suporte",
+    "",
+    "- **Card Dev:** `" + (card.dev_ticket_number || card.ticket_number || card.id) + "`",
+    "- **Chamado origem:** `" + opts.numeroOrigem + "`",
+    "- **Repo:** `" + repo + "`",
+    "- **Portal:** " + portalHref,
+    "",
+    "### Motivo",
+    opts.motivo || "",
+    "",
+    "> Espelho fase 1: criação apenas. Sync de colunas (Portal → GitHub) vem depois.",
+  ].join("\n");
+
+  var issueRes = await _ghFetch(ctx,
+    "https://api.github.com/repos/" + _GH_ORG + "/" + repo + "/issues",
+    "POST", token, {
+      title: titulo,
+      body: corpo,
+      labels: ["portal-suporte"],
+    });
+  if (issueRes.status === 422 && issueRes.body && /label/i.test(JSON.stringify(issueRes.body))) {
+    // Label pode não existir no repo — tenta de novo sem labels.
+    issueRes = await _ghFetch(ctx,
+      "https://api.github.com/repos/" + _GH_ORG + "/" + repo + "/issues",
+      "POST", token, { title: titulo, body: corpo });
+  }
+  if (issueRes.status >= 300 || !issueRes.body || !issueRes.body.node_id) {
+    throw new Error("Criar Issue HTTP " + issueRes.status + ": " +
+      String((issueRes.body && (issueRes.body.message || JSON.stringify(issueRes.body))) || "").slice(0, 240));
+  }
+
+  var issue = issueRes.body;
+  var projectId = await _ghProjectId(ctx, token);
+  var addRes = await _ghFetch(ctx, "https://api.github.com/graphql", "POST", token, {
+    query: "mutation($projectId:ID!,$contentId:ID!){addProjectV2ItemById(input:{projectId:$projectId,contentId:$contentId}){item{id}}}",
+    variables: { projectId: projectId, contentId: issue.node_id },
+  });
+  if (addRes.status >= 300 || (addRes.body && addRes.body.errors && addRes.body.errors.length)) {
+    var msgAdd = (addRes.body && addRes.body.errors && addRes.body.errors[0] && addRes.body.errors[0].message) ||
+      ("HTTP " + addRes.status);
+    // Issue já existe — grava vínculo parcial e sinaliza erro no Project.
+    return {
+      ok: false,
+      parcial: true,
+      github_repo: repo,
+      github_issue_number: issue.number,
+      github_issue_node_id: issue.node_id,
+      github_issue_url: issue.html_url,
+      github_project_item_id: null,
+      error: "Issue criada; Project falhou: " + String(msgAdd).slice(0, 200),
+    };
+  }
+  var itemId = ((((addRes.body || {}).data || {}).addProjectV2ItemById || {}).item || {}).id || null;
+  return {
+    ok: true,
+    github_repo: repo,
+    github_issue_number: issue.number,
+    github_issue_node_id: issue.node_id,
+    github_issue_url: issue.html_url,
+    github_project_item_id: itemId,
+  };
+}
+"""
+
 # ── Rota 1: escalar para o Dev ───────────────────────────────────────────────
 ESCALAR = ("""// %s — POST /tickets/:id/escalar-dev
 // Escalar NÃO move o chamado para o quadro Dev: cria um card Dev NOVO
 // (decisão 2) e deixa o chamado em pendencia_dev esperando a resposta.
-""" % MARCA) + ALOCADOR_DEV + GUARDA + """
+// Body: motivo + github_repo (SGC|PDV|SGI). Espelho GitHub é best-effort.
+""" % MARCA) + ALOCADOR_DEV + GITHUB_ESPELHO + GUARDA + """
 async function handler(ctx) {
   var Ticket = ctx.models.Ticket;
   var Seq = ctx.models.TicketSequence;
@@ -411,6 +553,12 @@ async function handler(ctx) {
   if (!motivo) {
     return ctx.reply.status(400).send({ error: "Informe o motivo da escalada — é o que o Dev vai ler primeiro" });
   }
+  var githubRepo = String(body.github_repo || body.githubRepo || body.product || "").trim().toUpperCase();
+  if (!_GH_REPOS[githubRepo]) {
+    return ctx.reply.status(400).send({
+      error: "Escolha o produto/repositório: SGC, PDV ou SGI",
+    });
+  }
 
   var numeroDev = await alocarNumeroDev(Ticket, Seq);
   var numeroOrigem = origem.ticket_number || origem.ticketNumber || id;
@@ -428,6 +576,9 @@ async function handler(ctx) {
     severity: origem.severity || null,
     impact: origem.impact || null,
     module: origem.module || null,
+    product: githubRepo,
+    github_repo: githubRepo,
+    github_sync_status: "pending",
     company_id: origem.company_id || null,
     company_name: origem.company_name || null,
     unit_id: origem.unit_id || null,
@@ -446,13 +597,13 @@ async function handler(ctx) {
       await Log.create({
         ticket_id: id, user_id: eu.id,
         action: "status_changed",
-        details: { from: origem.status, to: "pendencia_dev", origem: "escalada_dev", dev_ticket_id: card.id },
+        details: { from: origem.status, to: "pendencia_dev", origem: "escalada_dev", dev_ticket_id: card.id, github_repo: githubRepo },
         created_at: now, visible_to_client: true,
       });
       await Log.create({
         ticket_id: card.id, user_id: eu.id,
         action: "ticket_created",
-        details: { dev_ticket_number: numeroDev, origem_ticket_number: numeroOrigem, origem: "escalada_suporte", origem_ticket_id: id },
+        details: { dev_ticket_number: numeroDev, origem_ticket_number: numeroOrigem, origem: "escalada_suporte", origem_ticket_id: id, github_repo: githubRepo },
         created_at: now, visible_to_client: false,
       });
     }
@@ -462,11 +613,71 @@ async function handler(ctx) {
     if (Msg) {
       await Msg.create({
         ticket_id: id, user_id: eu.id,
-        message: "Escalado para o Desenvolvimento (card " + numeroDev + ", origem " + numeroOrigem + "). Motivo: " + motivo,
+        message: "Escalado para o Desenvolvimento (card " + numeroDev + ", origem " + numeroOrigem + ", repo " + githubRepo + "). Motivo: " + motivo,
         is_internal: true, created_at: now,
       });
     }
   } catch (e) {}
+
+  // Espelho GitHub: best-effort — NÃO desfaz o card se falhar.
+  var ghSync = { status: "pending" };
+  try {
+    var gh = await _ghEspelharCard(ctx, card, {
+      repo: githubRepo,
+      motivo: motivo,
+      numeroOrigem: numeroOrigem,
+      tituloOrigem: origem.title || "",
+    });
+    var patchGh = {
+      github_repo: gh.github_repo,
+      github_issue_number: gh.github_issue_number,
+      github_issue_node_id: gh.github_issue_node_id,
+      github_issue_url: gh.github_issue_url,
+      github_project_item_id: gh.github_project_item_id || null,
+      github_sync_status: gh.ok ? "ok" : "error",
+      github_sync_error: gh.ok ? null : (gh.error || "erro"),
+      updated_at: new Date().toISOString(),
+    };
+    card = await Ticket.update(card.id, patchGh) || Object.assign({}, card, patchGh);
+    ghSync = { status: patchGh.github_sync_status, issue_url: patchGh.github_issue_url, error: patchGh.github_sync_error };
+    try {
+      if (Log) {
+        await Log.create({
+          ticket_id: card.id, user_id: eu.id,
+          action: gh.ok ? "github_issue_created" : "github_sync_error",
+          details: {
+            github_repo: gh.github_repo,
+            github_issue_number: gh.github_issue_number,
+            github_issue_url: gh.github_issue_url,
+            github_project_item_id: gh.github_project_item_id,
+            error: gh.error || null,
+          },
+          created_at: new Date().toISOString(), visible_to_client: false,
+        });
+      }
+    } catch (e2) {}
+  } catch (eGh) {
+    var errMsg = String((eGh && eGh.message) || eGh).slice(0, 300);
+    try {
+      card = await Ticket.update(card.id, {
+        github_sync_status: "error",
+        github_sync_error: errMsg,
+        updated_at: new Date().toISOString(),
+      }) || Object.assign({}, card, { github_sync_status: "error", github_sync_error: errMsg });
+    } catch (e3) {}
+    ghSync = { status: "error", error: errMsg };
+    try {
+      if (Log) {
+        await Log.create({
+          ticket_id: card.id, user_id: eu.id,
+          action: "github_sync_error",
+          details: { error: errMsg, github_repo: githubRepo },
+          created_at: new Date().toISOString(), visible_to_client: false,
+        });
+      }
+    } catch (e4) {}
+  }
+
   // Aviso para quem RECEBE trabalho (decisão 6): a equipe de Dev.
   try {
     if (ctx.models.Profile && typeof ctx.notify === "function") {
@@ -478,7 +689,7 @@ async function handler(ctx) {
             await ctx.notify({
               userId: String(perfis[p].id),
               title: "Novo card no Kanban Dev",
-              body: "O chamado " + (origem.ticket_number || id) + " \\"" + (origem.title || "") + "\\" foi escalado para o Dev.",
+              body: "O chamado " + (origem.ticket_number || id) + " \\"" + (origem.title || "") + "\\" foi escalado para o Dev (" + githubRepo + ").",
               severity: "info",
               href: "https://suporte.arara-tech.com/admin/kanban-dev?id=" + encodeURIComponent(card.id),
               sourceApp: "portal-suporte",
@@ -488,7 +699,7 @@ async function handler(ctx) {
       }
     }
   } catch (e) {}
-  return ctx.reply.status(201).send({ success: true, data: { dev_ticket: card } });
+  return ctx.reply.status(201).send({ success: true, data: { dev_ticket: card, github_sync: ghSync } });
 }
 module.exports = { handler };
 """
