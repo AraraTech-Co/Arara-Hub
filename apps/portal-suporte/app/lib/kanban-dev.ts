@@ -108,8 +108,6 @@ export const DEV_EXIGE: Partial<Record<DevStatus, {
   responsavel?: boolean
   revisor?: boolean
   linkGithub?: boolean
-  /** Servidor HML onde o código foi publicado para teste. */
-  servidorHml?: boolean
   /** Reprovação estruturada: motivo, encontrado e esperado obrigatórios. */
   reprovacao?: boolean
   /** Ao entrar em Aguardando Início: ASAP | ½ | 1 | 2 | 4+ sprints. */
@@ -128,10 +126,8 @@ export const DEV_EXIGE: Partial<Record<DevStatus, {
     declaracao: 'Declaro que o código está versionado, as alterações identificadas e os critérios de aceite atendidos.',
     linkGithub: true,
   },
-  // A versão NÃO é exigida aqui (quem faz deploy controla o número). Exige-se
-  // o servidor HML onde o build foi publicado — e esse servidor fica ocupado
-  // enquanto o card estiver em Pronto p/ Teste ou Em Testes.
-  pronto_para_teste: { servidorHml: true },
+  // Pronto p/ Teste: sem servidor HML (feature removida 03/12/2026).
+  pronto_para_teste: {},
   teste_aprovado: { qa: true, declaracao: 'Declaro que os cenários e critérios de aceite foram validados.' },
   teste_reprovado: { qa: true, reprovacao: true },
   aplicado_no_cliente: { versao: true },

@@ -42,11 +42,6 @@ import { AVISO_SEM_HISTORICO, historicoFalhou } from '@/lib/tickets/atribuicao'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  ehEscolhaDeHml, ehServidorHml, labelServidorHml, SEM_SERVIDOR_HML, SERVIDORES_HML, travaHml,
-} from '@/lib/servidores-hml'
-import { ServidoresHmlPanel } from '@/components/kanban-dev/servidores-hml-panel'
-import { TrocarServidorHml } from '@/components/kanban-dev/trocar-servidor-hml'
 import { araraFetchIndicadores, carregarDescricaoCompleta, carregarOrigem, kanbanDevApi, type OrigemPacote, type Versao, type Reprovacao } from '@/lib/api/kanban-dev'
 import { arara, araraFetch } from '@/lib/arara/client'
 
@@ -65,8 +60,6 @@ type Card = {
   origem_ticket_id?: string | null
   migrado?: boolean
   version?: string | null
-  /** Slug do servidor HML (SGC standalone) enquanto em teste. */
-  environment?: string | null
   previsao_entrega?: string | null
   esforco_entrega?: EsforcoEntrega | string | null
   /** Ordem manual da coluna (POST /tickets/reorder). */
@@ -409,7 +402,6 @@ export default function KanbanDevPage() {
               )}
             </div>
           </div>
-          <ServidoresHmlPanel cards={cards} />
         </div>
       </main>
 
@@ -426,7 +418,7 @@ export default function KanbanDevPage() {
           onFeito={() => { setReestimando(null); setDetalhe(null); carregar() }} />
       )}
       {detalhe && (
-        <PainelDetalhe card={detalhe} cards={cards} devs={devs} onFechar={() => setDetalhe(null)}
+        <PainelDetalhe card={detalhe} devs={devs} onFechar={() => setDetalhe(null)}
           onAtualizado={carregar}
           onReestimar={podeMover ? () => { setReestimando(detalhe); setDetalhe(null) } : undefined} />
       )}
@@ -540,22 +532,6 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar }: {
           </a>
         )}
         {card.version && <span>v{card.version}</span>}
-        {card.environment && travaHml(card.status) && (
-          <span
-            className={`rounded px-1.5 py-0.5 font-medium ${
-              card.environment === SEM_SERVIDOR_HML
-                ? 'bg-muted text-muted-foreground'
-                : 'bg-primary/10 text-primary'
-            }`}
-            title="Servidor HML"
-          >
-            {/* "HML Sem servidor HML" não se lê. O prefixo só faz sentido
-                quando há servidor. */}
-            {card.environment === SEM_SERVIDOR_HML
-              ? labelServidorHml(SEM_SERVIDOR_HML)
-              : `HML ${labelServidorHml(card.environment)}`}
-          </span>
-        )}
         <PrazoSelo card={card} />
         {card.assignee?.full_name && <span className="truncate">· {card.assignee.full_name}</span>}
       </div>
@@ -737,19 +713,6 @@ function DialogoMover({ card, para, cards, devs, euId, onFechar, onFeito }: {
 }) {
   const exige = { ...(DEV_EXIGE[para] || {}) }
 
-  // Servidores livres = não ocupados por outro card em Pronto p/ Teste ou Em
-  // Testes. O próprio card (se já tiver HML) continua selecionável.
-  const servidoresLivres = useMemo(() => {
-    const ocupados = new Set<string>()
-    for (const c of cards) {
-      if (c.id === card.id) continue
-      if (!travaHml(c.status)) continue
-      const env = String(c.environment || '').trim()
-      if (env) ocupados.add(env)
-    }
-    return SERVIDORES_HML.filter((s) => !ocupados.has(s) || s === card.environment)
-  }, [cards, card.id, card.environment])
-
   // Quadro de puxar trabalho: quem move assume por padrão; o card que já tem
   // responsável mantém o dele até alguém escolher diferente.
   const [responsavel, setResponsavel] = useState(card.assignee?.id || euId)
@@ -761,11 +724,6 @@ function DialogoMover({ card, para, cards, devs, euId, onFechar, onFeito }: {
   // botão vira "Fechar" em vez de deixar mover de novo.
   const [movido, setMovido] = useState(false)
   const [versao, setVersao] = useState(card.version || '')
-  const [servidorHml, setServidorHml] = useState(
-    ehServidorHml(card.environment) && servidoresLivres.includes(card.environment)
-      ? card.environment
-      : '',
-  )
   const [linkGithub, setLinkGithub] = useState(card.pull_request_url || '')
   const [versoes, setVersoes] = useState<Versao[]>([])
   const [novaVersao, setNovaVersao] = useState('')
@@ -796,7 +754,6 @@ function DialogoMover({ card, para, cards, devs, euId, onFechar, onFeito }: {
         declaracao: exige.declaracao && declarado ? exige.declaracao : undefined,
         motivo: exige.motivo ? motivo.trim() : undefined,
         version: exige.versao ? v : undefined,
-        environment: exige.servidorHml ? servidorHml : undefined,
         assigned_to: exige.responsavel ? responsavel : undefined,
         pull_request_url: exige.linkGithub ? linkGithub.trim() : undefined,
         reprovacao: exige.reprovacao ? limparReprovacao(reprovacao) : undefined,
@@ -843,9 +800,6 @@ function DialogoMover({ card, para, cards, devs, euId, onFechar, onFeito }: {
     (!exige.motivo || motivo.trim() || (card.migrado && para !== 'pausado')) &&
     !vagaOcupada &&
     (!exige.versao || versao || novaVersao.trim() || card.migrado) &&
-    // `ehEscolhaDeHml`: um servidor OU "sem servidor". A escolha continua
-    // obrigatória; o que mudou é que agora existe uma a mais.
-    (!exige.servidorHml || ehEscolhaDeHml(servidorHml) || card.migrado) &&
     (!exige.esforco || (esforcoValido(esforco) && !asapSemData) || card.migrado) &&
     (!exige.reprovacao || card.migrado ||
       (reprovacao.motivo.trim() && reprovacao.encontrado.trim() && reprovacao.esperado.trim()))
@@ -938,35 +892,6 @@ function DialogoMover({ card, para, cards, devs, euId, onFechar, onFeito }: {
               placeholder="https://github.com/araratec/…/pull/123"
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm" />
             <p className="mt-1 text-xs text-muted-foreground">Branch ou Pull Request desta entrega.</p>
-          </div>
-        )}
-        {exige.servidorHml && (
-          <div className="mt-4">
-            <label className="text-sm font-medium text-foreground">Servidor HML *</label>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Em qual homologação o código foi publicado? Só aparecem servidores livres. Se o teste
-              não precisa de homologação, escolha “{labelServidorHml(SEM_SERVIDOR_HML)}”.
-            </p>
-            <select
-              value={servidorHml}
-              onChange={(e) => setServidorHml(e.target.value)}
-              className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-            >
-              <option value="">— escolher servidor —</option>
-              {servidoresLivres.map((s) => (
-                <option key={s} value={s}>{labelServidorHml(s)}</option>
-              ))}
-              {/* Decisão de 29/10: o card pode ir para teste sem ocupar máquina
-                  nenhuma. Fica por último, depois dos servidores, para não ser
-                  escolhido por descuido no lugar de um deles. */}
-              <option value={SEM_SERVIDOR_HML}>{labelServidorHml(SEM_SERVIDOR_HML)}</option>
-            </select>
-            {servidoresLivres.length === 0 && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                Todos os servidores HML estão ocupados. Dá para seguir sem servidor, ou liberar um
-                saindo de Pronto p/ Teste ou Em Testes.
-              </p>
-            )}
           </div>
         )}
         {exige.declaracao && (
@@ -1239,11 +1164,8 @@ function CartaoArrastavel({ card, habilitado, alvoDeOrdem, children }: {
 // Painel do PRÓPRIO quadro, de propósito: a tela de detalhe do Suporte oferece
 // as ações daquele quadro (Em Atendimento, Resolvido…), que corromperiam o
 // estado de um card Dev. Aqui é leitura + o link para o chamado de origem.
-function PainelDetalhe({ card, cards, devs, onFechar, onAtualizado, onReestimar }: {
+function PainelDetalhe({ card, devs, onFechar, onAtualizado, onReestimar }: {
   card: Card
-  // A lista inteira entra porque a troca de servidor precisa saber quais estão
-  // ocupados, e a ocupação é derivada dos cards do quadro.
-  cards: Card[]
   devs: { id: string; nome: string }[]
   onFechar: () => void; onAtualizado: () => void
   onReestimar?: () => void
@@ -1393,15 +1315,6 @@ function PainelDetalhe({ card, cards, devs, onFechar, onAtualizado, onReestimar 
             )}
           </dd>
           {card.version && <><dt className="text-muted-foreground">Versão</dt><dd>{card.version}</dd></>}
-          {card.environment && (
-            <><dt className="text-muted-foreground">Servidor HML</dt>
-            <dd>
-              {labelServidorHml(card.environment)}
-              {/* "Sem servidor" não ocupa nada: dizer "ocupado" ali seria a
-                  tela afirmando o contrário do que a regra faz. */}
-              {travaHml(card.status) && card.environment !== SEM_SERVIDOR_HML ? ' · ocupado' : ''}
-            </dd></>
-          )}
           {card.esforco_entrega && <><dt className="text-muted-foreground">Esforço</dt>
             <dd>{labelEsforco(card.esforco_entrega as EsforcoEntrega) || card.esforco_entrega}</dd></>}
           {card.previsao_entrega && <><dt className="text-muted-foreground">Previsão (interna)</dt>
@@ -1419,17 +1332,6 @@ function PainelDetalhe({ card, cards, devs, onFechar, onAtualizado, onReestimar 
           {card.created_at && <><dt className="text-muted-foreground">Criado em</dt>
             <dd>{new Date(card.created_at).toLocaleDateString('pt-BR')}</dd></>}
         </dl>
-
-        {/* A troca do servidor fica FORA da lista de dados: ali os itens são de
-            leitura, e um seletor com botão no meio deles confundiria o que se
-            lê com o que se edita. O componente se esconde sozinho fora das
-            colunas em que o servidor está reservado. */}
-        <TrocarServidorHml
-          card={{ id: card.id, status: card.status, environment: card.environment }}
-          cards={cards}
-          podeEditar={podeEditar}
-          aoTrocar={onAtualizado}
-        />
 
         {(card.github_issue_url || card.github_sync_status === 'error' || card.github_repo) && (
           <div className="mt-4">

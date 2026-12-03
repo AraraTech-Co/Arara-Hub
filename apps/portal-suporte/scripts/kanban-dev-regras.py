@@ -41,7 +41,7 @@
 #     em_desenvolvimento → desenvolvimento_finalizado (exige DECLARAÇÃO
 #                          assinada: código versionado, critérios atendidos)
 #                        | descartado
-#     desenvolvimento_finalizado → pronto_para_teste (exige HML livre) | volta
+#     desenvolvimento_finalizado → pronto_para_teste | volta
 #     pronto_para_teste → em_testes | volta
 #     em_testes → teste_aprovado (grant `qa` + declaração)
 #               | teste_reprovado (grant `qa` + motivo)
@@ -51,9 +51,7 @@
 #     developer+ pode saltar o grafo (arraste livre no Kanban Dev; confirmação
 #     e campos da etapa ficam no DialogoMover da UI)
 #
-#     HML: Ticket.environment = slug do standalone SGC. Ocupado enquanto o
-#     card estiver em pronto_para_teste ou em_testes. Em Revisão removida
-#     em 25/09/2026 (redundante com Dev Finalizado).
+#     Servidores HML removidos (03/12/2026). Em Revisão removida em 25/09/2026.
 #
 #   Aplicado/descartado com origem: o chamado de Suporte volta SOZINHO para
 #   em_atendimento, com mensagem interna e aviso ao responsável — na mesma
@@ -809,7 +807,7 @@ var TRANSICOES = {
   backlog: ["em_desenvolvimento", "descartado"],
   em_desenvolvimento: ["desenvolvimento_finalizado", "descartado"],
   // Em Revisão removida (25/09/2026): Dev Finalizado já implica código
-  // testado pelo próprio author. Entrar em Pronto p/ Teste exige HML.
+  // testado pelo próprio author. HML removido (03/12/2026).
   desenvolvimento_finalizado: ["pronto_para_teste", "em_desenvolvimento"],
   pronto_para_teste: ["em_testes", "em_desenvolvimento"],
   em_testes: ["teste_aprovado", "teste_reprovado"],
@@ -818,15 +816,6 @@ var TRANSICOES = {
   aplicado_no_cliente: [],
   descartado: [],
 };
-
-// Standalones SGC (espelho de app/lib/servidores-hml.ts), incl. americana.
-var SERVIDORES_HML = [
-  "americana","acesso-nutrition","bem-barato","brand-lar","casa-lar","shopping-lar",
-  "casa-park","casa-rosa","ki-barato","mini-shopping","mogi-mirim","shopping-ap",
-  "taquaral","shopping-100","shopping-campinas","shopping-itatiba","shopping-sc",
-  "ttmb-utilidades"
-];
-var STATUS_TRAVAM_HML = { pronto_para_teste: 1, em_testes: 1 };
 
 async function handler(ctx) {
   var Ticket = ctx.models.Ticket;
@@ -920,30 +909,9 @@ async function handler(ctx) {
       if (body.pull_request_url) patch.pull_request_url = String(body.pull_request_url).trim();
     }
     if (para === "pronto_para_teste") {
-      // Versão NÃO é exigida aqui (scripts/dev-versao-so-na-entrega.py): quem
-      // controla o número é o deploy, e neste ponto ele ainda não existe.
-      // Exige-se o servidor HML onde o build foi publicado; ele fica ocupado
-      // enquanto o card estiver em Pronto p/ Teste ou Em Testes.
+      // Versão NÃO é exigida aqui (scripts/dev-versao-so-na-entrega.py).
+      // Servidor HML removido (03/12/2026) — a coluna não reserva máquina.
       if (body.version) patch.version = String(body.version).trim();
-      var hml = String(body.environment || "").trim();
-      if (!hml || SERVIDORES_HML.indexOf(hml) < 0) {
-        return ctx.reply.status(400).send({
-          error: "Informe o servidor HML onde o código foi publicado para teste",
-        });
-      }
-      var ocupantes = (await Ticket.findMany({})) || [];
-      for (var oi = 0; oi < ocupantes.length; oi++) {
-        var o = ocupantes[oi];
-        if (String(o.id) === String(id)) continue;
-        if (String(o.quadro || "suporte") !== "dev") continue;
-        if (!STATUS_TRAVAM_HML[String(o.status || "")]) continue;
-        if (String(o.environment || "") !== hml) continue;
-        return ctx.reply.status(400).send({
-          error: "O servidor HML '" + hml + "' já está em uso pelo card "
-            + (o.ticket_number || o.id) + " (" + String(o.status) + ")",
-        });
-      }
-      patch.environment = hml;
     }
     if (para === "teste_aprovado") {
       var declQa = String(body.declaracao || "").trim();
