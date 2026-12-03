@@ -223,6 +223,28 @@ test('Suporte PUT /profiles: mesmo número formatado e mudança sem telefone pas
   assert.equal(await foneDe('t-sup-crm'), FONE0);
 });
 
+// A URL pode trazer a chave da linha (model_records.id) em vez do id da conta: o alvo é a conta dona da linha.
+const chaveDaLinha = async (id) => (await p.modelRecord.findMany({ where: { modelName: 'portal-suporte-Profile' } })).find((r) => r.data.id === id).id;
+for (const [quem, alvo, esperado] of [
+  ['a-sup', 't-sup-crm', 403],
+  ['a-sup', 'a-sup', 403],
+  ['a-sup', 't-sup', 200],
+]) {
+  test(`Suporte PUT /profiles pela chave da linha: ${quem} troca o telefone de ${alvo} = ${esperado}`, async () => {
+    const chave = await chaveDaLinha(alvo);
+    assert.notEqual(chave, alvo);
+    const r = await perfilPut(quem, chave, { phone: FONE1 });
+    assert.equal(r.s, esperado, JSON.stringify(r.b));
+    assert.equal(await foneDe(alvo), esperado === 200 ? FONE1 : FONE0);
+    if (alvo === quem) assert.match(r.b.error, /O seu telefone/);
+  });
+}
+test('Suporte PUT /profiles: perfil inexistente não grava', async () => {
+  const r = await perfilPut('a-sup', 'nao-existe', { phone: FONE1 });
+  assert.equal(r.s, 404, JSON.stringify(r.b));
+  assert.equal(await p.modelRecord.count({ where: { modelName: 'portal-suporte-Profile', data: { path: ['phone'], equals: FONE1 } } }), 0);
+});
+
 // ── Núcleo: quem pede é fixado na montagem do ctx ──
 const ctxDe = (user, appId = HOR) => buildHandlerCtx({ method: 'POST', params: {}, query: {}, body: null, rawBody: null, headers: {}, user, app: { id: appId, slug: 'x', name: 'x' }, models: {}, prisma: p });
 test('núcleo: chave, webhook ou sem pessoa não alcançam ninguém', async () => {

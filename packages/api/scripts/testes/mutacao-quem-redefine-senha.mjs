@@ -51,13 +51,14 @@ const M = [
   ['Horas PATCH: recusa vira 400', [[H, 'status: 403,', 'status: 400,', '80 users PATCH /users/:id']]],
   ['490b sem a conferência no início', [[S, '  if (!_ehOProprio) {\n    var _alcance', '  if (false) {\n    var _alcance', '490b profiles POST /admin/membros']]],
   ['490b próprio telefone livre', [[S, 'if (_ehOProprio && tel && tel !==', 'if (false && _ehOProprio && tel && tel !==', '490b profiles POST /admin/membros']]],
-  ['286 sem conferir o telefone', [[S, 'if (_soDigitos(_corpo.phone) !== _soDigitos(_foneAtual && _foneAtual.phone)) {', 'if (false) {', '286 profiles PUT /profiles/:id']]],
-  ['286 compara sem tirar a máscara', [[S, 'if (_soDigitos(_corpo.phone) !== _soDigitos(_foneAtual && _foneAtual.phone)) {', 'if (String(_corpo.phone) !== String(_foneAtual && _foneAtual.phone)) {', '286 profiles PUT /profiles/:id']]],
-  ['286 usa podeAgirSobre para o próprio', [[S, 'ctx.users.podeGravarTelefone === "function" && (await ctx.users.podeGravarTelefone(String(id)))', 'ctx.users.podeAgirSobre === "function" && (await ctx.users.podeAgirSobre(String(id)))', '286 profiles PUT /profiles/:id']]],
+  ['286 sem conferir o telefone', [[S, 'if (_foneAtual && _soDigitos(_corpo.phone) !== _soDigitos(_foneAtual.phone)) {', 'if (false) {', '286 profiles PUT /profiles/:id']]],
+  ['286 compara sem tirar a máscara', [[S, 'if (_foneAtual && _soDigitos(_corpo.phone) !== _soDigitos(_foneAtual.phone)) {', 'if (_foneAtual && String(_corpo.phone) !== String(_foneAtual.phone)) {', '286 profiles PUT /profiles/:id']]],
+  ['286 usa podeAgirSobre para o próprio', [[S, 'ctx.users.podeGravarTelefone === "function" && (await ctx.users.podeGravarTelefone(_contaDoAlvo))', 'ctx.users.podeAgirSobre === "function" && (await ctx.users.podeAgirSobre(_contaDoAlvo))', '286 profiles PUT /profiles/:id']]],
+  ['286 alvo pelo id da URL', [[S, 'var _contaDoAlvo = String(_foneAtual.id || "");', 'var _contaDoAlvo = String(id);', '286 profiles PUT /profiles/:id']]],
 ];
 
 const base = roda();
-if (base.fail !== 0 || base.skip !== 0 || base.canc !== 0 || !(base.pass >= 42)) throw new Error('base ruim: ' + JSON.stringify(base));
+if (base.fail !== 0 || base.skip !== 0 || base.canc !== 0 || !(base.pass >= 46)) throw new Error('base ruim: ' + JSON.stringify(base));
 let mortos = 0;
 const ruins = [];
 for (const [nome, trocas] of M) {
