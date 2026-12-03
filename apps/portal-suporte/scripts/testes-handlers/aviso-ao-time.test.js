@@ -67,7 +67,7 @@ async function chamar(marca, c, o = {}) {
   let st = 200, corpo
   const reply = { status(s) { st = s; return this }, send(b) { corpo = b; return b } }
   const ctx = {
-    models: c.models, params: o.params || {}, body: o.body || {}, query: o.query || {}, headers: {}, user: { id: 'u1' }, reply,
+    models: c.models, params: o.params || {}, body: o.body || {}, query: o.query || {}, headers: {}, user: 'user' in o ? o.user : { id: 'u1' }, reply,
     secrets: { get: async () => 'tok' },
     fetch: async () => ({ status: 200 }),
     randomBytes: (n) => Buffer.alloc(n, 7).toString('hex'),
@@ -112,16 +112,34 @@ async function rodar() {
   r = await criar({ team_id: 'tB', avisar_time: true })
   igual('outro time avisa só o seu membro', [r.para, r.corpo.aviso_time], [['u5'], { enviados: 1, falhas: 0 }])
 
-  // ── Ninguém para avisar (decisão de 03/12) ───────────────────────────────
+  // ── Ninguém no time: avisa quem abriu (decisão de 03/12) ──────────────────
   for (const [time, nome] of [['tVazio', 'Vazio'], ['tSo', 'Solo'], ['tDes', 'Parado']]) {
     r = await criar({ team_id: time, avisar_time: true })
-    igual(`time "${nome}" sem ninguém a avisar: cria, não toca sino e registra`,
-      [r.st, r.sinos.length, r.corpo.aviso_time, r.ev.map((e) => e.details)],
-      [201, 0, { enviados: 0, falhas: 0 }, [{ team_id: time, time: nome, enviados: 0, falhas: 0 }]])
+    igual(`time "${nome}" sem ninguém a avisar: cria, avisa só quem abriu e registra`,
+      [r.st, r.para, r.corpo.aviso_time, r.ev.map((e) => e.details)],
+      [201, ['u1'], { enviados: 0, falhas: 0, quem_abriu: 'avisado' }, [{ team_id: time, time: nome, enviados: 0, falhas: 0, quem_abriu: 'avisado' }]])
+  }
+  {
+    const s1 = r.sinos[0] || {}
+    igual('  o sino de quem abriu diz que o time não tem ninguém',
+      [s1.title, s1.body, s1.severity, s1.sourceApp, s1.href],
+      ['Chamado sem ninguém no time Parado', 'O chamado ' + r.t.ticket_number + ' "Impressora parada" foi aberto sem responsável e o time Parado não tem ninguém para avisar.',
+        'info', 'portal-suporte', 'https://suporte.arara-tech.com/admin/tickets/view?id=Ticket0'])
   }
   r = await criar({ team_id: 'tInexistente', avisar_time: true })
-  igual('time que não existe: ninguém, e o evento fica sem nome',
-    [r.st, r.sinos.length, r.ev.map((e) => e.details)], [201, 0, [{ team_id: 'tInexistente', time: null, enviados: 0, falhas: 0 }]])
+  igual('time que não existe: avisa quem abriu, e o evento fica sem nome',
+    [r.st, r.para, (r.sinos[0] || {}).title, r.ev.map((e) => e.details)],
+    [201, ['u1'], 'Chamado sem ninguém no time', [{ team_id: 'tInexistente', time: null, enviados: 0, falhas: 0, quem_abriu: 'avisado' }]])
+  r = await criar({ team_id: 'tVazio', avisar_time: true }, { user: null })
+  igual('sem pessoa identificada: a guarda recusa antes, sem chamado e sem sino',
+    [r.st, r.sinos.length, r.c.L.Ticket.length, r.ev.length], [401, 0, 0, 0])
+  r = await criar({ team_id: 'tVazio', avisar_time: true }, { sinoFalhaPara: 'u1' })
+  igual('sino de quem abriu falha: cria e registra a falha',
+    [r.st, r.sinos.length, r.corpo.aviso_time, r.ev.map((e) => e.details.quem_abriu)], [201, 0, { enviados: 0, falhas: 0, quem_abriu: 'falhou' }, ['falhou']])
+  r = await criar({ team_id: 'tVazio', avisar_time: true }, { semSino: true })
+  igual('sem sino na plataforma e time vazio: registra a falha', [r.st, r.corpo.aviso_time], [201, { enviados: 0, falhas: 0, quem_abriu: 'falhou' }])
+  r = await criar({ team_id: 'tB', avisar_time: true }, { sinoFalhaPara: 'u5' })
+  igual('membro existia e o aviso falhou: não avisa quem abriu', [r.para, r.corpo.aviso_time], [[], { enviados: 0, falhas: 1 }])
 
   // ── Falha não desfaz a criação ───────────────────────────────────────────
   r = await criar({ team_id: 'tA', avisar_time: true }, { sinoFalhaPara: 'u2' })
@@ -134,8 +152,8 @@ async function rodar() {
     c.models.TeamMember.findMany = async () => { throw new Error('leitura fora') }
     const x = await chamar(CRIAR, c, { body: { title: 'X', team_id: 'tA', avisar_time: true } })
     const ev = c.L.ActivityLog.filter((l) => l.action === 'time_avisado')
-    igual('leitura dos membros falha: cria, ninguém avisado e o evento diz que a leitura falhou',
-      [x.st, x.sinos.length, ev.map((e) => e.details.leitura_falhou)], [201, 0, [true]])
+    igual('leitura dos membros falha: cria, ninguém avisado (nem quem abriu) e o evento diz que a leitura falhou',
+      [x.st, x.sinos.length, ev.map((e) => [e.details.leitura_falhou, 'quem_abriu' in e.details])], [201, 0, [[true, false]]])
   }
 
   // ── Sem o pedido, nada muda ──────────────────────────────────────────────
@@ -176,10 +194,16 @@ async function rodar() {
       { time: 'Dev', enviados: 0, falhas: 2 },
       { time: 'Dev', enviados: 0, falhas: 0, leitura_falhou: true },
       null,
+      { time: 'Dev', enviados: 0, falhas: 0, quem_abriu: 'avisado' },
+      { time: 'Dev', enviados: 0, falhas: 0, quem_abriu: 'falhou' },
+      { time: null, enviados: 0, falhas: 0, quem_abriu: 'avisado' },
+      { time: 'Dev', enviados: 0, falhas: 0, quem_abriu: 'outro' },
     ].map(tela.textoDoAvisoAoTime),
     ['Dev (3 pessoas)', 'Dev (1 pessoa)', 'Dev: ninguém para avisar', 'Time: ninguém para avisar',
       'Dev (1 pessoa), 1 aviso falhou', 'Dev (0 pessoas), 2 avisos falharam', 'Dev: não foi possível ler os membros',
-      'Time: ninguém para avisar'])
+      'Time: ninguém para avisar',
+      'Dev: ninguém no time, avisado quem abriu', 'Dev: ninguém no time, e o aviso a quem abriu falhou',
+      'Time: ninguém no time, avisado quem abriu', 'Dev: ninguém para avisar'])
 
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\ntodos os casos passaram')
   if (falhas) process.exit(1)

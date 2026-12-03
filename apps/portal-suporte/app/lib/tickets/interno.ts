@@ -58,3 +58,14 @@ export function passaNoFiltroInterno(t: { interno?: unknown }, filtro: FiltroInt
 export function exigeWhatsapp(interno: boolean): boolean {
   return !interno;
 }
+
+/**
+ * O `protocolo_canal` que vai ao servidor. No comum, só a escolha de NÃO enviar
+ * vai (sem o campo, envia como sempre). No interno, o servidor só envia com
+ * "whatsapp" explícito (item 7, 03/12/2026), então a escolha vai sempre.
+ */
+export function protocoloNoEnvio(interno: boolean, canal: string): 'nenhum' | 'whatsapp' | undefined {
+  if (canal === 'nenhum') return 'nenhum';
+  if (interno && canal === 'whatsapp') return 'whatsapp';
+  return undefined;
+}
