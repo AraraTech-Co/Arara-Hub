@@ -101,12 +101,14 @@ async function mover() {
   igual(k + 'repetir a pessoa não grava', [r.st, par(r)], [200, []])
   r = await chamar(MOVER, { tickets: card({ assigned_to: 'leo' }), body: { status: 'em_desenvolvimento' } })
   igual(k + 'mover sem trocar não grava', [r.st, par(r)], [200, []])
+  // Mover sem exigir campos (03/12/2026): o responsável do corpo vale em qualquer
+  // transição e em card migrado; quando ele muda de fato, o histórico grava.
   r = await chamar(MOVER, { tickets: card({ assigned_to: 'leo', status: 'pausado' }), body })
-  igual(k + 'transição que não troca responsável não grava', [r.st, par(r), r.t[0].assigned_to], [200, [], 'leo'])
+  igual(k + 'outra transição com responsável novo também grava', [r.st, par(r), r.t[0].assigned_to], [200, [['leo', 'bia', 'ana']], 'bia'])
   r = await chamar(MOVER, { tickets: card({ assigned_to: 'leo', migrado: true }), body })
-  igual(k + 'card migrado, que ignora o campo, não grava', [r.st, par(r), r.t[0].assigned_to], [200, [], 'leo'])
+  igual(k + 'card migrado com responsável novo também grava', [r.st, par(r), r.t[0].assigned_to], [200, [['leo', 'bia', 'ana']], 'bia'])
   r = await chamar(MOVER, { tickets: card({}), body: { status: 'em_desenvolvimento' } })
-  igual(k + 'recusado não grava', [r.st, r.escritas], [400, []])
+  igual(k + 'mover sem responsável nenhum não grava', [r.st, par(r), r.t[0].status], [200, [], 'em_desenvolvimento'])
   r = await chamar(MOVER, { tickets: card({}).concat({ id: 't2', quadro: 'dev', status: 'em_desenvolvimento', assigned_to: 'bia' }), body })
   igual(k + 'pessoa ocupada é recusado e não grava', [r.st >= 400, r.escritas], [true, []])
   r = await chamar(MOVER, { ...SESSAO, tickets: card({}), body })
