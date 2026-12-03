@@ -11,7 +11,7 @@
 // =============================================================================
 
 import { getPriorityRank } from '@/lib/ticket-priority'
-import { prazoDoCard, type CardComPrazo } from '@/lib/dev-prazo'
+import { prazoDoCard, SITUACAO_PRAZO_PESO, type CardComPrazo } from '@/lib/dev-prazo'
 import { DEV_LABELS } from '@/lib/kanban-dev'
 
 export type OrdenarPor =
@@ -113,7 +113,14 @@ function chave(por: OrdenarPor, a: CardOrdenavel, b: CardOrdenavel, ctx: Context
       const tb = pb.situacao !== 'sem_prazo'
       if (ta !== tb) return null
       if (!ta) return 0
-      // Minutos restantes: negativo = vencido. Menor = mais urgente.
+      // ASAP primeiro; depois vencido → em risco → no prazo; empate pelos minutos
+      // (negativo = vencido há mais tempo = mais urgente).
+      const asapA = pa.fonte === 'asap' ? 0 : 1
+      const asapB = pb.fonte === 'asap' ? 0 : 1
+      if (asapA !== asapB) return asapA - asapB
+      const sa = SITUACAO_PRAZO_PESO[pa.situacao]
+      const sb = SITUACAO_PRAZO_PESO[pb.situacao]
+      if (sa !== sb) return sa - sb
       return (pa.minutos ?? 0) - (pb.minutos ?? 0)
     }
     case 'prioridade':
@@ -171,6 +178,32 @@ export function ordenarCards<T extends CardOrdenavel>(cards: T[], ord: Ordenacao
     // Desempate SEMPRE pela ordem manual, na direção natural: inverter o
     // critério não embaralha os empatados.
     return k * dir || compManual(a, b)
+  })
+}
+
+/**
+ * Backlog: mais urgente → menos urgente.
+ * ASAP → vencido → em risco → no prazo → sem prazo; empate por minutos,
+ * depois prioridade (maior primeiro), depois ordem manual.
+ */
+export function ordenarPorUrgencia<T extends CardOrdenavel>(cards: T[], ctx: ContextoOrdenacao = {}): T[] {
+  const agora = ctx.agora
+  return [...cards].sort((a, b) => {
+    const pa = prazoDoCard(a, agora)
+    const pb = prazoDoCard(b, agora)
+    const asapA = pa.fonte === 'asap' ? 0 : 1
+    const asapB = pb.fonte === 'asap' ? 0 : 1
+    if (asapA !== asapB) return asapA - asapB
+    const sa = SITUACAO_PRAZO_PESO[pa.situacao]
+    const sb = SITUACAO_PRAZO_PESO[pb.situacao]
+    if (sa !== sb) return sa - sb
+    if (pa.situacao !== 'sem_prazo') {
+      const ma = pa.minutos ?? 0
+      const mb = pb.minutos ?? 0
+      if (ma !== mb) return ma - mb
+    }
+    const pri = getPriorityRank(String(b.priority || 'medium')) - getPriorityRank(String(a.priority || 'medium'))
+    return pri || compManual(a, b)
   })
 }
 

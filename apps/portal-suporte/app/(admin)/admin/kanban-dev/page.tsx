@@ -27,7 +27,7 @@ import {
 import { aplicarFiltros, contarAtivos, FILTROS_VAZIOS, filtrosDaUrl, filtrosNaUrl, type FiltrosDev } from '@/lib/dev-filtros'
 import { DevFilterBar } from '@/components/kanban-dev/dev-filter-bar'
 import { DevSortBar } from '@/components/kanban-dev/dev-sort-bar'
-import { moverNaOrdem, ordenacaoDaUrl, ordenacaoNaUrl, ordenarCards, opcaoDe, ORDENACAO_PADRAO, type OrdenacaoDev } from '@/lib/dev-ordenacao'
+import { moverNaOrdem, ordenacaoDaUrl, ordenacaoNaUrl, ordenarCards, ordenarPorUrgencia, opcaoDe, ORDENACAO_PADRAO, type OrdenacaoDev } from '@/lib/dev-ordenacao'
 import {
   DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable,
   useSensor, useSensors, type DragEndEvent, type DragStartEvent,
@@ -363,7 +363,12 @@ export default function KanbanDevPage() {
             <div className="flex h-full gap-3">
               <DndContext sensors={sensores} onDragStart={aoComecarArrasto} onDragEnd={aoSoltar}>
               {DEV_COLUNAS.map((col) => {
-                const doGrupo = ordenarCards(visiveis.filter((c) => col.statuses.includes(c.status)), ordenacao, ctxOrdenacao)
+                const daColuna = visiveis.filter((c) => col.statuses.includes(c.status))
+                // Backlog: sempre mais urgente → menos urgente (ASAP / prazo /
+                // prioridade), independente da lente global da barra.
+                const doGrupo = col.id === 'no_status'
+                  ? ordenarPorUrgencia(daColuna, ctxOrdenacao)
+                  : ordenarCards(daColuna, ordenacao, ctxOrdenacao)
                 return (
                   <ColunaDrop key={col.id} colId={col.id}>
                     <div className="flex items-center justify-between px-3 py-2.5">
