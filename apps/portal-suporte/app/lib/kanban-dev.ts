@@ -2,9 +2,9 @@
 // Kanban Dev — vocabulário do quadro (espelho de leitura das regras do servidor).
 //
 // A VERDADE mora no servidor (POST /dev/tickets/:id/mover, publicado por
-// scripts/kanban-dev-regras.py): transição inválida ou campo faltando é 400 lá,
-// com a mensagem dizendo o que falta. Este arquivo existe para a tela oferecer
-// os botões certos e pedir os campos certos ANTES do erro — cortesia, não trava.
+// scripts/kanban-dev-regras.py). Arraste é livre para developer+: campos
+// faltantes NÃO bloqueiam o move — a tela mostra "!" cumulativo via
+// `pendenciasDoCard` e o painel completa o que falta.
 //
 // Decisão 7 do plano (docs/plans/plano-kanban-dev-portal-suporte.md): 10 status
 // em dado, colunas em menor número na tela — transitórios viravam marcador no
@@ -26,8 +26,9 @@
 // obrigatória — Dev Finalizado pode ir direto para Pronto para Teste.
 //
 // REVISADO em 25/09/2026: coluna Em Revisão removida (redundante com Dev
-// Finalizado). Entrar em Pronto para Teste exige escolher o servidor HML;
-// o servidor fica ocupado enquanto o card estiver em Pronto p/ Teste ou Em Testes.
+// Finalizado). Servidores HML removidos 03/12/2026.
+//
+// REVISADO em 03/12/2026: move soft + pendências cumulativas no card ("!").
 // =============================================================================
 
 export type DevStatus =
@@ -99,7 +100,10 @@ export const DEV_TRANSICOES: Record<DevStatus, DevStatus[]> = {
   descartado: [],
 }
 
-/** O que cada transição pede — a tela abre o diálogo certo; o servidor confere. */
+/**
+ * O que cada etapa pedia no dialog antigo — textos de declaração e flags
+ * ainda úteis no painel. O move em si não bloqueia; ver `pendenciasDoCard`.
+ */
 export const DEV_EXIGE: Partial<Record<DevStatus, {
   declaracao?: string
   motivo?: boolean
@@ -108,34 +112,221 @@ export const DEV_EXIGE: Partial<Record<DevStatus, {
   responsavel?: boolean
   revisor?: boolean
   linkGithub?: boolean
-  /** Servidor HML onde o código foi publicado para teste. */
-  servidorHml?: boolean
   /** Reprovação estruturada: motivo, encontrado e esperado obrigatórios. */
   reprovacao?: boolean
   /** Ao entrar em Aguardando Início: ASAP | ½ | 1 | 2 | 4+ sprints. */
   esforco?: boolean
 }>> = {
-  // Triagem completa: card pronto para puxar — define esforço/prazo da sprint.
-  backlog: { esforco: true },
-  // Quadro é de PUXAR trabalho: quem move assume, salvo escolha explícita.
+  // Aguardando Início: estimar + delegar (checklist cumulativo).
+  backlog: { esforco: true, responsavel: true },
   em_desenvolvimento: { responsavel: true },
-  // A pendência que segura o card: fica no cartão e no histórico. O servidor
-  // exige mesmo em card migrado (a coluna nasceu depois da virada).
   pausado: { motivo: true },
-  // O link do PR entra ao finalizar o desenvolvimento — é o artefato da entrega,
-  // não um campo da fila de revisão.
   desenvolvimento_finalizado: {
     declaracao: 'Declaro que o código está versionado, as alterações identificadas e os critérios de aceite atendidos.',
     linkGithub: true,
   },
-  // A versão NÃO é exigida aqui (quem faz deploy controla o número). Exige-se
-  // o servidor HML onde o build foi publicado — e esse servidor fica ocupado
-  // enquanto o card estiver em Pronto p/ Teste ou Em Testes.
-  pronto_para_teste: { servidorHml: true },
+  pronto_para_teste: {},
   teste_aprovado: { qa: true, declaracao: 'Declaro que os cenários e critérios de aceite foram validados.' },
   teste_reprovado: { qa: true, reprovacao: true },
   aplicado_no_cliente: { versao: true },
   descartado: { motivo: true },
+}
+
+/** Tronco do pipeline — ordem para acumular pendências ao saltar etapas. */
+export const ORDEM_PIPELINE: DevStatus[] = [
+  'no_status',
+  'backlog',
+  'em_desenvolvimento',
+  'desenvolvimento_finalizado',
+  'pronto_para_teste',
+  'em_testes',
+  'teste_aprovado',
+  'aplicado_no_cliente',
+]
+
+/** De onde cada ramo lateral “sai” do tronco (para acumular até ali + o ramo). */
+const RAMO_SAI_DE: Partial<Record<DevStatus, DevStatus>> = {
+  pausado: 'em_desenvolvimento',
+  teste_reprovado: 'em_testes',
+  descartado: 'no_status', // descarte acumula só o motivo próprio + o que o card já tinha no tronco
+}
+
+export type PendenciaId =
+  | 'esforco'
+  | 'responsavel'
+  | 'descricao'
+  | 'linkGithub'
+  | 'declaracao_dev'
+  | 'declaracao_qa'
+  | 'reprovacao'
+  | 'versao'
+  | 'motivo_pausa'
+  | 'motivo_descarte'
+
+export type Pendencia = { id: PendenciaId; label: string }
+
+const LABEL: Record<PendenciaId, string> = {
+  esforco: 'Estimar esforço',
+  responsavel: 'Delegar responsável',
+  descricao: 'Preencher descrição',
+  linkGithub: 'Informar link do Pull Request',
+  declaracao_dev: 'Registrar declaração de conclusão do desenvolvimento',
+  declaracao_qa: 'Registrar declaração de aprovação do teste',
+  reprovacao: 'Registrar motivo da reprovação',
+  versao: 'Informar versão aplicada',
+  motivo_pausa: 'Informar motivo da pausa',
+  motivo_descarte: 'Informar motivo do descarte',
+}
+
+export type CardPendencias = {
+  status: string
+  esforco_entrega?: string | null
+  assignee?: { id?: string | null } | null
+  assigned_to?: string | null
+  description?: string | null
+  pull_request_url?: string | null
+  version?: string | null
+  motivo_pausa?: string | null
+  declaracoes?: { etapa?: string | null; texto?: string | null }[] | null
+  reprovacoes?: { motivo?: string | null; encontrado?: string | null; esperado?: string | null }[] | null
+  migrado?: boolean
+}
+
+function temDeclaracao(card: CardPendencias, etapa: string): boolean {
+  return (card.declaracoes || []).some((d) => String(d.etapa || '') === etapa && String(d.texto || '').trim())
+}
+
+function temReprovacao(card: CardPendencias): boolean {
+  if ((card.reprovacoes || []).some((r) => String(r.motivo || '').trim())) return true
+  return temDeclaracao(card, 'teste_reprovado')
+}
+
+function temResponsavel(card: CardPendencias): boolean {
+  return !!(String(card.assignee?.id || card.assigned_to || '').trim())
+}
+
+function temEsforco(card: CardPendencias): boolean {
+  return !!String(card.esforco_entrega || '').trim()
+}
+
+function temDescricao(card: CardPendencias): boolean {
+  return !!String(card.description || '').trim()
+}
+
+function temPr(card: CardPendencias): boolean {
+  return !!String(card.pull_request_url || '').trim()
+}
+
+function temVersao(card: CardPendencias): boolean {
+  return !!String(card.version || '').trim()
+}
+
+function temMotivoPausa(card: CardPendencias): boolean {
+  return !!String(card.motivo_pausa || '').trim() || temDeclaracao(card, 'pausado')
+}
+
+function temMotivoDescarte(card: CardPendencias): boolean {
+  return temDeclaracao(card, 'descartado')
+}
+
+/** Etapas do tronco até `ate` (inclusive), se `ate` estiver no tronco. */
+function etapasDoTroncoAte(ate: DevStatus): DevStatus[] {
+  const i = ORDEM_PIPELINE.indexOf(ate)
+  if (i < 0) return []
+  return ORDEM_PIPELINE.slice(0, i + 1)
+}
+
+/**
+ * Status efetivos cujas exigências entram no checklist do card na coluna atual.
+ * Ramos somam o tronco até o ponto de saída + a etapa do ramo.
+ * Descartado: só o motivo do descarte + o que o card já cobriu no tronco se
+ * alguém saltou (tratamos descarte como acumulando backlog…aplicado? Não —
+ * o plano diz: saltar para Aplicado pede tudo até Aplicado. Descartar pede
+ * motivo; se o card já passou por etapas, as pendências daquelas etapas
+ * continuam até preenchidas — usamos o status atual só para o ramo, e o
+ * “máximo atingido” não existe no modelo. Para descarte vindo de qualquer
+ * lugar, pedimos motivo_descarte + exigências do tronco até onde o card
+ * *estava* não temos. Simplificação alinhada ao pedido: no status atual,
+ * acumula exigências de todas as etapas do tronco até o status (ou até a
+ * saída do ramo).
+ */
+function etapasParaChecklist(status: DevStatus): DevStatus[] {
+  if (status === 'descartado') {
+    // Motivo do descarte + tudo do tronco (salto para descartado a partir do
+    // backlog ainda pode ter pulado etapas — o "!" lista o acumulado do tronco
+    // inteiro seria excessivo). Pedido: cumulativo conforme evolui. Em
+    // descartado, só o motivo do ramo + o que já seria exigido se o card
+    // tivesse ficado na última coluna “de trabalho”. Usamos tronco até
+    // em_desenvolvimento como base mínima + motivo — na prática o card
+    // descartado costuma ter vindo de cedo. Melhor: tronco vazio + motivo,
+    // e se faltava esforço/responsável já no status anterior o usuário já
+    // via "!". Ao descartar, só motivo.
+    return ['descartado']
+  }
+  const sai = RAMO_SAI_DE[status]
+  if (sai) return [...etapasDoTroncoAte(sai), status]
+  return etapasDoTroncoAte(status)
+}
+
+function exigenciasDaEtapa(etapa: DevStatus): PendenciaId[] {
+  switch (etapa) {
+    case 'backlog':
+      return ['esforco', 'responsavel']
+    case 'em_desenvolvimento':
+      return ['descricao']
+    case 'desenvolvimento_finalizado':
+      return ['linkGithub', 'declaracao_dev']
+    case 'teste_aprovado':
+      return ['declaracao_qa']
+    case 'teste_reprovado':
+      return ['reprovacao']
+    case 'aplicado_no_cliente':
+      return ['versao']
+    case 'pausado':
+      return ['motivo_pausa']
+    case 'descartado':
+      return ['motivo_descarte']
+    default:
+      return []
+  }
+}
+
+function preenchida(id: PendenciaId, card: CardPendencias): boolean {
+  switch (id) {
+    case 'esforco': return temEsforco(card)
+    case 'responsavel': return temResponsavel(card)
+    case 'descricao': return temDescricao(card)
+    case 'linkGithub': return temPr(card)
+    case 'declaracao_dev': return temDeclaracao(card, 'desenvolvimento_finalizado') || !!card.migrado
+    case 'declaracao_qa': return temDeclaracao(card, 'teste_aprovado') || !!card.migrado
+    case 'reprovacao': return temReprovacao(card) || !!card.migrado
+    case 'versao': return temVersao(card) || !!card.migrado
+    case 'motivo_pausa': return temMotivoPausa(card)
+    case 'motivo_descarte': return temMotivoDescarte(card) || !!card.migrado
+    default: return true
+  }
+}
+
+/**
+ * Lista cumulativa do que falta no card para a etapa atual.
+ * Vazio = card “completo” para aquela coluna (sem "!").
+ */
+export function pendenciasDoCard(card: CardPendencias): Pendencia[] {
+  const st = String(card.status || 'no_status') as DevStatus
+  if (st === 'no_status') return []
+  const etapas = etapasParaChecklist(st)
+  const ids: PendenciaId[] = []
+  const visto = new Set<PendenciaId>()
+  for (const etapa of etapas) {
+    for (const id of exigenciasDaEtapa(etapa)) {
+      if (visto.has(id)) continue
+      visto.add(id)
+      ids.push(id)
+    }
+  }
+  return ids
+    .filter((id) => !preenchida(id, card))
+    .map((id) => ({ id, label: LABEL[id] }))
 }
 
 /** Número exibido no quadro Dev — usa `dev_ticket_number` real quando existir. */
@@ -197,4 +388,3 @@ export function cardAtivoDaPessoa<T extends { id: string; status: string; assign
 export function corpoDaTrocaDeResponsavel(novo: string | null | undefined): { assignee_id: string | null; force: true } {
   return { assignee_id: String(novo || '').trim() || null, force: true }
 }
-

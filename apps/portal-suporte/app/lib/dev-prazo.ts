@@ -52,10 +52,17 @@ export const SITUACAO_PRAZO_PESO: Record<SituacaoPrazo, number> = {
 type SlaOrigem = { breached?: boolean; minutes_remaining?: number | null } | null | undefined
 
 export type CardComPrazo = {
+  status?: string | null
   origem_ticket_id?: string | null
   previsao_entrega?: string | null
   esforco_entrega?: EsforcoEntrega | string | null
   origem?: { sla?: SlaOrigem } | null
+}
+
+/** Card já entregue ou descartado: prazo deixa de ser cobrança. */
+function prazoEncerrado(status: string | null | undefined): boolean {
+  const st = String(status || '')
+  return st === 'aplicado_no_cliente' || st === 'descartado'
 }
 
 /**
@@ -78,6 +85,11 @@ function limitePrevisao(data: string): number | null {
 }
 
 export function prazoDoCard(card: CardComPrazo, agora: number = Date.now()): PrazoDoCard {
+  // Aplicado / descartado: não há mais atraso, ASAP nem SLA a cobrar no quadro.
+  if (prazoEncerrado(card.status)) {
+    return { situacao: 'sem_prazo', minutos: null, fonte: null, urgente: false }
+  }
+
   if (card.esforco_entrega === 'asap') {
     return { situacao: 'vencido', minutos: null, fonte: 'asap', urgente: true }
   }

@@ -25,12 +25,16 @@ export type Versao = {
   created_at?: string
 }
 
+/** Repos principais da org AraraTech-Co usados na escalação → Issue. */
+export type GithubRepo = 'SGC' | 'PDV' | 'SGI'
+
 type Ok<T> = { success?: boolean; data: T }
 
 export const kanbanDevApi = {
   /** O quadro Dev — mesma rota rica do Suporte, filtrada por quadro. Sem
-   *  `arquivados`, o servidor deixa de fora os cards aplicados no cliente há mais
-   *  de uma semana e diz quantos em `aplicados_ocultos`. */
+   *  `arquivados`, o servidor deixa de fora os aplicados arquivados (job de
+   *  segunda 00:00 BRT / anteriores à semana corrente) e diz quantos em
+   *  `aplicados_ocultos`. */
   listar: (arquivados = false) =>
     araraFetch.get<{ tickets?: Record<string, unknown>[]; count?: number; aplicados_ocultos?: number }>(
       '/api/tickets/kanban?quadro=dev' + (arquivados ? '&arquivados=1' : ''),
@@ -44,11 +48,18 @@ export const kanbanDevApi = {
   membrosDosTimes: () =>
     araraFetch.get<{ data: { profile_id: string; team_id: string; team_name: string }[]; times: number }>('/api/times/membros'),
 
-  /** Escala um chamado do Suporte: cria o card Dev e move o chamado p/ Pendência DEV. */
-  escalar: (ticketId: string, motivo: string) =>
-    araraFetch.post<Ok<{ dev_ticket: Record<string, unknown> }>>(
+  /**
+   * Escala um chamado do Suporte: cria o card Dev, move o chamado p/ Pendência DEV
+   * e cria Issue no GitHub (repo SGC|PDV|SGI). Sem Project / sem espelhar Kanbans.
+   * Falha do GitHub não desfaz o card — ver `github_sync` / `github_sync_status`.
+   */
+  escalar: (ticketId: string, motivo: string, githubRepo: GithubRepo) =>
+    araraFetch.post<Ok<{
+      dev_ticket: Record<string, unknown>
+      github_sync?: { status?: string; issue_url?: string | null; error?: string | null }
+    }>>(
       `/api/tickets/${ticketId}/escalar-dev`,
-      { motivo },
+      { motivo, github_repo: githubRepo },
     ),
 
   /** Demanda que nasce no Dev (developer+). Tipo é obrigatório — §5.1. */
@@ -65,8 +76,9 @@ export const kanbanDevApi = {
   }) => araraFetch.post<Ok<Record<string, unknown>>>('/api/dev/tickets', body),
 
   /**
-   * A máquina de estados. Campos extras conforme a transição (DEV_EXIGE):
-   * declaração, motivo, versão. Erro 400 do servidor diz exatamente o que falta.
+   * Máquina de estados (move soft): só `status` basta. Campos extras são
+   * opcionais — gravam se vierem; faltantes viram "!" no card, não 400.
+   * Com o mesmo status, aplica só os campos (completar pendências no painel).
    */
   mover: (
     id: string,
@@ -78,28 +90,11 @@ export const kanbanDevApi = {
       assigned_to?: string
       pull_request_url?: string
       previsao_entrega?: string | null
-      /**       ASAP | meio_sprint | um_sprint | dois_sprints | indeterminado */
+      /** ASAP | meio_sprint | um_sprint | dois_sprints | indeterminado */
       esforco_entrega?: string | null
-      /** Slug do servidor HML (SGC standalone) ao entrar em Pronto p/ Teste. */
-      environment?: string | null
       reprovacao?: Reprovacao
     },
   ) => araraFetch.post<Ok<Record<string, unknown>>>(`/api/dev/tickets/${id}/mover`, { status, ...extras }),
-
-  /**
-   * Troca o servidor HML de um card já em teste.
-   *
-   * Só vale com o card em Pronto p/ Teste ou Em Testes — fora dessas colunas o
-   * campo não significa nada. O servidor antigo fica livre sem gravação nele: a
-   * ocupação é derivada de quem está nas colunas de teste com aquele valor.
-   *
-   * A resposta traz `mudou`: o servidor recusa gravar valor igual, e a tela usa
-   * isso para não recarregar o quadro sem motivo.
-   */
-  trocarServidorHml: (id: string, environment: string) =>
-    araraFetch.patch<Ok<Record<string, unknown>> & { mudou?: boolean }>(
-      `/api/dev/tickets/${id}/servidor-hml`, { environment },
-    ),
 
   /**
    * Reestima prazo de card atrasado (não-ASAP). Servidor recalcula a sexta 12:00

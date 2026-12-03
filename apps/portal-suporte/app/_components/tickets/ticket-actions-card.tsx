@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { PendenciaSubTypeDialog, type PendencySubSelection } from '@/components/kanban/pendencia-subtype-dialog';
 import { PendencyDialog } from "@/components/kanban/pendency-dialog";
+import { EscalarDevDialog } from "@/components/tickets/escalar-dev-dialog";
 import { prazoDoDev, type DevDoChamado } from "@/lib/dev-do-chamado";
 import {
   getStatusLabel,
@@ -94,6 +95,8 @@ export function TicketActionsCard({ ticket, agents, userRole = "developer", onRe
   const [escalateTarget, setEscalateTarget] = useState("");
   const [escalateReason, setEscalateReason] = useState("");
   const [escalating, setEscalating] = useState(false);
+  // Escalação para o Dev (card + Issue GitHub)
+  const [escalarDevOpen, setEscalarDevOpen] = useState(false);
 
   const coAssignees  = ticket.co_assignees ?? [];
   const coAssigneeIds = new Set(coAssignees.map(c => c.id));
@@ -405,25 +408,32 @@ export function TicketActionsCard({ ticket, agents, userRole = "developer", onRe
           {ticket.status === "pendencia_dev" ? null : (
             <button
               type="button"
-              onClick={async () => {
-                const motivo = window.prompt(
-                  "Motivo da escalada — é o que o Dev vai ler primeiro:"
-                );
-                if (!motivo?.trim()) return;
-                try {
-                  const { kanbanDevApi } = await import("@/lib/api/kanban-dev");
-                  await kanbanDevApi.escalar(ticket.id, motivo.trim());
-                  toast({ title: "Escalado para o Dev", description: "Card criado no Kanban Dev; o chamado aguarda em Pendência DEV." });
-                  onRefresh();
-                } catch (err: any) {
-                  toast({ title: "Erro ao escalar para o Dev", description: err?.message ?? "Tente novamente.", variant: "destructive" });
-                }
-              }}
+              onClick={() => setEscalarDevOpen(true)}
               className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-status-pending-dev-bd bg-background px-2 py-1.5 text-xs font-medium text-status-pending-dev-fg hover:bg-status-pending-dev transition-colors"
             >
               <ArrowUpCircle className="h-3.5 w-3.5" /> Escalar para o Dev
             </button>
           )}
+          <EscalarDevDialog
+            open={escalarDevOpen}
+            onOpenChange={setEscalarDevOpen}
+            ticketId={ticket.id}
+            onDone={({ githubIssueUrl, githubSyncError }) => {
+              const extra = githubSyncError
+                ? ` Card criado; GitHub falhou: ${githubSyncError}`
+                : githubIssueUrl
+                  ? " Card + Issue no GitHub criados."
+                  : " Card criado no Kanban Dev."
+              toast({
+                title: "Escalado para o Dev",
+                description: `O chamado aguarda em Pendência DEV.${extra}`,
+              })
+              onRefresh()
+            }}
+            onError={(message) => {
+              toast({ title: "Erro ao escalar para o Dev", description: message, variant: "destructive" })
+            }}
+          />
         </div>
 
         {/* Co-assignees */}

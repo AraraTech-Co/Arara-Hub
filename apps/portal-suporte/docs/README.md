@@ -9,4 +9,6 @@
 
 ## Domínio
 
+- **[Espelho GitHub](./github-kanban-sync.md)** — cria Issue na escalação; fecha em Aplicado no Cliente ou Descartado
+- **[Arquivo semanal Aplicado no Cliente](./kanban-dev-arquivo-aplicados.md)** — segunda 00:00 BRT carimba `dev_arquivado_em`
 - **[Validador SPED — design](./2026-05-29-sped-validator-design.md)** — especificação do validador SPED.

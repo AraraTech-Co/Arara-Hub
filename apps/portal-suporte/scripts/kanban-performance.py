@@ -64,6 +64,8 @@ CAMPOS_DO_QUADRO = """
 // e transferência. O detalhe do chamado carrega tudo pela rota própria.
 var CAMPOS = ["id","title","status","priority","severity","category","ticket_number",
   "ticket_type","source","tags","recurring","impact","is_public","company_id",
+  // Chamado interno (PRD v3, item 6)
+  "interno",
   "company_name","company_cnpj","contact_email","position","created_at","updated_at",
   // Um card do Dev pode ser bug E melhoria (18/09/2026): `category` é o
   // principal, `categorias` traz todos.
@@ -71,7 +73,13 @@ var CAMPOS = ["id","title","status","priority","severity","category","ticket_num
   "user_id","assigned_to","requester","pendency_reason","pendency_type",
   "follow_up_date","is_blocked","blocked_reason","column_entered_at",
   "pull_request_url","quadro","origem_ticket_id","migrado","version","environment",
-  "previsao_entrega","esforco_entrega","declaracoes","unit_id","attachment_count","resolved_at"];
+  "previsao_entrega","esforco_entrega","declaracoes","unit_id","attachment_count","resolved_at",
+  // Arquivo semanal Aplicado no Cliente (scripts/kanban-dev-arquivar-aplicados.py)
+  "dev_arquivado_em",
+  // Planejamento (scripts/projetos-campos-quadro.py)
+  "projeto_id","fase_id","inicio_planejado","estimativa_min","progresso",
+  // Espelho GitHub (docs/github-kanban-sync.md)
+  "github_repo","github_issue_number","github_issue_url","github_sync_status","product"];
 function enxuto(t) {
   var o = {};
   for (var i = 0; i < CAMPOS.length; i++) {

@@ -129,14 +129,11 @@ const ATIVO = card({ id: 'c1', status: 'em_desenvolvimento', assigned_to: 'u7', 
     ok('acima-de-500-cards-da-pessoa-ainda-acha-o-ativo', r.status === 400 && !r.gravou, [r.status, r.gravou])
   }
 
-  // ── 2. Pausado exige motivo ────────────────────────────────────────────
+  // ── 2. Pausado (soft): motivo opcional; sem motivo o card fica com "!" ─
   {
     const r = await mover({ id: 'c1', body: { status: 'pausado' }, cards: [ATIVO] })
-    ok('pausar-sem-motivo-recusa', r.status === 400 && !r.gravou, [r.status, r.gravou])
-  }
-  {
-    const r = await mover({ id: 'c1', body: { status: 'pausado', motivo: '   ' }, cards: [ATIVO] })
-    ok('pausar-com-motivo-em-branco-recusa', r.status === 400 && !r.gravou, [r.status, r.gravou])
+    ok('pausar-sem-motivo-passa-soft', r.status !== 400 && r.gravou && r.patch.status === 'pausado', [r.status, r.body.error])
+    ok('pausar-sem-motivo-nao-grava-motivo', r.patch.motivo_pausa == null, r.patch.motivo_pausa)
   }
   {
     const r = await mover({ id: 'c1', body: { status: 'pausado', motivo: 'esperando acesso do cliente' }, cards: [ATIVO] })
@@ -148,7 +145,8 @@ const ATIVO = card({ id: 'c1', status: 'em_desenvolvimento', assigned_to: 'u7', 
   {
     const migrado = Object.assign({}, ATIVO, { migrado: true })
     const r = await mover({ id: 'c1', body: { status: 'pausado' }, cards: [migrado] })
-    ok('card-migrado-tambem-precisa-do-motivo-para-pausar', r.status === 400 && !r.gravou, [r.status, r.gravou])
+    ok('card-migrado-tambem-pausar-soft', r.status !== 400 && r.gravou && r.patch.status === 'pausado', [r.status, r.gravou])
+    ok('card-migrado-limpa-flag', r.patch.migrado === false, r.patch.migrado)
   }
   {
     const pausado = card({ id: 'c1', status: 'pausado', assigned_to: 'u7', motivo_pausa: 'esperando acesso' })
@@ -211,6 +209,65 @@ const ATIVO = card({ id: 'c1', status: 'em_desenvolvimento', assigned_to: 'u7', 
     ok('tela:pausado-tem-coluna-depois-de-em-desenvolvimento',
       L.DEV_COLUNAS.findIndex((c) => c.id === 'pausado') === L.DEV_COLUNAS.findIndex((c) => c.id === 'em_desenvolvimento') + 1,
       L.DEV_COLUNAS.map((c) => c.id))
+
+    // Pendências cumulativas (move soft): Aguardando Início pede esforço+responsável;
+    // saltar para Dev Finalizado também pede PR; Aplicado acumula tudo.
+    const pBacklog = L.pendenciasDoCard({ status: 'backlog' })
+    ok('tela:aguardando-pede-esforco-e-responsavel',
+      pBacklog.some((p) => p.id === 'esforco') && pBacklog.some((p) => p.id === 'responsavel'),
+      pBacklog)
+    const pDevFin = L.pendenciasDoCard({ status: 'desenvolvimento_finalizado', esforco_entrega: 'um_sprint', assignee: { id: 'u1' }, description: 'ok' })
+    ok('tela:dev-finalizado-pede-pr', pDevFin.some((p) => p.id === 'linkGithub'), pDevFin)
+    const pAplicado = L.pendenciasDoCard({
+      status: 'aplicado_no_cliente',
+      pull_request_url: 'https://github.com/x/pull/1',
+      declaracoes: [
+        { etapa: 'desenvolvimento_finalizado', texto: 'ok' },
+        { etapa: 'teste_aprovado', texto: 'ok' },
+      ],
+    })
+    ok('tela:aplicado-acumula-esforco-responsavel-versao',
+      pAplicado.some((p) => p.id === 'esforco')
+      && pAplicado.some((p) => p.id === 'responsavel')
+      && pAplicado.some((p) => p.id === 'versao'),
+      pAplicado)
+    ok('tela:aplicado-completo-sem-pendencia',
+      L.pendenciasDoCard({
+        status: 'aplicado_no_cliente',
+        esforco_entrega: 'um_sprint',
+        assignee: { id: 'u1' },
+        description: 'ok',
+        pull_request_url: 'https://github.com/x/pull/1',
+        version: '2.0',
+        declaracoes: [
+          { etapa: 'desenvolvimento_finalizado', texto: 'ok' },
+          { etapa: 'teste_aprovado', texto: 'ok' },
+        ],
+      }).length === 0,
+      null)
+  }
+
+  // ── 6. Move soft: entrar em backlog / aplicado sem campos ─────────────
+  {
+    const r = await mover({
+      id: 'c2', body: { status: 'backlog' },
+      cards: [card({ id: 'c2', status: 'no_status', assigned_to: null })],
+    })
+    ok('soft:entrar-em-aguardando-sem-esforco', r.status !== 400 && r.gravou && r.patch.status === 'backlog', [r.status, r.body.error])
+  }
+  {
+    const r = await mover({
+      id: 'c2', body: { status: 'aplicado_no_cliente' },
+      cards: [card({ id: 'c2', status: 'backlog', assigned_to: 'u8' })],
+    })
+    ok('soft:saltar-para-aplicado-sem-versao', r.status !== 400 && r.gravou && r.patch.status === 'aplicado_no_cliente', [r.status, r.body.error])
+  }
+  {
+    const r = await mover({
+      id: 'c2', body: { status: 'teste_aprovado' },
+      cards: [card({ id: 'c2', status: 'em_testes', assigned_to: 'u8' })],
+    })
+    ok('soft:aprovar-sem-qa-nem-declaracao', r.status !== 400 && r.gravou, [r.status, r.body.error])
   }
 
   fim()

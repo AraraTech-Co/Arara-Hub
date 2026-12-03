@@ -112,7 +112,7 @@ def main():
     if not os.path.isfile(GENERATED):
         raise SystemExit(f"❌ não achei {GENERATED}")
     mover = carregar_mover()
-    if "SERVIDORES_HML" not in mover or "em_revisao" in mover.split("var TRANSICOES")[1].split("async function handler")[0]:
+    if "em_revisao" in mover.split("var TRANSICOES")[1].split("async function handler")[0]:
         # em_revisao pode ainda aparecer em comentários do arquivo python, mas
         # não no grafo TRANSICOES do MOVER.
         bloco = mover.split("var TRANSICOES")[1].split("async function handler")[0]
