@@ -258,6 +258,7 @@ test('o trecho da trava é o mesmo em todas as rotas que o usam, e igual à font
       'PATCH /hour-entries/:id',
       'POST /hour-entries',
       'POST /hour-entries/:id/approve',
+      'POST /hour-entries/:id/rejection-response',
       'POST /hour-entries/bulk-approve',
     ],
   );
