@@ -12,6 +12,13 @@ ROTA = [
         ("sem-o-campo", '"interno",', '', "o quadro devolve interno"),
         ("campo-com-outro-nome", '"interno",', '"internos",', "o quadro devolve interno"),
     ]),
+    # Item 7 (03/12): no interno, o servidor só envia com "whatsapp" explícito.
+    ("criar", "398 tickets POST /tickets (", [
+        ("interno-sem-garantia", ' ||\n    (body.interno === true && _canalProtocolo !== "whatsapp")', '', "interno com telefone sem o campo"),
+        ("interno-qualquer-verdadeiro", '(body.interno === true && _canal', '(!!body.interno && _canal', "só true é interno"),
+        ("garantia-no-comum", '(body.interno === true && _canalProtocolo !== "whatsapp")', '(_canalProtocolo !== "whatsapp")', "chamado comum: sem o campo"),
+        ("whatsapp-sem-normalizar", 'var _canalProtocolo = String(body.protocolo_canal || "").trim().toLowerCase();', 'var _canalProtocolo = String(body.protocolo_canal || "");', "qualquer caixa"),
+    ]),
 ]
 TELA_MUT = [
     ("acha-por-parecenca", "chaveEmpresa(String(n)) === alvo", "chaveEmpresa(String(n)).includes(alvo)", "não por parecença"),
@@ -22,6 +29,9 @@ TELA_MUT = [
     ("sem-nao-filtra", "if (filtro === 'sem') return !ehInterno(t);", "", "Sem internos"),
     ("url-aceita-tudo", "return v === 'so' || v === 'sem' ? v : 'todos';", "return (v || 'todos') as FiltroInterno;", "URL desconhecida"),
     ("exige-sempre", "return !interno;", "return true;", "WhatsApp só é exigido"),
+    ("interno-nao-manda-whatsapp", "  if (interno && canal === 'whatsapp') return 'whatsapp';\n", "", "protocolo no envio"),
+    ("comum-manda-whatsapp", "if (interno && canal === 'whatsapp')", "if (canal === 'whatsapp')", "protocolo no envio"),
+    ("nenhum-nao-vai", "  if (canal === 'nenhum') return 'nenhum';\n", "", "protocolo no envio"),
 ]
 
 def roda():

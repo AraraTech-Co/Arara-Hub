@@ -43,7 +43,7 @@ import { araraApiFetch } from '@/lib/arara/arara-api-fetch'
 import { anexarAoChamado } from '@/lib/anexos'
 import { mascaraTelefone } from '@/lib/utils'
 import { previaDoProtocolo, type CanalDoProtocolo } from '@/lib/tickets/protocolo'
-import { acharEmpresaInterna, exigeWhatsapp, NOME_EMPRESA_INTERNA } from '@/lib/tickets/interno'
+import { acharEmpresaInterna, exigeWhatsapp, NOME_EMPRESA_INTERNA, protocoloNoEnvio } from '@/lib/tickets/interno'
 import { deveAvisarTime } from '@/lib/tickets/aviso-time'
 import { useCompanies } from '@/hooks/use-companies'
 import { useAuth } from '@/lib/arara/AuthProvider'
@@ -413,8 +413,9 @@ export function CreateTicketWizard({
       if (form.category.trim())       body.category = form.category.trim();
       if (form.occurred_at)           body.occurred_at = new Date(form.occurred_at).toISOString();
       if (form.team_id && form.team_id !== 'none')         body.team_id = form.team_id;
-      // Só a escolha de NÃO enviar vai ao servidor; sem o campo, envia como sempre.
-      if (form.protocolo_canal === 'nenhum')                body.protocolo_canal = 'nenhum';
+      // Comum: só a escolha de NÃO enviar vai. Interno: a escolha vai sempre.
+      const canalNoEnvio = protocoloNoEnvio(form.interno, form.protocolo_canal);
+      if (canalNoEnvio)                                     body.protocolo_canal = canalNoEnvio;
       // Só o interno leva o campo; sem ele, o chamado é comum, como sempre.
       if (form.interno)                                     body.interno = true;
       // Sem responsável, o servidor avisa o time escolhido (PRD v3, item 4).

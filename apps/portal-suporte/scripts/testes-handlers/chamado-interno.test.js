@@ -67,11 +67,25 @@ async function rodar() {
   igual('interno sem WhatsApp: cria, grava interno e não envia nada',
     [r.st, r.t.interno, r.envios.length, r.acoes], [201, true, 0, ['ticket_created']])
 
-  r = await criar({ interno: true, contact_phone: FONE })
-  igual('interno com WhatsApp e protocolo WhatsApp: envia, como escolhido', [r.st, r.t.interno, r.envios.length], [201, true, 1])
+  r = await criar({ interno: true, contact_phone: FONE, protocolo_canal: 'whatsapp' })
+  igual('interno com WhatsApp e protocolo WhatsApp: envia, como escolhido', [r.st, r.t.interno, r.envios.length, 'protocolo_canal' in r.t], [201, true, 1, false])
+
+  // Item 7 (03/12): no interno, o servidor só envia com o pedido explícito.
+  for (const [nome, extra] of [['sem o campo', {}], ['com "nenhum"', { protocolo_canal: 'nenhum' }], ['com valor desconhecido', { protocolo_canal: 'email' }]]) {
+    r = await criar({ interno: true, contact_phone: FONE, ...extra })
+    igual(`interno com telefone ${nome}: cria e não envia`, [r.st, r.t.interno, r.envios.length, !!r.t.acomp_codigo], [201, true, 0, true])
+  }
+  r = await criar({ interno: true, contact_phone: FONE, protocolo_canal: ' WhatsApp ' })
+  igual('interno: "whatsapp" vale em qualquer caixa e com espaço', r.envios.length, 1)
+  r = await criar({ interno: 'true', contact_phone: FONE })
+  igual('só true é interno: "true" em texto envia como comum', r.envios.length, 1)
 
   r = await criar({ contact_phone: FONE })
   igual('chamado comum: sem o campo interno, como antes', [r.st, 'interno' in r.t, r.envios.length], [201, false, 1])
+  r = await criar({ contact_phone: FONE, protocolo_canal: 'whatsapp' })
+  igual('chamado comum com "whatsapp" explícito: envia', [r.st, r.envios.length], [201, 1])
+  r = await criar({ contact_phone: FONE, protocolo_canal: 'nenhum' })
+  igual('chamado comum com "nenhum": não envia', [r.st, r.envios.length], [201, 0])
 
   // ── Leitura: quadro e ficha ───────────────────────────────────────────────
   const BASE = [
@@ -109,6 +123,9 @@ async function rodar() {
   igual('URL desconhecida vale Todos', ['so', 'sem', 'todos', '', null, 'x'].map(tela.lerFiltroInterno), ['so', 'sem', 'todos', 'todos', 'todos', 'todos'])
   igual('as três opções do filtro', tela.OPCOES_FILTRO_INTERNO.map((o) => o.value), ['todos', 'so', 'sem'])
   igual('WhatsApp só é exigido no comum', [tela.exigeWhatsapp(false), tela.exigeWhatsapp(true)], [true, false])
+  igual('protocolo no envio: comum manda só "nenhum"; interno manda a escolha',
+    [[false, 'whatsapp'], [false, 'nenhum'], [true, 'whatsapp'], [true, 'nenhum'], [true, ''], [false, '']].map(([i, c]) => tela.protocoloNoEnvio(i, c) ?? null),
+    [null, 'nenhum', 'whatsapp', 'nenhum', null, null])
 
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\ntodos os casos passaram')
   if (falhas) process.exit(1)
