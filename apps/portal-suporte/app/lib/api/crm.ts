@@ -3,7 +3,7 @@
 //
 // PRD: portal-crm/docs/plans/PRD-hub-login-central-e-admin-crm.md
 //
-// DUAS CREDENCIAIS DIFERENTES, e a razão de cada uma:
+// CREDENCIAL: o JWT da pessoa logada, nas duas frentes abaixo.
 //
 //   - As rotas do app `portal-crm` vão com o **JWT da pessoa logada**. A chave
 //     de app deste portal NÃO alcança outro app — sondado em 26/08:
@@ -13,15 +13,12 @@
 //     sem Profile de CRM vê a tela e toma 403 — e a tela precisa dizer isso com
 //     todas as letras, em vez de mostrar erro genérico.
 //
-//   - A senha vai com a **chave de app do portal-suporte**. `POST
-//     /v1/users/:id/password` é da plataforma, não de app: com a chave ele
-//     responde 404 para id inexistente (sondado em 26/08), ou seja, autoriza.
-//     É o mesmo caminho que a tela de Membros usa desde 20/08. O PRD supunha
-//     403 aqui — isso vem de tentar com JWT, não com a chave.
+//   - A senha vai pela rota do CRM `POST /equipe/membro/:id/senha`, também
+//     com o JWT: só o admin do CRM, e a plataforma decide o alcance.
 // =============================================================================
 
 import { ARARA_URL } from '@/lib/arara/client'
-import { getAppApiKey, getJwt } from '@/lib/arara/auth-storage'
+import { getJwt } from '@/lib/arara/auth-storage'
 
 /** Papéis que a plataforma aceita em AppMembership (/readme, seção Membership). */
 export type PapelPlataforma = 'user' | 'support' | 'developer' | 'admin'
@@ -57,6 +54,21 @@ async function comJwt<T>(caminho: string, init?: RequestInit): Promise<T> {
     throw new Error((corpo as { error?: string }).error || `HTTP ${res.status}`)
   }
   return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+/** Como `comJwt`, mas o 403 mostra a frase do servidor (alcance, papel), não "sem acesso ao CRM". */
+async function senhaComJwt(caminho: string, senha: string): Promise<void> {
+  const jwt = getJwt()
+  if (!jwt) throw new Error('Sessão expirada — entre novamente.')
+  const res = await fetch(`${ARARA_URL}/v1/r/portal-crm${caminho}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+    body: JSON.stringify({ senha }),
+  })
+  if (!res.ok) {
+    const corpo = await res.json().catch(() => ({}))
+    throw new Error((corpo as { error?: string }).error || `HTTP ${res.status}`)
+  }
 }
 
 function extrair(bruto: unknown): MembroCrm[] {
@@ -189,20 +201,11 @@ export const crmApi = {
 
   /**
    * Senha da identidade CENTRAL: vale em todos os portais da Arara, não só no
-   * CRM. Vai pela chave de app, não pelo JWT.
+   * CRM. Vai pela rota do CRM com o JWT: só o admin do CRM, e a plataforma
+   * decide se a pessoa está ao alcance.
    */
   redefinirSenha: async (id: string, senha: string) => {
-    const key = getAppApiKey('portal-suporte')
-    if (!key) throw new Error('Sessão sem chave do app — entre novamente.')
-    const res = await fetch(`${ARARA_URL}/v1/users/${encodeURIComponent(id)}/password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-      body: JSON.stringify({ password: senha }),
-    })
-    if (!res.ok) {
-      const corpo = await res.json().catch(() => ({}))
-      throw new Error((corpo as { error?: string }).error || `HTTP ${res.status}`)
-    }
+    await senhaComJwt(`/equipe/membro/${encodeURIComponent(id)}/senha`, senha)
   },
 }
 

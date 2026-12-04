@@ -4,11 +4,12 @@ import { aplicarGuardaDeLeitura } from './guarda-leitura.js'
 import { aplicarGuardasDePermissao } from './guarda-permissoes.js'
 import { rotasDoFunil } from './funil.js'
 import { rotasDoResumoGestao } from './resumo-gestao.js'
+import { rotasDaSenhaDaEquipe } from './senha-equipe.js'
 import { rotasDoSiteContato } from './site-contato.js'
 import { PortalCrmRoutes as rotasGeradas } from './routes.generated.js'
 
 const PortalCrmRoutes = aplicarGuardaDeLeitura(
-  aplicarGuardasDePermissao([...rotasGeradas, ...rotasDoFunil, ...rotasDoResumoGestao, ...rotasDoSiteContato]),
+  aplicarGuardasDePermissao([...rotasGeradas, ...rotasDoFunil, ...rotasDoResumoGestao, ...rotasDoSiteContato, ...rotasDaSenhaDaEquipe]),
 )
 
 export function loadPortalCrmRoutes() {

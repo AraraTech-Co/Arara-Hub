@@ -52,6 +52,8 @@ export const ROTAS_SO_ADMIN: ReadonlyArray<readonly [string, string]> = [
   ['PATCH', '/Profile/:id'],
   ['PUT', '/Profile/:id'],
   ['DELETE', '/Profile/:id'],
+  // Redefinir a senha de um membro da equipe (0b).
+  ['POST', '/equipe/membro/:id/senha'],
 ]
 
 const chave = (metodo: string, caminho: string) => `${metodo.toUpperCase()} ${caminho}`

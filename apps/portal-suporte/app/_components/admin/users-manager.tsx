@@ -193,7 +193,7 @@ export function UsersManager({ audience }: Props) {
   // Redefinição de senha — DESTRAVADA em 20/08: a plataforma entregou
   // POST /v1/users/:id/password (bcrypt, mínimo 8; app key autoriza reset).
   // Profile.id === users.id (identidade canônica), então o id do membro é o id
-  // da conta. A chamada vai DIRETO à plataforma com a app key do staff logado.
+  // da conta. A rota do Suporte confere o nível; a plataforma decide o alcance.
   const [resetSenha, setResetSenha] = useState('')
   const [resetando, setResetando] = useState(false)
 
@@ -201,17 +201,8 @@ export function UsersManager({ audience }: Props) {
     if (!editUser || resetSenha.length < 8) return
     setResetando(true)
     try {
-      const { ARARA_URL } = await import('@/lib/arara/client')
-      const { getAppApiKey } = await import('@/lib/arara/auth-storage')
-      const key = getAppApiKey('portal-suporte')
-      if (!key) throw new Error('Sessão sem chave do app — entre novamente.')
-      const r = await fetch(`${ARARA_URL}/v1/users/${editUser.id}/password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-        body: JSON.stringify({ password: resetSenha }),
-      })
-      const corpo = await r.json().catch(() => ({}))
-      if (!r.ok) throw new Error(corpo.error || `HTTP ${r.status}`)
+      const { arara } = await import('@/lib/arara/client')
+      await arara.redefinirSenhaDoMembro(editUser.id, resetSenha)
       setResetSenha('')
       toast({
         title: 'Senha redefinida',
