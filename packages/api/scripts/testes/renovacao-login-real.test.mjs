@@ -180,7 +180,7 @@ test('redefinição por admin e ctx.users.setPassword encerram a renovação da 
   assert.equal((await vivos()).length, 0, 'admin: sobrou refresh da conta');
   assert.equal((await vivos('adm')).length, 1, 'admin: encerrou refresh de outra conta');
   await emitir();
-  const ctx = await buildHandlerCtx({ method: 'POST', params: {}, query: {}, body: {}, rawBody: null, headers: {}, user: null, app: { ...APP, name: APP.slug }, models: {}, prisma: p });
+  const ctx = await buildHandlerCtx({ method: 'POST', params: {}, query: {}, body: {}, rawBody: null, headers: {}, user: { id: 'adm' }, app: { ...APP, name: APP.slug }, models: {}, prisma: p });
   await ctx.users.setPassword('u1', 'terceira-senha-3');
   assert.equal((await vivos()).length, 0, 'setPassword: sobrou refresh');
 });

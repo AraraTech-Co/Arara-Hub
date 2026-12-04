@@ -32,7 +32,12 @@ export type HandlerCtx = {
       name: string | null
       status: string
     } | null>
+    /** Recusa (`not allowed`) quando o alvo está fora do alcance de quem pede; ver `podeAgirSobre`. */
     setPassword: (userId: string, password: string) => Promise<{ success: true }>
+    /** Quem pede pode redefinir a senha ou o telefone desta pessoa? Só pessoa com JWT. */
+    podeAgirSobre: (alvoId: string) => Promise<boolean>
+    /** Telefone: o próprio só para admin global; o de outra pessoa segue `podeAgirSobre`. */
+    podeGravarTelefone: (alvoId: string) => Promise<boolean>
     /** Troca a senha do PRÓPRIO usuário: confere a atual, limita tentativas, grava e encerra os tokens de renovação. */
     changeOwnPassword: (input: {
       userId: string
