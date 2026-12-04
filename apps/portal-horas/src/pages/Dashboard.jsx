@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, getErrorMessage } from '../api/client.js';
 import { buscarMesesFechados, mesDe, mensagemFechamento } from '../lib/fechamento.js';
+import HistoricoRevisao from '../components/HistoricoRevisao.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
   HOUR_TYPES,
@@ -677,8 +678,11 @@ export default function Dashboard() {
                       {t(`dashboard.entryStatus.${en.status}`, { defaultValue: en.status })}
                     </span>
                   </td>
-                  <td className="px-4 py-3 max-w-xs truncate" title={en.description}>
-                    {en.description}
+                  <td className="px-4 py-3 min-w-[16rem] max-w-sm">
+                    <div className="truncate" title={en.description}>
+                      {en.description}
+                    </div>
+                    <HistoricoRevisao lancamento={en} className="mt-1" />
                   </td>
                   <td className="px-4 py-3">
                     {en.status === 'REJECTED' && (
