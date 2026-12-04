@@ -61,13 +61,17 @@ function zerar(...rs) {
 async function erroDe(p) { try { await p; return null } catch (e) { return e } }
 
 // ctx falso para os handlers; setPassword faz o que o caso pedir.
-function ctxDe({ body, papel = 'admin', setPassword, user = { id: 'adm' } }) {
+function ctxDe({ body, papel = 'admin', setPassword, user = { id: 'adm' }, alvoPerfil = null, alvoFalha = false }) {
   const chamadas = []
   return {
     chamadas,
     ctx: {
       user, params: { id: 'alvo-1' }, body, headers: {}, query: {},
-      models: { Profile: { findById: async (id) => (id === 'adm' ? { id, role: papel } : null) } },
+      models: { Profile: { findById: async (id) => {
+        if (id === 'adm') return { id, role: papel }
+        if (alvoFalha) throw new Error('banco fora')
+        return alvoPerfil
+      } } },
       users: { setPassword: async (id, s) => { chamadas.push([id, s]); if (setPassword) await setPassword() } },
       reply: reply(),
     },
@@ -160,6 +164,22 @@ function ctxDe({ body, papel = 'admin', setPassword, user = { id: 'adm' } }) {
   const cm = ctxDe({ body: { senha: 'senha-nova-1' }, papel: 'master' })
   const rm = await h519(cm.ctx)
   ok('519: perfil master (apelido de admin) → 200', rm.status === 200 && cm.chamadas.length === 1, JSON.stringify(rm))
+
+  // Master do portal: só outro master redefine a senha dele.
+  for (const [caso, papel, alvoRole, esperado] of [
+    ['admin → master', 'admin', 'master', 403],
+    ['admin → " Master " (cru normalizado)', 'admin', ' Master ', 403],
+    ['gerente → master', 'gerente', 'master', 403],
+    ['master → master', 'master', 'master', 200],
+    ['admin → admin', 'admin', 'admin', 200],
+  ]) {
+    const c = ctxDe({ body: { senha: 'senha-nova-1' }, papel, alvoPerfil: { id: 'alvo-1', role: alvoRole } })
+    const r = await h519(c.ctx)
+    ok(`519: ${caso} → ${esperado}`, r.status === esperado && c.chamadas.length === (esperado === 200 ? 1 : 0), JSON.stringify(r))
+  }
+  const cf = ctxDe({ body: { senha: 'senha-nova-1' }, alvoFalha: true })
+  const rf = await h519(cf.ctx)
+  ok('519: perfil do alvo ilegível → 503 sem gravar', rf.status === 503 && cf.chamadas.length === 0, JSON.stringify(rf))
 
   fim()
 })().catch((e) => { console.error(e); process.exit(1) })

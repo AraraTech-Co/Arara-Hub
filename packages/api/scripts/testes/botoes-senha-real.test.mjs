@@ -41,6 +41,7 @@ let jwt, chaveSup, chaveCrm;
 const PESSOAS = {
   's-adm': ['user', { [SUP]: 'member' }, 'admin', null],
   's-master': ['user', { [SUP]: 'member' }, 'master', null],
+  's-master2': ['user', { [SUP]: 'member' }, 'master', null],
   's-sup': ['user', { [SUP]: 'member' }, 'support', null],
   's-dev': ['user', { [SUP]: 'member' }, 'developer', null],
   's-adm-off': ['user', { [SUP]: 'member' }, 'admin', null],
@@ -117,6 +118,11 @@ for (const [quem, alvo, esperado, frase] of [
   ['s-adm', 't-gadm', 403, /usa outro sistema/],
   ['s-adm', 't-crm', 403, /usa outro sistema/],
   ['s-adm', 'nao-existe', 404],
+  // Master do portal: só outro master redefine (papel cru, como no POST /admin/membros).
+  ['s-adm', 's-master', 403, /Só o master/],
+  ['g-admin', 's-master', 403, /Só o master/], // perfil admin no Suporte, como o 490b
+  ['s-master2', 's-master', 200],
+  ['s-master', 's-master', 200],
   ['s-sup', 't-sem', 403, /Só o administrador/],
   ['s-dev', 't-sem', 403, /Só o administrador/],
   ['s-adm-off', 't-sem', 403, /desativado/],

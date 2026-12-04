@@ -49,6 +49,10 @@ const M = [
   ['519 recusa do núcleo vira 502', [[S, 'if (msg.indexOf("not allowed") >= 0) {', 'if (false) {', M519]]],
   ['519 conta inexistente vira 502', [[S, 'if (msg.indexOf("user not found") >= 0) {', 'if (false) {', M519]]],
   ['519 devolve o texto interno', [[S, 'error: "Não foi possível redefinir a senha agora" });', 'error: msg });', M519]]],
+  ['519 sem a trava do master', [[S, 'if (alvoEhMaster && !souMaster) {', 'if (false) {', M519]]],
+  ['519 trava do master sem normalizar', [[S, 'var alvoEhMaster = String((perfilAlvo && perfilAlvo.role) || "").trim().toLowerCase() === "master";', 'var alvoEhMaster = String((perfilAlvo && perfilAlvo.role) || "") === "master";', M519]]],
+  ['519 master pelo nível, não pelo papel cru', [[S, 'var souMaster = String(eu.role || "").trim().toLowerCase() === "master";', 'var souMaster = _nivel(eu.role) >= _RANK.admin;', M519]]],
+  ['519 leitura do alvo que falha libera', [[S, 'return ctx.reply.status(503).send({ success: false, error: "Não foi possível conferir o perfil. Tente de novo." });\n  }\n  var alvoEhMaster', 'perfilAlvo = null;\n  }\n  var alvoEhMaster', M519]]],
   ['519 sem a guarda de sessão', [[S, 'module.exports = { handler: _gsComSessao };', 'module.exports = { handler: handler };', M519]]],
   ['CRM fora de ROTAS_SO_ADMIN', [[G, "  ['POST', '/equipe/membro/:id/senha'],\n", '']]],
   ['CRM rota não registrada', [[I, ', ...rotasDaSenhaDaEquipe]', ']']]],
@@ -66,8 +70,8 @@ const M = [
 
 function rodaTudo() { return { r: real(), t: tela() }; }
 const base = rodaTudo();
-if (base.r.fail !== 0 || base.r.skip !== 0 || base.r.canc !== 0 || !(base.r.pass >= 34)) throw new Error('base real ruim: ' + JSON.stringify(base.r));
-if (base.t.fail !== 0 || base.t.pendente || base.t.code !== 0 || !(base.t.pass >= 46)) throw new Error('base tela ruim: ' + JSON.stringify(base.t));
+if (base.r.fail !== 0 || base.r.skip !== 0 || base.r.canc !== 0 || !(base.r.pass >= 38)) throw new Error('base real ruim: ' + JSON.stringify(base.r));
+if (base.t.fail !== 0 || base.t.pendente || base.t.code !== 0 || !(base.t.pass >= 52)) throw new Error('base tela ruim: ' + JSON.stringify(base.t));
 let mortos = 0;
 const ruins = [];
 for (const [nome, trocas] of M) {
