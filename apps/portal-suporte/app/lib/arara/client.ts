@@ -319,6 +319,14 @@ export const arara = {
     request<{ data: Record<string, unknown>[]; count: number }>('/api/admin/sla-contracts'),
   slaCalendar: () =>
     request<{ data: Record<string, unknown>[]; count: number }>('/api/admin/sla-calendar'),
+
+  /** Redefine a senha de um membro. Só com o login da pessoa: uma recusa não tenta outra credencial. */
+  redefinirSenhaDoMembro: (id: string, senha: string) =>
+    request<{ success: boolean }>(`/api/admin/membros/${encodeURIComponent(id)}/senha`, {
+      method: 'POST',
+      body: JSON.stringify({ senha }),
+      auth: 'jwt',
+    }),
 }
 
 export const araraFetch = {
