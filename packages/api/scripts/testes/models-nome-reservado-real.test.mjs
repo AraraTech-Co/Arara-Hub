@@ -33,7 +33,7 @@ beforeEach(async () => {
   limparCacheDeModels();
   await p.user.create({ data: { id: 'u1', email: 'u1@x.test', passwordHash: 'x' } });
   await p.app.create({ data: { id: A, slug: SLUG, name: 's', ownerId: 'u1' } });
-  jwt = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'u1', email: 'u1@x.test' })) };
+  jwt = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'u1', email: 'u1@x.test', sv: C.seloDaSenha((await p.user.findUnique({ where: { id: 'u1' } })).passwordHash) })) };
 });
 const def = (name) => p.modelDef.create({ data: { appId: A, name, schema: {} } });
 const linha = (modelName) => p.modelRecord.create({ data: { appId: A, modelName, data: { id: 'x1', marca: 'm' } } });
@@ -155,7 +155,7 @@ test('contraste: PATCH de nome comum edita; ausente 404', async () => {
 });
 test('sem credencial ou sem acesso ao app, a resposta não muda', async () => {
   await p.user.create({ data: { id: 'u2', email: 'u2@x.test', passwordHash: 'x' } });
-  const alheio = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'u2', email: 'u2@x.test' })) };
+  const alheio = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'u2', email: 'u2@x.test', sv: C.seloDaSenha((await p.user.findUnique({ where: { id: 'u2' } })).passwordHash) })) };
   for (const fn of [post, patch]) {
     assert.equal((await fn(RESERVADO, {})).statusCode, 401);
     assert.equal((await fn(RESERVADO, alheio)).statusCode, 403);

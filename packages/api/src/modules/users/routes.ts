@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
-import { hashPassword } from '../../lib/crypto.js'
+import { hashPassword, seloDaSenha, signAccessToken } from '../../lib/crypto.js'
 import { gravarSenha, TX_SENHA } from '../../lib/gravar-senha.js'
 import { forbidden, requireActor } from '../../lib/auth.js'
 
@@ -12,7 +12,8 @@ const setPasswordSchema = z.object({
  * Platform users (shared). Password updates for Arara accounts.
  * - API key (any scope): always refused. A key carries no person; app handlers use ctx.users.setPassword.
  * - JWT: the authenticated user changes their own password; a platform admin changes any.
- * Existing JWTs remain valid until expiry (stateless tokens; no server-side revocation).
+ * Os JWT emitidos antes deixam de valer (selo da senha) e as sessões do portal da conta caem;
+ * quem troca a própria senha recebe um JWT novo.
  */
 export const userRoutes: FastifyPluginAsync = async (app) => {
   app.post('/:id/password', async (request, reply) => {
@@ -46,8 +47,15 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const passwordHash = await hashPassword(parsed.data.password)
-    await app.prisma.$transaction((tx) => gravarSenha(tx, id, passwordHash), TX_SENHA)
+    await app.prisma.$transaction(
+      (tx) => gravarSenha(tx, id, passwordHash, { encerrarSessoesDoPortal: true }),
+      TX_SENHA,
+    )
 
+    if (isSelf) {
+      const token = await signAccessToken({ sub: user.id, email: user.email, sv: seloDaSenha(passwordHash) })
+      return { success: true, token }
+    }
     return { success: true }
   })
 }

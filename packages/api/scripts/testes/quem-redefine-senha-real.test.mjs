@@ -82,7 +82,7 @@ beforeEach(async () => {
     for (const [appId, role] of Object.entries(ms)) await p.appMembership.create({ data: { userId: id, appId, role } });
     if (perfil) await p.modelRecord.create({ data: { appId: SUP, modelName: 'portal-suporte-Profile', data: { id, email: id + '@x.test', full_name: id, role: perfil, phone: FONE0 } } });
     if (staff) await p.modelRecord.create({ data: { appId: HOR, modelName: 'time-management-StaffProfile', data: { id, email: id + '@x.test', full_name: id, role: staff } } });
-    jwt[id] = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: id, email: id + '@x.test' })) };
+    jwt[id] = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: id, email: id + '@x.test', sv: C.seloDaSenha((await p.user.findUnique({ where: { id: id } })).passwordHash) })) };
   }
   const k = C.generateApiKey();
   await p.apiKey.create({ data: { appId: SUP, name: 'comum', prefix: k.prefix, keyHash: k.hash, scopes: C.appScopes('portal-suporte') } });

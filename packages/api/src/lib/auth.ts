@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import type { PrismaClient, User } from '@prisma/client'
-import { hashApiKey, hasScope, verifyAccessToken } from './crypto.js'
+import { hashApiKey, hasScope, jwtValeParaASenha, verifyAccessToken } from './crypto.js'
 import { hasRole } from './canonical-roles.js'
 
 export type ActorUser = {
@@ -89,6 +89,8 @@ export async function resolveActor(
       const payload = await verifyAccessToken(token)
       const user = await prisma.user.findUnique({ where: { id: payload.sub } })
       if (!user || user.status !== 'active') return null
+      // A senha mudou depois que o token foi emitido: ele não vale mais.
+      if (!jwtValeParaASenha(payload, user.passwordHash)) return null
       const { roles, permissions } = await loadUserPermissions(prisma, user.id)
       const memberships = await prisma.appMembership.findMany({
         where: { userId: user.id },

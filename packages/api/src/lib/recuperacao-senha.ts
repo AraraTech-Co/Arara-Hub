@@ -145,18 +145,8 @@ export async function redefinirComCodigo(
            AND data->>'u' = 'false' AND data->>'n' = ${pedido}`
       if (consumidas !== 1) throw new Recusada()
 
-      // Encerra também a renovação de login da conta (gravarSenha).
-      await gravarSenha(tx, userId, passwordHash, { agora: new Date(agora()) })
-      // As sessões do portal da conta são apagadas; zero é legítimo.
-      const defs = await tx.modelDef.findMany({
-        where: { appId: app.id, name: { in: ['Sessao', `${app.slug}-Sessao`] } },
-        select: { name: true },
-      })
-      if (defs.length === 0) throw new Error('redefinirComCodigo: model de sessão não encontrado')
-      const nomes = defs.map((d) => d.name)
-      await tx.$executeRaw`
-        DELETE FROM model_records
-         WHERE app_id = ${app.id} AND model_name = ANY(${nomes}) AND data->>'user_id' = ${userId}`
+      // Encerra a renovação de login e apaga as sessões do portal da conta (gravarSenha).
+      await gravarSenha(tx, userId, passwordHash, { agora: new Date(agora()), encerrarSessoesDoPortal: true })
     }, TX_SENHA)
   } catch (e) {
     if (e instanceof Recusada) return { ok: false, motivo: 'codigo' }

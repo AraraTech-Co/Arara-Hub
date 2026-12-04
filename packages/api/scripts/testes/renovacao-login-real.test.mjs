@@ -67,7 +67,7 @@ beforeEach(async () => {
   await p.user.create({ data: { id: 'adm', email: 'adm@x.test', passwordHash: hash0, roles: { create: [{ roleId: papel.id }] } } });
   await p.app.create({ data: { id: A, slug: APP.slug, name: APP.slug, ownerId: 'adm' } });
   await p.modelDef.create({ data: { appId: A, name: `${APP.slug}-Sessao`, schema: {} } });
-  admin = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'adm', email: 'adm@x.test' })) };
+  admin = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'adm', email: 'adm@x.test', sv: C.seloDaSenha((await p.user.findUnique({ where: { id: 'adm' } })).passwordHash) })) };
 });
 
 // ── ajudantes ──

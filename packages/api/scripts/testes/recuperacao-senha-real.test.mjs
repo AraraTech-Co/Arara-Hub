@@ -369,12 +369,14 @@ for (const [nome, defs] of [['curto', ['Sessao']], ['completo', [`${SLUG}-Sessao
     assert.deepEqual((await p.modelRecord.findMany({ where: { modelName: { in: defs } } })).map((r) => r.data.user_id), defs.map(() => 'u2'));
   });
 }
-test('sem model de sessão no app: exceção, nada gravado', async () => {
+test('sem model de sessão no app: grava a senha e apaga zero; a Sessao de outro app fica', async () => {
   await p.modelDef.deleteMany({ where: { name: `${SLUG}-Sessao` } });
   await p.modelDef.create({ data: { appId: 'app-x', name: 'Sessao', schema: {} } });
+  await sessao('b'.repeat(16), 'u1', 'Sessao', 'app-x');
   const { codigo } = await pedir();
-  await assert.rejects(usarCru(codigo), /model de sessão/);
-  assert.deepEqual([await vale(ANTIGA), (await linha()).u], [true, false]);
+  assert.deepEqual(await usarCru(codigo), { ok: true });
+  assert.equal((await linha()).u, true);
+  assert.equal(await p.modelRecord.count({ where: { appId: 'app-x', modelName: 'Sessao' } }), 1);
 });
 for (const troca of [false, true]) {
   test(`validação de sessão em curso ${troca ? 'durante' : 'sem'} a troca: a sessão ${troca ? 'termina' : 'continua'}`, async () => {
@@ -399,10 +401,11 @@ const pendente = async () => { const r = await pedir(); return r.codigo; };
 test('toda gravação de senha invalida o código pendente', async () => {
   // setPassword só grava a pedido de uma pessoa (podeAgirSobre): aqui, a própria conta.
   const ctx = await ctxDe({ user: { id: 'u1' } });
-  const jwt = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'u1', email: 'u1@x.test' })) };
+  // O JWT é emitido na hora: cada gravação de senha invalida os anteriores (selo da senha).
+  const jwtAtual = async () => ({ authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'u1', email: 'u1@x.test', sv: C.seloDaSenha((await p.user.findUnique({ where: { id: 'u1' } })).passwordHash) })) });
   const casos = [
     ['setPassword', async () => { await ctx.users.setPassword('u1', 'por-set-1234'); return 'por-set-1234'; }],
-    ['rota', async () => { assert.equal((await f.inject({ method: 'POST', url: '/users/u1/password', headers: jwt, payload: { password: 'por-rota-123' } })).statusCode, 200); return 'por-rota-123'; }],
+    ['rota', async () => { assert.equal((await f.inject({ method: 'POST', url: '/users/u1/password', headers: await jwtAtual(), payload: { password: 'por-rota-123' } })).statusCode, 200); return 'por-rota-123'; }],
     ['changeOwn', async () => { assert.equal((await ctx.users.changeOwnPassword({ userId: 'u1', current: 'por-rota-123', next: 'por-own-1234' })).ok, true); return 'por-own-1234'; }],
   ];
   for (const [nome, fn] of casos) {

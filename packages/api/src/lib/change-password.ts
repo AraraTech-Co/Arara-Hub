@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
 import { gravarSenha, TX_SENHA } from './gravar-senha.js'
-import { hashPassword, hashRefreshToken, verifyPassword } from './crypto.js'
+import { hashPassword, hashRefreshToken, seloDaSenha, signAccessToken, verifyPassword } from './crypto.js'
 
 /**
  * Troca da senha de UM usuário, por ele mesmo.
@@ -19,8 +19,8 @@ import { hashPassword, hashRefreshToken, verifyPassword } from './crypto.js'
  * janela esvaziar.
  *
  * O QUE ENCERRA: os tokens de renovação do usuário, menos o que o chamador
- * disse ser o dele (`manterRefreshToken`). Tokens de acesso (JWT) já emitidos
- * seguem valendo até expirar: são sem estado e não há como revogá-los daqui.
+ * disse ser o dele (`manterRefreshToken`). Os JWT já emitidos deixam de valer
+ * (levam o selo da senha antiga); quem trocou recebe um novo, com o selo novo.
  */
 export const SENHA_MIN = 8
 /** O bcrypt só usa os primeiros 72 bytes; acima disso a senha seria truncada em silêncio. */
@@ -29,7 +29,7 @@ export const LIMITE_ERROS = 5
 export const JANELA_MS = 15 * 60 * 1000
 
 export type ResultadoTroca =
-  | { ok: true; refreshTokensEncerrados: number }
+  | { ok: true; refreshTokensEncerrados: number; accessToken: string }
   | {
       ok: false
       codigo: 'invalida' | 'igual' | 'limite' | 'senha_atual' | 'nao_encontrado'
@@ -76,7 +76,7 @@ export async function changeOwnPassword(
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, passwordHash: true },
+    select: { id: true, email: true, passwordHash: true },
   })
   if (!user) return { ok: false, codigo: 'nao_encontrado' }
 
@@ -92,5 +92,6 @@ export async function changeOwnPassword(
     (tx) => gravarSenha(tx, userId, passwordHash, { manterHash, agora: new Date(t) }),
     TX_SENHA,
   )
-  return { ok: true, refreshTokensEncerrados: refreshEncerrados }
+  const accessToken = await signAccessToken({ sub: user.id, email: user.email, sv: seloDaSenha(passwordHash) })
+  return { ok: true, refreshTokensEncerrados: refreshEncerrados, accessToken }
 }
