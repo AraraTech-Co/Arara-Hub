@@ -178,6 +178,26 @@ export async function canAdministerApp(
   return Boolean(membership && hasRole([membership.role], 'admin'))
 }
 
+/**
+ * Quem administra o app na plataforma: admin global, dono ou membership `admin`.
+ * Só JWT de pessoa; chave de app nunca administra. Erro ao ler a membership = não.
+ */
+export async function podeAdministrarApp(
+  actor: Actor,
+  app: { id: string; ownerId: string },
+  prisma: PrismaClient,
+): Promise<boolean> {
+  if (actor.type !== 'user') return false
+  if (actor.roles.includes('admin')) return true
+  try {
+    return await canAdministerApp(actor, app, prisma)
+  } catch {
+    return false
+  }
+}
+
+export const RECUSA_ADMINISTRAR_APP = 'Só quem administra o app na plataforma pode fazer isso.'
+
 export function canUseSystemScope(actor: Actor, scope: string): boolean {
   if (actor.type === 'user') {
     if (actor.roles.includes('admin') || actor.roles.includes('developer')) return true

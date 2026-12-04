@@ -2,6 +2,8 @@ import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import {
   canAdministerApp,
+  podeAdministrarApp,
+  RECUSA_ADMINISTRAR_APP,
   canAccessApp,
   forbidden,
   requireActor,
@@ -319,6 +321,10 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
       actor.roles.includes('admin') || actor.user.id === found.ownerId
     if ((body.data.machine || body.data.scopes) && !elevated) {
       return forbidden(reply, 'Only admin or app owner can mint machine keys / custom scopes')
+    }
+    // Revogar todas as chaves do app derruba quem usa as outras: só quem administra o app.
+    if (body.data.revokeOthers && !(await podeAdministrarApp(actor, found, app.prisma))) {
+      return forbidden(reply, RECUSA_ADMINISTRAR_APP)
     }
 
     let scopes = appScopes(found.slug)

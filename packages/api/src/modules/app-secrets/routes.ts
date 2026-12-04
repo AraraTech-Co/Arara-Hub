@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import type { Actor } from '../../lib/auth.js'
-import { canAccessApp, forbidden, requireActor } from '../../lib/auth.js'
+import { canAccessApp, forbidden, podeAdministrarApp, RECUSA_ADMINISTRAR_APP, requireActor } from '../../lib/auth.js'
 import { decryptSecret, encryptSecret } from '../../lib/app-secrets.js'
 import { hasScope, secretsReadScope } from '../../lib/crypto.js'
 
@@ -18,12 +18,6 @@ const upsertSchema = z.object({
 })
 
 type AppRef = { id: string; slug: string; ownerId: string }
-
-/** JWT with access to the app may list / manage (create/delete). */
-function canManageSecrets(actor: Actor, app: AppRef): boolean {
-  if (actor.type !== 'user') return false
-  return canAccessApp(actor, app)
-}
 
 function canListSecrets(actor: Actor, app: AppRef): boolean {
   return canAccessApp(actor, app)
@@ -102,8 +96,8 @@ export const appSecretRoutes: FastifyPluginAsync = async (app) => {
     if (!found) {
       return reply.status(404).send({ error: 'App not found' })
     }
-    if (!canManageSecrets(actor, found)) {
-      return forbidden(reply)
+    if (!(await podeAdministrarApp(actor, found, app.prisma))) {
+      return forbidden(reply, RECUSA_ADMINISTRAR_APP)
     }
 
     let encrypted
@@ -204,8 +198,8 @@ export const appSecretRoutes: FastifyPluginAsync = async (app) => {
     if (!found) {
       return reply.status(404).send({ error: 'App not found' })
     }
-    if (!canManageSecrets(actor, found)) {
-      return forbidden(reply)
+    if (!(await podeAdministrarApp(actor, found, app.prisma))) {
+      return forbidden(reply, RECUSA_ADMINISTRAR_APP)
     }
 
     const existing = await app.prisma.appSecret.findUnique({
