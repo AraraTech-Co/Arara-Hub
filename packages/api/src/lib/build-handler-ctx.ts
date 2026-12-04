@@ -5,6 +5,7 @@ import { hashPassword } from './crypto.js'
 import { gravarSenha, TX_SENHA } from './gravar-senha.js'
 import { pedirCodigo, redefinirComCodigo } from './recuperacao-senha.js'
 import { changeOwnPassword } from './change-password.js'
+import { podeAgirSobre, podeGravarTelefone, quemPedeDe } from './pode-agir-sobre.js'
 import type { ModelApi } from './models.js'
 import { createNotification, serializeNotification } from './notifications.js'
 import { sandboxFetch, type SandboxFetchInit } from './sandbox-fetch.js'
@@ -156,6 +157,11 @@ export async function buildHandlerCtx(input: {
     return { id: input.app.id, slug: input.app.slug }
   }
 
+  // Quem pede e o app que chama ficam fixos aqui: o handler pode mexer em `ctx.user`,
+  // mas não muda a resposta de `podeAgirSobre`.
+  const quemPede = quemPedeDe(input.user)
+  const appQueChama = input.app.id
+
   const users = {
     async findByEmail(email: string) {
       if (typeof email !== 'string' || !email.trim()) return null
@@ -171,11 +177,20 @@ export async function buildHandlerCtx(input: {
       if (typeof password !== 'string' || password.length < 8) {
         throw new Error('users.setPassword: password must have at least 8 characters')
       }
+      if (!(await podeAgirSobre(input.prisma, quemPede, appQueChama, userId))) {
+        throw new Error('users.setPassword: not allowed')
+      }
       const user = await input.prisma.user.findUnique({ where: { id: userId.trim() } })
       if (!user) throw new Error('users.setPassword: user not found')
       const passwordHash = await hashPassword(password)
       await input.prisma.$transaction((tx) => gravarSenha(tx, user.id, passwordHash), TX_SENHA)
       return { success: true as const }
+    },
+    async podeAgirSobre(alvoId: string) {
+      return podeAgirSobre(input.prisma, quemPede, appQueChama, alvoId)
+    },
+    async podeGravarTelefone(alvoId: string) {
+      return podeGravarTelefone(input.prisma, quemPede, appQueChama, alvoId)
     },
     async changeOwnPassword(args: {
       userId: string
