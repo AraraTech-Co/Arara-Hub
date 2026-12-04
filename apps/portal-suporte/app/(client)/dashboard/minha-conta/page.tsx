@@ -8,8 +8,6 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AlertCircle, CheckCircle, KeyRound } from 'lucide-react'
 import Link from 'next/link'
-import { araraApiFetch } from '@/lib/arara/arara-api-fetch'
-import { getRefreshToken } from '@/lib/arara/auth-storage'
 
 export default function MinhaContaPage() {
   const [currentPassword, setCurrentPassword] = useState('')
@@ -35,17 +33,9 @@ export default function MinhaContaPage() {
 
     setLoading(true)
     try {
-      // `araraApiFetch` e não `fetch`: caminho relativo bate no host estático,
-      // que serve o HTML do próprio portal — a troca de senha nunca chegava à
-      // plataforma. O cliente reescreve /api/ para /v1/r/portal-suporte/ e leva
-      // a credencial junto.
-      const res = await araraApiFetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword, refresh_token: getRefreshToken() ?? undefined }),
-      })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error)
+      // A troca grava o JWT novo que o servidor devolve (o anterior deixa de valer).
+      const { trocarMinhaSenha } = await import('@/lib/arara/minha-senha')
+      await trocarMinhaSenha(currentPassword, newPassword)
 
       setSuccess(true)
       setCurrentPassword('')

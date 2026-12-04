@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { SignJWT, jwtVerify } from 'jose'
 import type { Prisma, PrismaClient } from '@prisma/client'
@@ -10,6 +10,34 @@ export type JwtPayload = {
   sub: string
   email: string
 }
+
+/** Payload para assinar: o selo da senha é obrigatório (todo ponto de emissão tem de passá-lo). */
+export type JwtParaAssinar = JwtPayload & { sv: string }
+
+/** Payload conferido: `sv` e `iat` como vieram no token (podem faltar em token antigo). */
+export type JwtConferido = JwtPayload & { sv?: string; iat?: number }
+
+/**
+ * Selo da senha que vai no JWT: muda a cada gravação de senha (o bcrypt usa sal novo),
+ * e não revela o hash (HMAC com o segredo do servidor, com separação de uso).
+ */
+export function seloDaSenha(passwordHash: string): string {
+  return createHmac('sha256', JWT_SECRET()).update('sv1:' + passwordHash).digest('base64url').slice(0, 22)
+}
+
+/** Compara o selo do token com o da senha atual, em tempo constante; tamanho diferente = não. */
+export function seloConfere(selo: string, passwordHash: string): boolean {
+  const a = Buffer.from(selo, 'utf8')
+  const b = Buffer.from(seloDaSenha(passwordHash), 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+/**
+ * JWT sem selo só vale se foi emitido antes deste instante (o deploy do selo, 04–05/12/2026).
+ * Depois dele, todo ponto de emissão põe o selo; um que esqueça é recusado na hora.
+ * A janela fecha sozinha pelo `exp` de cada token.
+ */
+export const SEM_SELO_ATE = Date.parse('2026-12-06T03:00:00Z') / 1000
 
 export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 12)
@@ -29,10 +57,11 @@ export function refreshTokenExpiresDays(): number {
 }
 
 export async function signAccessToken(
-  payload: JwtPayload,
+  payload: JwtParaAssinar,
   expiresIn = accessTokenExpiresIn(),
 ): Promise<string> {
-  return new SignJWT({ email: payload.email })
+  if (typeof payload.sv !== 'string' || !payload.sv) throw new Error('signAccessToken: selo da senha ausente')
+  return new SignJWT({ email: payload.email, sv: payload.sv })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(payload.sub)
     .setIssuedAt()
@@ -40,12 +69,26 @@ export async function signAccessToken(
     .sign(JWT_SECRET())
 }
 
-export async function verifyAccessToken(token: string): Promise<JwtPayload> {
+export async function verifyAccessToken(token: string): Promise<JwtConferido> {
   const { payload } = await jwtVerify(token, JWT_SECRET())
   if (!payload.sub || typeof payload.email !== 'string') {
     throw new Error('Invalid token payload')
   }
-  return { sub: payload.sub, email: payload.email }
+  return {
+    sub: payload.sub,
+    email: payload.email,
+    ...(typeof payload.sv === 'string' ? { sv: payload.sv } : {}),
+    ...(typeof payload.iat === 'number' ? { iat: payload.iat } : {}),
+  }
+}
+
+/**
+ * O JWT ainda vale para esta senha? Com selo: tem de ser o da senha atual. Sem selo:
+ * só se foi emitido antes de `SEM_SELO_ATE`.
+ */
+export function jwtValeParaASenha(payload: JwtConferido, passwordHash: string): boolean {
+  if (payload.sv !== undefined) return seloConfere(payload.sv, passwordHash)
+  return typeof payload.iat === 'number' && payload.iat < SEM_SELO_ATE
 }
 
 export function hashRefreshToken(raw: string): string {
@@ -119,8 +162,8 @@ export async function rotateRefreshToken(
   if (ganchos.depoisDaLeitura) await ganchos.depoisDaLeitura()
 
   const emitido = await prisma.$transaction(async (tx) => {
-    const contas = await tx.$queryRaw<{ id: string; email: string; status: string }[]>`
-      SELECT id, email, status::text AS status FROM users WHERE id = ${dono.userId} FOR UPDATE`
+    const contas = await tx.$queryRaw<{ id: string; email: string; status: string; password_hash: string }[]>`
+      SELECT id, email, status::text AS status, password_hash FROM users WHERE id = ${dono.userId} FOR UPDATE`
     if (contas.length !== 1 || contas[0].status !== 'active') return null
     // Comparação tipada pelo Prisma: as colunas são timestamp sem fuso, gravadas em UTC.
     const agora = new Date()
@@ -130,11 +173,12 @@ export async function rotateRefreshToken(
     })
     if (revogados.count !== 1) return null
     const refreshToken = await issueRefreshToken(tx, contas[0].id, agora)
-    return { refreshToken, userId: contas[0].id, email: contas[0].email }
+    // O selo sai da senha lida sob a trava: uma troca depois disto o invalida.
+    return { refreshToken, userId: contas[0].id, email: contas[0].email, sv: seloDaSenha(contas[0].password_hash) }
   }, TX_SENHA)
   if (!emitido) return null
 
-  const accessToken = await signAccessToken({ sub: emitido.userId, email: emitido.email })
+  const accessToken = await signAccessToken({ sub: emitido.userId, email: emitido.email, sv: emitido.sv })
   return {
     accessToken,
     refreshToken: emitido.refreshToken,

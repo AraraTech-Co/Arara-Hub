@@ -17,7 +17,6 @@ import { AlertCircle, BellRing, CheckCircle, Clock, Copy, KeyRound, Plus, Shield
 import { useToast } from '@/hooks/use-toast'
 import { formatDateShort } from '@/lib/utils'
 import { araraApiFetch } from '@/lib/arara/arara-api-fetch'
-import { getRefreshToken } from '@/lib/arara/auth-storage'
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -125,13 +124,8 @@ export default function MinhaContaPage() {
 
     setSavingPw(true)
     try {
-      const res = await araraApiFetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ current_password: currentPw, new_password: newPw, refresh_token: getRefreshToken() ?? undefined }),
-      })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error)
+      const { trocarMinhaSenha } = await import('@/lib/arara/minha-senha')
+      await trocarMinhaSenha(currentPw, newPw)
       setPwMsg({ type: 'ok', text: 'Senha alterada com sucesso!' })
       setCurrentPw(''); setNewPw(''); setConfirmPw('')
     } catch (err: unknown) {

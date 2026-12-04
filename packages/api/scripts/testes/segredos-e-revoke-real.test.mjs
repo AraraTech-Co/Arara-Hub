@@ -53,7 +53,7 @@ beforeEach(async () => {
   H = {};
   for (const [id, [, m]] of Object.entries(PESSOAS)) {
     if (m) await p.appMembership.create({ data: { userId: id, appId: APP, role: m } });
-    H[id] = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: id, email: id + '@x.test' })) };
+    H[id] = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: id, email: id + '@x.test', sv: C.seloDaSenha((await p.user.findUnique({ where: { id: id } })).passwordHash) })) };
   }
   for (const [nome, scopes] of [['comum', C.appScopes(SLUG)], ['maquina', C.machineAppScopes(SLUG)]]) {
     const k = C.generateApiKey();

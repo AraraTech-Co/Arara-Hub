@@ -5,6 +5,7 @@ import {
   hashPassword,
   issueRefreshToken,
   rotateRefreshToken,
+  seloDaSenha,
   signAccessToken,
   verifyPassword,
 } from '../../lib/crypto.js'
@@ -53,7 +54,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       },
     })
 
-    const token = await signAccessToken({ sub: user.id, email: user.email })
+    const token = await signAccessToken({ sub: user.id, email: user.email, sv: seloDaSenha(user.passwordHash) })
     const refreshToken = await issueRefreshToken(app.prisma, user.id)
     const { roles, permissions } = await loadUserPermissions(app.prisma, user.id)
 
@@ -91,7 +92,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (!refreshToken) {
       return unauthorized(reply, 'Invalid credentials')
     }
-    const token = await signAccessToken({ sub: user.id, email: user.email })
+    // O selo sai do hash que foi conferido (o mesmo que emitirRefreshDoLogin conferiu sob a trava).
+    const token = await signAccessToken({ sub: user.id, email: user.email, sv: seloDaSenha(user.passwordHash) })
     const { roles, permissions } = await loadUserPermissions(app.prisma, user.id)
     const memberships = await app.prisma.appMembership.findMany({
       where: { userId: user.id },

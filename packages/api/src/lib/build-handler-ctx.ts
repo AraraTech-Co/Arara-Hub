@@ -183,7 +183,7 @@ export async function buildHandlerCtx(input: {
       const user = await input.prisma.user.findUnique({ where: { id: userId.trim() } })
       if (!user) throw new Error('users.setPassword: user not found')
       const passwordHash = await hashPassword(password)
-      await input.prisma.$transaction((tx) => gravarSenha(tx, user.id, passwordHash), TX_SENHA)
+      await input.prisma.$transaction((tx) => gravarSenha(tx, user.id, passwordHash, { encerrarSessoesDoPortal: true }), TX_SENHA)
       return { success: true as const }
     },
     async podeAgirSobre(alvoId: string) {

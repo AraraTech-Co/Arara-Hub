@@ -47,7 +47,7 @@ beforeEach(async () => {
   const conta = (id, papel) => p.user.create({ data: { id, email: id + '@x.test', passwordHash: hash0, roles: { create: [{ roleId: papeis[papel].id }] } } });
   await conta('u-admin', 'admin'); await conta('u-comum', 'user'); await conta('u-dev', 'developer');
   h = {};
-  for (const id of ['u-admin', 'u-comum', 'u-dev']) h[id] = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: id, email: id + '@x.test' })) };
+  for (const id of ['u-admin', 'u-comum', 'u-dev']) h[id] = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: id, email: id + '@x.test', sv: C.seloDaSenha((await p.user.findUnique({ where: { id: id } })).passwordHash) })) };
   chaves = {};
   for (const slug of ['portal-suporte', 'time-management', 'app-x']) {
     const app = await p.app.create({ data: { id: 'app-' + slug, slug, name: slug, ownerId: 'u-dev' } });
@@ -91,7 +91,10 @@ test('JWT: a própria pessoa e o admin global trocam; alheio não', async () => 
   assert.equal(await troca('u-dev', h['u-admin']), 200);
   assert.equal(await vale('u-dev', NOVA), true);
   assert.equal(await troca('nao-existe', h['u-admin']), 404);
-  assert.equal(await troca('u-comum', h['u-comum'], { password: 'curta' }), 400);
+  // A troca acima mudou o selo: o JWT de u-comum é emitido de novo, com a senha atual.
+  const comumAgora = { authorization: 'Bearer ' + (await C.signAccessToken({ sub: 'u-comum', email: 'u-comum@x.test', sv: C.seloDaSenha((await p.user.findUnique({ where: { id: 'u-comum' } })).passwordHash) })) };
+  assert.equal(await troca('u-comum', comumAgora, { password: 'curta' }), 400);
+  assert.equal(await vale('u-comum', NOVA), true);
 });
 test('sem credencial ou com credencial inválida: 401', async () => {
   for (const x of [{}, { 'x-api-key': 'nao' }, { authorization: 'Bearer nao' }]) assert.equal(await troca('u-comum', x), 401);
