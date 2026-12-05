@@ -56,9 +56,34 @@ export const ROTAS_SO_ADMIN: ReadonlyArray<readonly [string, string]> = [
   ['POST', '/equipe/membro/:id/senha'],
 ]
 
+/**
+ * Rotas que gravam ficha (Profile, onde mora o papel). Ficha de administrador
+ * geral só é alterada por ele mesmo ou por outro administrador geral.
+ * A 46 e a 51 conferem o admin no próprio handler; aqui ganham também o soAdmin,
+ * para a guarda da ficha rodar só depois dele.
+ */
+export const ROTAS_FICHA: ReadonlyArray<readonly [string, string]> = [
+  ['PATCH', '/equipe/membro/:id'],
+  ['POST', '/equipe/membro'],
+  ['POST', '/Profile'],
+  ['PATCH', '/Profile/:id'],
+  ['PUT', '/Profile/:id'],
+  ['DELETE', '/Profile/:id'],
+]
+
 const chave = (metodo: string, caminho: string) => `${metodo.toUpperCase()} ${caminho}`
 const SO_GESTOR = new Set(ROTAS_SO_GESTOR.map(([m, p]) => chave(m, p)))
 const SO_ADMIN = new Set(ROTAS_SO_ADMIN.map(([m, p]) => chave(m, p)))
+const FICHA = new Set(ROTAS_FICHA.map(([m, p]) => chave(m, p)))
+/** Rotas em que o corpo inteiro é gravado por cima da ficha: o `id` do corpo não pode trocar o dono. */
+const GRAVA_CORPO_NA_FICHA = new Set([chave('PATCH', '/Profile/:id'), chave('PUT', '/Profile/:id')])
+/** Rotas em que o `id` do corpo diz qual ficha é criada ou alterada. */
+const FICHA_PELO_CORPO = new Set([
+  chave('POST', '/equipe/membro'),
+  chave('POST', '/Profile'),
+  chave('PATCH', '/Profile/:id'),
+  chave('PUT', '/Profile/:id'),
+])
 
 function ehChaveDeApp(ctx: HandlerCtx): boolean {
   const u = ctx.user as { type?: unknown } | null | undefined
@@ -106,12 +131,67 @@ export function soAdmin(handler: AppRouteHandler): AppRouteHandler {
   return soPapeis(PAPEIS_DE_ADMIN, 'Só o admin do CRM pode fazer isso.', handler)
 }
 
+const textoNaoVazio = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null)
+
+/**
+ * Ficha de administrador geral: só ele mesmo ou outro administrador geral.
+ * Decide por TODOS os ids que a gravação alcança: o `:id`, o `id` do corpo e o
+ * `data.id` das linhas que esses dois carregam (a camada acha a linha pela chave
+ * antes do `data.id`). Nos PATCH/PUT genéricos, o `id` do corpo não muda o dono.
+ */
+export function fichaDeAdminGlobal(rota: string, handler: AppRouteHandler): AppRouteHandler {
+  return async (ctx) => {
+    const uid = idDaPessoa(ctx)
+    if (!uid) return ctx.reply.status(401).send({ error: 'Auth necessaria' })
+    const corpo = ctx.body && typeof ctx.body === 'object' ? (ctx.body as Record<string, unknown>) : {}
+    const Profile = ctx.models.Profile
+    const ehAdminGlobal = ctx.users?.ehAdminGlobal
+    if (!Profile || typeof ehAdminGlobal !== 'function') {
+      return ctx.reply.status(503).send({ error: 'Não foi possível conferir a ficha. Tente de novo.' })
+    }
+    const ids = new Set<string>()
+    try {
+      const peloCaminho = textoNaoVazio((ctx.params as Record<string, unknown> | undefined)?.id)
+      if (peloCaminho) {
+        ids.add(peloCaminho)
+        const linha = (await Profile.findById(peloCaminho)) as { id?: unknown } | null
+        const dono = textoNaoVazio(linha?.id)
+        if (dono) ids.add(dono)
+        if (linha && GRAVA_CORPO_NA_FICHA.has(rota) && corpo.id !== undefined && corpo.id !== dono) {
+          return ctx.reply.status(400).send({ error: 'A ficha não muda de dono.' })
+        }
+      }
+      const peloCorpo = FICHA_PELO_CORPO.has(rota) ? textoNaoVazio(corpo.id) : null
+      if (peloCorpo) {
+        ids.add(peloCorpo)
+        const linha = (await Profile.findById(peloCorpo)) as { id?: unknown } | null
+        const dono = textoNaoVazio(linha?.id)
+        if (dono) ids.add(dono)
+      }
+      ids.delete(uid)
+      if (ids.size > 0 && !(await ehAdminGlobal(uid))) {
+        for (const id of ids) {
+          if (await ehAdminGlobal(id)) {
+            return ctx.reply.status(403).send({ error: 'Só um administrador geral altera a ficha de outro administrador geral.' })
+          }
+        }
+      }
+    } catch {
+      return ctx.reply.status(503).send({ error: 'Não foi possível conferir a ficha. Tente de novo.' })
+    }
+    return handler(ctx)
+  }
+}
+
 export function aplicarGuardasDePermissao(rotas: StaticRoute[]): StaticRoute[] {
   return rotas.map((r) => {
     if (METODOS_DE_LEITURA.has(r.method.toUpperCase())) return r
+    const rota = chave(r.method, r.path)
     let handler = r.handler
-    if (SO_GESTOR.has(chave(r.method, r.path))) handler = soGestor(handler)
-    if (SO_ADMIN.has(chave(r.method, r.path))) handler = soAdmin(handler)
+    // A guarda da ficha fica por dentro do soAdmin: quem não é admin recebe a recusa de sempre.
+    if (FICHA.has(rota)) handler = fichaDeAdminGlobal(rota, handler)
+    if (SO_GESTOR.has(rota)) handler = soGestor(handler)
+    if (SO_ADMIN.has(rota) || FICHA.has(rota)) handler = soAdmin(handler)
     handler = semGravacaoPorChave(handler)
     return { ...r, handler }
   })
