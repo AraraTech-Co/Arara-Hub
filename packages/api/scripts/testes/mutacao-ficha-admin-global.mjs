@@ -5,6 +5,9 @@
 // Sem mutante, de propósito:
 // - `ids.delete(uid)`: sem ele, o id de quem pede entra no laço e é conferido; quem pede que não é
 //   admin global não recusa a si mesmo, e quem é admin global já passou antes. Só poupa leituras.
+// - PATCH/PUT /Profile/:id em FICHA_PELO_CORPO (ficam no conjunto de propósito): com a linha
+//   carregada, `id` do corpo diferente do dono já é 400; igual ao dono, não entra id novo; sem
+//   linha, o update dá 404 sem gravar.
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
@@ -17,7 +20,7 @@ function roda() {
 const aplica = (s, de, para) => (s.split(de).length === 2 ? s.replace(de, () => para) : null);
 const ENVOLVE = '    if (FICHA.has(rota)) handler = fichaDeAdminGlobal(rota, handler)\n';
 const SO_ADMIN_LINHA = '    if (SO_ADMIN.has(rota) || FICHA.has(rota)) handler = soAdmin(handler)\n';
-// Total exato: 121 da matriz + 12 sombras + 1 contraste + 3 ehAdminGlobal + 3 guarda + 1 sentinela.
+// Total exato: 121 da matriz + 12 de dono da ficha + 1 contraste + 3 ehAdminGlobal + 3 guarda + 1 sentinela.
 const TOTAL = 141;
 const M = [
   ['sem a guarda da ficha', [[GP, ENVOLVE, '']]],

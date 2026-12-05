@@ -136,8 +136,8 @@ for (const [rota, chamarRota] of Object.entries(ROTAS)) {
   }
 }
 
-// ── Ataques de sombra ──
-const SOMBRAS = [
+// ── Dono da ficha e id do corpo ──
+const DONO_DA_FICHA = [
   ['PATCH na própria ficha (pk) com id de G', 'A', 'PATCH', () => `/Profile/${pk.A}`, { id: 'G', role: 'leitura' }, 400, /não muda de dono/],
   ['PUT na própria ficha (pk) com id de G', 'A', 'PUT', () => `/Profile/${pk.A}`, { id: 'G', role: 'leitura' }, 400, /não muda de dono/],
   ['PATCH na própria ficha (conta) com id de G', 'A', 'PATCH', () => '/Profile/A', { id: 'G', role: 'leitura' }, 400, /não muda de dono/],
@@ -151,23 +151,23 @@ const SOMBRAS = [
   ['POST /equipe/membro para admin global sem ficha', 'A', 'POST', () => '/equipe/membro', { id: 'GN', role: 'leitura' }, 403, /Só um administrador geral/],
   ['DELETE pelo pk da linha de G', 'A', 'DELETE', () => `/Profile/${pk.G}`, undefined, 403, /Só um administrador geral/],
 ];
-for (const [nome, quem, metodo, url, corpo, status, frase] of SOMBRAS) {
-  test(`sombra: ${nome} → ${status}`, async () => {
+for (const [nome, quem, metodo, url, corpo, status, frase] of DONO_DA_FICHA) {
+  test(`dono da ficha: ${nome} → ${status}`, async () => {
     const antes = await fichas();
     await recusa(await chamar(metodo, url(), jwt[quem], typeof corpo === 'function' ? corpo() : corpo), status, frase, antes);
   });
 }
-test('contraste das sombras: o mesmo id da ficha passa, e conta comum entra pela 51', async () => {
+test('dono da ficha, contraste: o mesmo id da ficha passa, e conta comum entra pela 51', async () => {
   let r = await chamar('PATCH', `/Profile/${pk.C}`, jwt.A, { id: 'C', role: 'gerente' });
   assert.equal(r.s, 200, JSON.stringify(r.b));
   assert.equal(await papelVisto('C'), 'gerente');
   r = await chamar('POST', '/equipe/membro', jwt.A, { id: 'N', role: 'vendedor', email: 'n@x.test', name: 'N' });
   assert.equal(r.s, 200, JSON.stringify(r.b));
   assert.equal(await linhasComId('N'), 1);
-  // e o ataque, sem a guarda, de fato criaria a sombra: o admin global grava a dele mesmo
+  // contraste: quando a gravação é permitida (admin global), a segunda ficha de fato aparece
   r = await chamar('POST', '/Profile', jwt.G2, { id: 'G', role: 'leitura' });
   assert.equal(r.s, 201, JSON.stringify(r.b));
-  assert.equal(await linhasComId('G'), 2, 'a sombra existe quando a gravação passa');
+  assert.equal(await linhasComId('G'), 2, 'a segunda ficha aparece quando a gravação é permitida');
 });
 
 // ── ehAdminGlobal ──
