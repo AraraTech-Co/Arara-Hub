@@ -166,8 +166,10 @@ const G = await importarTela(REL)
   // Sem isto o item voltaria a ter a porta antiga embutida na própria linha.
   ok('o-item-nao-tem-mais-porta-propria',
     !!linha && !linha.includes('minLevel') && !linha.includes('grant:'), linha)
+  // O filtro do menu mora em menu-visivel.ts, e o menu o usa.
   ok('o-filtro-honra-a-regra-propria',
-    semComentario.includes('if (item.pode) return item.pode('), null)
+    semComentarios('_components/admin/menu-visivel.ts').includes('if (item.pode) return item.pode(')
+    && semComentario.includes('itemVisivel(item, role, grants)'), null)
   ok('o-menu-importa-a-regra-do-catalogo',
     semComentario.includes("canVerProjetos") && semComentario.includes("auth/feature-grants"), null)
 
