@@ -62,11 +62,10 @@ import { useWaSinal } from '@/hooks/use-wa-sinal'
 import { NotificationBell } from '@/components/notifications/notification-bell'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 import type { SystemAccessLevel } from '@/lib/auth/types'
-import { verify } from '@/lib/auth'
+import { itemVisivel, grupoVisivel } from './menu-visivel'
 import { canVerProjetos, type FeatureGrant } from '@/lib/auth/feature-grants'
-import { useAuth } from '@/lib/arara/AuthProvider'
+import { useNivelDoPortal } from '@/hooks/use-nivel-do-portal'
 import { clearAuth } from '@/lib/arara/auth-storage'
-import { api } from '@/lib/api/client'
 
 type AccessLevel = SystemAccessLevel
 
@@ -320,18 +319,10 @@ function NavGroup({
     if (hasActive) setOpen(true)
   }, [pathname, group.items])
 
-  const visibleItems = group.items.filter(item => {
-    if (item.hidden) return false
-    // Visível por NÍVEL ou por GRANT — o grant libera individualmente uma função
-    // que o nível não daria (ex.: editor de fluxo para um developer).
-    // Regra própria manda: existe para o item cuja porta não cabe no par
-    // nível+grant. Sem ela, vale o de sempre — nível OU grant.
-    if (item.pode) return item.pode({ role: role || 'user', featureGrants: grants })
-    const byLevel = !item.minLevel || (!!role && verify(item.minLevel, { role }))
-    const byGrant = !!item.grant && grants.includes(item.grant)
-    if (!byLevel && !byGrant) return false
-    return true
-  })
+  // Visível por NÍVEL ou por GRANT — o grant libera individualmente uma função
+  // que o nível não daria (ex.: editor de fluxo para um developer). A regra
+  // mora em menu-visivel.ts.
+  const visibleItems = group.items.filter(item => itemVisivel(item, role, grants))
 
   if (visibleItems.length === 0) return null
 
@@ -401,10 +392,7 @@ function SidebarContent({
     window.location.href = '/auth/login'
   }
 
-  const visibleGroups = NAV_GROUPS.filter(group => {
-    if (group.minLevel && (!role || !verify(group.minLevel, { role }))) return false
-    return true
-  })
+  const visibleGroups = NAV_GROUPS.filter(group => grupoVisivel(group, role))
 
   function getRoleLabel(r: AccessLevel | null) {
     if (!r) return 'Painel Admin'
@@ -550,54 +538,9 @@ export function AdminSidebar({
   onToggle?: () => void
 }) {
   const pathname = usePathname()
-  const { user } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [role, setRole] = useState<AccessLevel | null>(null)
-  const [grants, setGrants] = useState<string[]>([])
-
-  // Nível do portal vem do Profile (master/admin/developer); fallback = roles da platform JWT.
-  useEffect(() => {
-    let active = true
-
-    function fromPlatformRoles(): AccessLevel | null {
-      const roles = user?.roles || []
-      if (roles.includes('master')) return 'master'
-      if (roles.includes('admin')) return 'admin'
-      if (roles.includes('developer')) return 'developer'
-      if (roles.length) return 'user'
-      return null
-    }
-
-    setRole(fromPlatformRoles())
-
-    if (!user?.id && !user?.email) return () => { active = false }
-
-    api
-      .get<{ data?: Array<Record<string, unknown>>; count?: number } | Array<Record<string, unknown>>>(
-        '/api/profiles',
-      )
-      .then((res) => {
-        if (!active) return
-        const rows = Array.isArray(res) ? res : res?.data || []
-        const mine =
-          rows.find((p) => p.id === user?.id) ||
-          rows.find((p) => String(p.email || '').toLowerCase() === String(user?.email || '').toLowerCase())
-        if (!mine) return
-        const profileRole = String(mine.role || '') as AccessLevel
-        if (['master', 'admin', 'developer', 'user'].includes(profileRole)) {
-          setRole(profileRole)
-        }
-        const fg = mine.feature_grants ?? mine.featureGrants
-        if (Array.isArray(fg)) setGrants(fg.map(String))
-      })
-      .catch(() => {
-        /* mantém fallback da platform */
-      })
-
-    return () => {
-      active = false
-    }
-  }, [user?.id, user?.email, user?.roles])
+  // Nível e grants pelo Profile do portal; a sessão é só a reserva (use-nivel-do-portal).
+  const { nivel: role, grants } = useNivelDoPortal()
 
   return (
     <>
