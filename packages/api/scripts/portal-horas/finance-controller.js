@@ -14,11 +14,12 @@ async function handler(ctx) {
   const MONTHLY_REFERENCE_HOURS = 168;
   // CLT: carga fixa de 200 h/mês — é a meta e o divisor do valor hora.
   const CLT_MONTHLY_HOURS = 200;
-  // PJ a partir de nov/2026: a base é paga pelas horas normais aprovadas, sem
-  // teto na meta. PJ mensal: salário × horas normais ÷ meta do mês (dias úteis
-  // × 8), então quem cumpre a meta recebe o salário cheio. PJ por hora: horas
-  // normais × valor hora cadastrado. Antes disso, e para CLT sempre, a base é
-  // o salário mensal cadastrado.
+  // PJ a partir de nov/2026: todo PJ é pago por hora. A base é horas normais
+  // aprovadas × valor hora, sem teto na meta. O valor hora é arredondado em
+  // centavos (salário ÷ 168 → 2.400 ÷ 168 = 14,29, ou o valor hora cadastrado)
+  // e vale para a base, a hora extra, o atendimento e a prontidão. Antes
+  // disso, e para CLT sempre, a base é o salário mensal cadastrado e o valor
+  // hora é o exato.
   const PJ_POR_HORAS_DESDE = '2026-11';
 
   function pad2(n) {
@@ -125,6 +126,12 @@ async function handler(ctx) {
       return { num: monthlyCents, den: 100n * divisor, origin, pending: inconsistent };
     }
     return { num: 0n, den: 1n, origin, pending: inconsistent };
+  }
+  // Valor hora arredondado em centavos (meio para cima), mantendo origem e aviso.
+  function emCentavos(rate) {
+    if (rate.num === 0n) return rate;
+    const c = (2n * rate.num * 100n + rate.den) / (2n * rate.den);
+    return { ...rate, num: c, den: 100n };
   }
   function rubricaCents(minutes, rate, fnum, fden) {
     if (minutes <= 0 || rate.num === 0n) return 0n;
@@ -516,27 +523,20 @@ async function handler(ctx) {
     const pendingAgg = aggregateMinutes(pending);
     const byType = approvedAgg.byType;
     const normalMinutes = byType[HOUR_TYPES.NORMAL] || 0;
-    const rate = resolveRate(u);
+    const pjPorHoras = !isClt(u) && month >= PJ_POR_HORAS_DESDE;
+    const rate = pjPorHoras ? emCentavos(resolveRate(u)) : resolveRate(u);
     const cct = usaCct(u, month);
     const inc = cct
       ? computeCct(approvedAgg.valid, rate, feriados)
       : computeIncremental(byType, rate);
-    const pjPorHoras = !isClt(u) && month >= PJ_POR_HORAS_DESDE;
-    // Valor da hora da base do PJ: salário ÷ meta do mês para o mensal; o
-    // valor hora cadastrado para quem é por hora.
-    const pjMensal = rate.den === 100n * BigInt(MONTHLY_REFERENCE_HOURS);
-    const rateBasePj =
-      pjMensal && workingDays > 0
-        ? { num: rate.num, den: 100n * BigInt(workingDays * 8) }
-        : rate;
     const pendingNormalMinutes = pendingAgg.byType[HOUR_TYPES.NORMAL] || 0;
     const pendingCents =
       (cct
         ? computeCct(pendingAgg.valid, rate, feriados).incCents
         : computeIncremental(pendingAgg.byType, rate).incCents) +
-      (pjPorHoras ? rubricaCents(pendingNormalMinutes, rateBasePj, 1n, 1n) : 0n);
+      (pjPorHoras ? rubricaCents(pendingNormalMinutes, rate, 1n, 1n) : 0n);
     const baseCents = pjPorHoras
-      ? rubricaCents(normalMinutes, rateBasePj, 1n, 1n)
+      ? rubricaCents(normalMinutes, rate, 1n, 1n)
       : toCents(pick(u, 'monthly_rate', 'monthlyRate'));
     const totalCents = baseCents + inc.incCents;
     const rb = inc.rubricas;

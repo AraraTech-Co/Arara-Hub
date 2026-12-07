@@ -1,5 +1,7 @@
-// PJ a partir de nov/2026: base pelas horas normais aprovadas, sem teto na
-// meta. PJ mensal: salário × horas ÷ meta do mês; PJ por hora: horas × valor hora. Antes disso, e para CLT sempre, base = salário mensal.
+// PJ a partir de nov/2026: todo PJ é pago por hora. Base = horas normais
+// aprovadas × valor hora arredondado em centavos (2.400 ÷ 168 → 14,29), sem
+// teto na meta; o mesmo valor hora vale para extra, atendimento e prontidão.
+// Antes disso, e para CLT sempre, base = salário mensal e valor hora exato.
 // Handler do Financeiro carregado do routes.generated.ts. Massa SINTÉTICA.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,23 +44,62 @@ async function fin(mes, lancamentos, feriados = []) {
   return { linha, totals: r.body.totals };
 }
 
-test('PJ mensal em novembro: base = horas normais × salário ÷ 168 (118,5 h → R$ 1.692,86)', async () => {
-  const { linha } = await fin('2026-11', normais('pjm', '2026-11', 7110));
+// Novembro/2026 com os feriados de 02/11 e 20/11: 19 dias úteis, meta de 152 h.
+const FERIADOS_NOV = ['2026-11-02', '2026-11-20'];
+
+test('PJ mensal: base = horas normais × 14,29 (118,5 h → R$ 1.693,37), a meta não muda a conta', async () => {
+  const { linha } = await fin('2026-11', normais('pjm', '2026-11', 7110), FERIADOS_NOV);
   const l = linha('pjm');
   assert.equal(l.normalHours, 118.5);
-  assert.equal(l.basePayment, 1692.86); // 7110 min × 2400 ÷ (168 × 60) = 1692,857…
-  assert.equal(l.totalCost, 1692.86);
+  assert.equal(l.expectedHours, 152);
+  assert.equal(l.basePayment, 1693.37); // 118,5 × 14,29 = 1693,365 → meio para cima
+  assert.equal(l.totalCost, 1693.37);
   assert.equal(l.basePorHoras, true);
   assert.equal(l.monthlyRate, 2400); // o salário cadastrado continua informado
+  assert.equal(l.referenceHourlyRate, 14.29);
+});
+
+test('PJ que cumpre a meta de um mês curto recebe as horas, não o salário cheio', async () => {
+  const { linha } = await fin('2026-11', normais('pjm', '2026-11', 152 * 60), FERIADOS_NOV);
+  assert.equal(linha('pjm').basePayment, 2172.08); // 152 × 14,29
 });
 
 test('PJ acima da meta recebe todas as horas (sem teto)', async () => {
-  const { linha } = await fin('2026-11', normais('pjm', '2026-11', 180 * 60));
-  assert.equal(linha('pjm').basePayment, 2571.43); // 180 × 14,2857…
+  const { linha } = await fin('2026-12', normais('pjm', '2026-12', 184 * 60));
+  assert.equal(linha('pjm').expectedHours, 184);
+  assert.equal(linha('pjm').basePayment, 2629.36); // 184 × 14,29
+  const acima = await fin('2026-11', normais('pjm', '2026-11', 180 * 60), FERIADOS_NOV);
+  assert.equal(acima.linha('pjm').basePayment, 2572.2); // 180 × 14,29
+});
+
+test('plantão como o do Alexandre: prontidão a 30% na janela inteira e atendimento a 100% por cima', async () => {
+  const bip = (id, tipo, date, ini, fim, min) => ({ id, user_id: 'pjm', date, start_time: ini, end_time: fim, hour_type: tipo, duration_minutes: min, status: 'APPROVED' });
+  const l = [
+    ...normais('pjm', '2026-11', 7110),
+    bip('s1', 'BIP_STANDBY', '2026-11-22', '08:00', '22:00', 840),
+    bip('a1', 'BIP_ATTENDANCE', '2026-11-22', '08:00', '14:51', 411),
+  ];
+  const { linha } = await fin('2026-11', l, FERIADOS_NOV);
+  const p = linha('pjm');
+  assert.equal(p.standbyMinutes, 840);
+  assert.equal(p.attendanceMinutes, 411);
+  // 14 h × 14,29 × 0,3 = 60,018 → 60,02; 411 min × 14,29 ÷ 60 = 97,886… → 97,89
+  assert.equal(p.totalCost, Math.round((1693.37 + 60.02 + 97.89) * 100) / 100);
+});
+
+test('mês inteiro do Alexandre: 108 h de prontidão e 26h47 de atendimento', async () => {
+  const l = [
+    ...normais('pjm', '2026-11', 7110),
+    { id: 's', user_id: 'pjm', date: '2026-11-01', hour_type: 'BIP_STANDBY', duration_minutes: 6480, status: 'APPROVED' },
+    { id: 'a', user_id: 'pjm', date: '2026-11-01', hour_type: 'BIP_ATTENDANCE', duration_minutes: 1607, status: 'APPROVED' },
+  ];
+  const { linha } = await fin('2026-11', l, FERIADOS_NOV);
+  // 1693,37 + 382,73 (1607 min × 14,29 ÷ 60) + 463,00 (108 × 14,29 × 0,3)
+  assert.equal(linha('pjm').totalCost, 2539.1);
 });
 
 test('PJ por hora: base = horas normais × valor hora cadastrado', async () => {
-  const { linha } = await fin('2026-11', normais('pjh', '2026-11', 600));
+  const { linha } = await fin('2026-11', normais('pjh', '2026-11', 600), FERIADOS_NOV);
   assert.equal(linha('pjh').basePayment, 400);
   assert.equal(linha('pjh').totalCost, 400);
 });
@@ -68,10 +109,15 @@ test('PJ sem nenhuma hora normal no mês: base zero', async () => {
   assert.equal(linha('pjm').basePayment, 0);
 });
 
-test('antes de novembro/2026 o PJ segue com o salário mensal', async () => {
-  const { linha } = await fin('2026-10', normais('pjm', '2026-10', 7110));
+test('antes de novembro/2026 o PJ segue com o salário mensal e o valor hora exato', async () => {
+  const l = [
+    ...normais('pjm', '2026-10', 7110),
+    { id: 's', user_id: 'pjm', date: '2026-10-01', hour_type: 'BIP_STANDBY', duration_minutes: 6480, status: 'APPROVED' },
+  ];
+  const { linha } = await fin('2026-10', l);
   assert.equal(linha('pjm').basePayment, 2400);
   assert.equal(linha('pjm').basePorHoras, false);
+  assert.equal(linha('pjm').totalCost, 2862.86); // prontidão 108 × 2400 ÷ 168 × 0,3 = 462,857…
 });
 
 test('CLT segue com o salário mensal, com qualquer quantidade de horas', async () => {
@@ -81,65 +127,31 @@ test('CLT segue com o salário mensal, com qualquer quantidade de horas', async 
 });
 
 test('hora normal pendente do PJ entra no custo pendente, não na base', async () => {
-  const l = [...normais('pjm', '2026-11', 600), normal('pend', 'pjm', '2026-11-20', 120, 'PENDING')];
-  const { linha } = await fin('2026-11', l);
-  assert.equal(linha('pjm').basePayment, 142.86); // 600 min
-  assert.equal(linha('pjm').pendingIncrementalCost, 28.57); // 120 min × 14,2857…
+  const l = [...normais('pjm', '2026-11', 600), normal('pend', 'pjm', '2026-11-25', 120, 'PENDING')];
+  const { linha } = await fin('2026-11', l, FERIADOS_NOV);
+  assert.equal(linha('pjm').basePayment, 142.9); // 10 × 14,29
+  assert.equal(linha('pjm').pendingIncrementalCost, 28.58); // 2 × 14,29
 });
 
 test('totais somam a base paga de cada um', async () => {
   const { totals } = await fin('2026-11', [...normais('pjm', '2026-11', 7110), ...normais('pjh', '2026-11', 600)]);
-  assert.equal(totals.basePayment, 1692.86 + 400 + 6000);
-  assert.equal(totals.totalCost, 1692.86 + 400 + 6000);
+  assert.equal(totals.basePayment, Math.round((1693.37 + 400 + 6000) * 100) / 100);
+  assert.equal(totals.totalCost, totals.basePayment);
 });
 
-test('hora extra do PJ não entra na base: vai só no incremental', async () => {
-  const l = [...normais('pjm', '2026-11', 600), { id: 'ex', user_id: 'pjm', date: '2026-11-21', start_time: '18:00', end_time: '20:00', hour_type: 'EXTRA', duration_minutes: 120, status: 'APPROVED' }];
-  const { linha } = await fin('2026-11', l);
-  const p = linha('pjm');
-  assert.equal(p.basePayment, 142.86); // só as 10 h normais
-  assert.ok(p.incrementalTotal > 0);
-  assert.equal(p.totalCost, Math.round((p.basePayment + p.incrementalTotal) * 100) / 100);
-});
-
-// Novembro/2026 com os feriados de 02/11 e 20/11: 19 dias úteis, meta de 152 h.
-const FERIADOS_NOV = ['2026-11-02', '2026-11-20'];
-
-test('PJ mensal: base proporcional à meta do mês (118,5 h de 152 h → R$ 1.871,05)', async () => {
-  const { linha } = await fin('2026-11', normais('pjm', '2026-11', 7110), FERIADOS_NOV);
-  const l = linha('pjm');
-  assert.equal(l.expectedHours, 152);
-  assert.equal(l.basePayment, 1871.05); // 2400 × 118,5 ÷ 152 = 1871,052…
-});
-
-test('PJ mensal que cumpre a meta recebe o salário cheio, em mês curto ou longo', async () => {
-  const curto = await fin('2026-11', normais('pjm', '2026-11', 152 * 60), FERIADOS_NOV);
-  assert.equal(curto.linha('pjm').basePayment, 2400);
-  const longo = await fin('2026-12', normais('pjm', '2026-12', 23 * 8 * 60)); // dez/2026: 23 dias úteis
-  assert.equal(longo.linha('pjm').expectedHours, 184);
-  assert.equal(longo.linha('pjm').basePayment, 2400);
-});
-
-test('PJ mensal acima da meta recebe a proporção acima do salário (sem teto)', async () => {
-  const { linha } = await fin('2026-11', normais('pjm', '2026-11', 180 * 60), FERIADOS_NOV);
-  assert.equal(linha('pjm').basePayment, 2842.11); // 2400 × 180 ÷ 152
-});
-
-test('hora normal pendente do PJ mensal: proporcional à meta, no custo pendente', async () => {
-  const l = [...normais('pjm', '2026-11', 600), normal('pend', 'pjm', '2026-11-25', 120, 'PENDING')];
-  const { linha } = await fin('2026-11', l, FERIADOS_NOV);
-  assert.equal(linha('pjm').basePayment, 157.89); // 2400 × 10 ÷ 152
-  assert.equal(linha('pjm').pendingIncrementalCost, 31.58); // 2400 × 2 ÷ 152
-});
-
-test('PJ por hora não depende da meta', async () => {
-  const { linha } = await fin('2026-11', normais('pjh', '2026-11', 600), FERIADOS_NOV);
-  assert.equal(linha('pjh').basePayment, 400);
-});
-
-test('o valor hora de referência e as extras do PJ continuam pelo salário ÷ 168', async () => {
+test('hora extra do PJ não entra na base: vai no incremental pelo mesmo 14,29', async () => {
   const l = [...normais('pjm', '2026-11', 600), { id: 'ex', user_id: 'pjm', date: '2026-11-21', start_time: '18:00', end_time: '19:00', hour_type: 'EXTRA', duration_minutes: 60, status: 'APPROVED' }];
   const { linha } = await fin('2026-11', l, FERIADOS_NOV);
-  assert.equal(linha('pjm').referenceHourlyRate, 14.29);
-  assert.equal(linha('pjm').basePayment, 157.89);
+  const p = linha('pjm');
+  assert.equal(p.basePayment, 142.9);
+  assert.equal(p.incrementalTotal, 14.29);
+  assert.equal(p.totalCost, 157.19);
+});
+
+test('salário que não divide em centavos: 5.200 ÷ 168 = 30,952… → 30,95', async () => {
+  const perfis = [{ id: 'e', role: 'user', email: 'e@x', contract_type: 'PJ', rate_type: 'monthly', monthly_rate: 5200 }];
+  const r = await financeiro(contexto({ query: { month: '2026-11' }, models: { StaffProfile: tabela(perfis), HourEntries: tabela(normais('e', '2026-11', 152 * 60)), Holidays: tabela([]) } }));
+  const l = r.body.rows.find((x) => x.userId === 'e');
+  assert.equal(l.referenceHourlyRate, 30.95);
+  assert.equal(l.basePayment, 4704.4); // 152 × 30,95 (com o valor exato daria 4.704,76)
 });
