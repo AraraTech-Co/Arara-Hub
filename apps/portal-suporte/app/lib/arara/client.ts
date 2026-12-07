@@ -230,6 +230,27 @@ export const arara = {
       auth: 'jwt',
     }),
 
+  /** Membros de um app na plataforma. Só com o login da pessoa: dono do app ou admin nele. */
+  membrosDoApp: (slug: string) =>
+    request<{ members: { userId: string; email: string; name: string | null; role: string }[] }>(
+      `/v1/apps/${encodeURIComponent(slug)}/members`,
+      { auth: 'jwt' },
+    ),
+
+  /** Dá acesso a um app (upsert: regravar troca o papel de quem já é membro). */
+  darAcessoAoApp: (slug: string, userId: string, role: string) =>
+    request<{ member: { userId: string; role: string } }>(`/v1/apps/${encodeURIComponent(slug)}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ userId, role }),
+      auth: 'jwt',
+    }),
+
+  tirarAcessoDoApp: (slug: string, userId: string) =>
+    request<{ success: boolean }>(
+      `/v1/apps/${encodeURIComponent(slug)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE', auth: 'jwt' },
+    ),
+
   bindAppKey: (slug: string, rawKey: string) => {
     setAppApiKey(slug, rawKey)
   },
