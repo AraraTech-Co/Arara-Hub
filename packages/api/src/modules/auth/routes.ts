@@ -40,8 +40,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return reply.status(409).send({ error: 'Email already registered' })
     }
 
-    const developerRole = await app.prisma.role.findUnique({ where: { name: 'developer' } })
-    if (!developerRole) {
+    // Conta nova nasce `user`, que não tem permissão nenhuma na plataforma. O
+    // acesso a cada app vem da membership e do Profile dele, não deste papel.
+    const papelInicial = await app.prisma.role.findUnique({ where: { name: 'user' } })
+    if (!papelInicial) {
       return reply.status(500).send({ error: 'Roles not seeded' })
     }
 
@@ -50,7 +52,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         email: email.toLowerCase(),
         name: name ?? null,
         passwordHash: await hashPassword(password),
-        roles: { create: [{ roleId: developerRole.id }] },
+        roles: { create: [{ roleId: papelInicial.id }] },
       },
     })
 
