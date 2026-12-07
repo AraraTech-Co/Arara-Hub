@@ -42,6 +42,7 @@ import { avisoDaDesativacao } from '@/lib/membro-desativado'
 import { FEATURE_GRANTS } from '@/lib/auth/feature-grants'
 import { useAuth } from '@/lib/arara/AuthProvider'
 import { AdicionarMembroDialog } from './adicionar-membro-dialog'
+import { AcessoFaturamentoCampo } from './acesso-faturamento-campo'
 
 interface Company {
   id: string
@@ -1013,6 +1014,11 @@ export function UsersManager({ audience }: Props) {
               <Label>Expira em (opcional)</Label>
               <Input type="date" value={editExpiresAt} onChange={(e) => setEditExpiresAt(e.target.value)} />
             </div>
+            {/* Acesso ao app Faturamento na plataforma: grava na hora, fora do
+                Salvar. Só aparece para quem administra o app (ver o componente). */}
+            {isTeam && editUser && (
+              <AcessoFaturamentoCampo membroId={editUser.id} ativo={editUser.active} />
+            )}
             {isMaster && (
             <div className="space-y-1.5">
               <Label>Permissões extras</Label>
