@@ -27,6 +27,17 @@ export async function ehAdminGlobal(prisma: Leitor, userId: string): Promise<boo
 }
 
 /**
+ * Para guardas de app: a pessoa (id da plataforma, nunca o PK de um registro)
+ * é admin global? Argumento que não é string não vazia conta como protegido.
+ * Erro de leitura PROPAGA: quem chama recusa sem gravar. Devolver `true` aqui
+ * abriria a porta quando a pergunta é sobre quem pede.
+ */
+export async function ehAdminGlobalParaGuarda(prisma: Leitor, userId: unknown): Promise<boolean> {
+  if (typeof userId !== 'string' || !userId.trim()) return true
+  return ehAdminGlobal(prisma, userId.trim())
+}
+
+/**
  * Quem pede pode redefinir a senha ou o telefone do alvo? Só leitura; qualquer
  * erro recusa.
  *

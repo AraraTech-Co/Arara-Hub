@@ -5,7 +5,7 @@ import { hashPassword } from './crypto.js'
 import { gravarSenha, TX_SENHA } from './gravar-senha.js'
 import { pedirCodigo, redefinirComCodigo } from './recuperacao-senha.js'
 import { changeOwnPassword } from './change-password.js'
-import { podeAgirSobre, podeGravarTelefone, quemPedeDe } from './pode-agir-sobre.js'
+import { ehAdminGlobalParaGuarda, podeAgirSobre, podeGravarTelefone, quemPedeDe } from './pode-agir-sobre.js'
 import type { ModelApi } from './models.js'
 import { createNotification, serializeNotification } from './notifications.js'
 import { sandboxFetch, type SandboxFetchInit } from './sandbox-fetch.js'
@@ -191,6 +191,9 @@ export async function buildHandlerCtx(input: {
     },
     async podeGravarTelefone(alvoId: string) {
       return podeGravarTelefone(input.prisma, quemPede, appQueChama, alvoId)
+    },
+    async ehAdminGlobal(userId: string) {
+      return ehAdminGlobalParaGuarda(input.prisma, userId)
     },
     async changeOwnPassword(args: {
       userId: string
