@@ -26,6 +26,7 @@ function num2(value) {
 }
 
 const SUM_FIELDS = [
+  'basePayment',
   'normalHours',
   'extraAndAttendanceHours',
   'extraAndAttendanceValue',
@@ -106,6 +107,7 @@ export default function CsvExports() {
       { header: t('csvExports.colEmail', { defaultValue: 'E-mail' }), value: (r) => r.email || '' },
       { header: t('finance.col.squad'), value: (r) => r.squad || '' },
       { header: t('finance.col.monthlyRate'), value: (r) => num2(r.monthlyRate) },
+      { header: t('finance.col.basePayment', { defaultValue: 'Base paga (R$)' }), value: (r) => num2(r.basePayment) },
       { header: t('finance.col.hourlyRef'), value: (r) => num2(r.referenceHourlyRate) },
       { header: t('finance.col.expectedHours'), value: (r) => num2(r.expectedHours) },
       has.has('normal') && {

@@ -89,3 +89,14 @@ test('a linha de totais soma minutos e valores das pessoas com CCT; as sem CCT c
   assert.equal(t.he100TotalMin, 430);
   assert.equal(t.he100TotalValue, 430.02);
 });
+
+import { applySummaryGroups } from './csv-export.js';
+
+test('com um grupo desmarcado, o custo total usa a base paga (PJ pelas horas), não o salário', () => {
+  const pj = { monthlyRate: 2400, basePayment: 1692.86, extraAndAttendanceHours: 2, extraAndAttendanceValue: 100, standbyAndBackupHours: 10, standbyAndBackupValue: 50, totalCost: 1842.86 };
+  assert.equal(applySummaryGroups(pj, ['normal', 'extraAtt']).totalCost, 1792.86);
+  const clt = { monthlyRate: 6000, basePayment: 6000, extraAndAttendanceValue: 10, standbyAndBackupValue: 5 };
+  assert.equal(applySummaryGroups(clt, ['normal']).totalCost, 6000);
+  // linha antiga sem basePayment: cai no salário
+  assert.equal(applySummaryGroups({ monthlyRate: 3000, extraAndAttendanceValue: 1 }, ['extraAtt']).totalCost, 3001);
+});

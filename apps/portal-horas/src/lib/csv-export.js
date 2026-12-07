@@ -87,7 +87,8 @@ export function applySummaryGroups(row, groups) {
     ...row,
     incrementalHours: round2(extraH + standbyH),
     incrementalTotal,
-    totalCost: round2((Number(row.monthlyRate) || 0) + incrementalTotal),
+    // Base paga: o salário (CLT) ou as horas normais (PJ a partir de nov/2026).
+    totalCost: round2((Number(row.basePayment ?? row.monthlyRate) || 0) + incrementalTotal),
   };
 }
 

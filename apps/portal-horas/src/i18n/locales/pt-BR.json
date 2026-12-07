@@ -351,7 +351,7 @@
     "month": "Mes",
     "workingDays": "Dias uteis no mes",
     "expectedHours": "Meta de horas (dias uteis x 8h)",
-    "approvedOnlyHint": "Entram apenas horas com status Aprovado ou Ajustado. Valor hora derivado do mensal = salario / 168 (8h x 21 dias uteis em media); CLT: meta de 200h fixas e valor hora = salario / 200. Prontidao e backup: 30% do valor hora. Para CLT, a partir de outubro/2026 vale a regra da CCT (detalhe abaixo da tabela); PJ e meses anteriores seguem esta regra.",
+    "approvedOnlyHint": "Entram apenas horas com status Aprovado ou Ajustado. Valor hora derivado do mensal = salario / 168 (8h x 21 dias uteis em media); CLT: meta de 200h fixas e valor hora = salario / 200. Prontidao e backup: 30% do valor hora. Para CLT, a partir de outubro/2026 vale a regra da CCT (detalhe abaixo da tabela); PJ e meses anteriores seguem esta regra. PJ a partir de novembro/2026: a base e paga pelas horas normais aprovadas x valor hora (sem teto na meta), no lugar do salario mensal.",
     "pendingCostNote": "+ {{amount}} de custo das horas ainda nao aprovadas",
     "loading": "Carregando...",
     "noRows": "Nenhum dado para exibir.",
@@ -395,7 +395,8 @@
       "standbyValue": "Prontid. + backup (R$)",
       "incrementalHours": "Horas incrementais",
       "incremental": "Custo incremental",
-      "totalCost": "Custo total"
+      "totalCost": "Custo total",
+      "basePayment": "Base paga (R$)"
     },
     "congelado": "Valores congelados no fechamento do mes: mudancas posteriores de salario, valor hora, feriado ou lancamento nao alteram este resultado.",
     "historico": {
@@ -417,7 +418,8 @@
       "horario": "Horario",
       "duracao": "Duracao",
       "status": "Status"
-    }
+    },
+    "basePorHoras": "pago pelas horas: {{valor}}"
   },
   "users": {
     "title": "Usuarios",

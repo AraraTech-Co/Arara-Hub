@@ -279,6 +279,14 @@ export default function Finance() {
                   <td className="px-3 py-3 text-ink-muted">{row.squad || t('finance.empty')}</td>
                   <td className="px-3 py-3 text-right tabular-nums">
                     {row.monthlyRate != null ? moneyFmt.format(row.monthlyRate) : '—'}
+                    {row.basePorHoras && (
+                      <div className="text-xs text-ink-muted whitespace-nowrap">
+                        {t('finance.basePorHoras', {
+                          defaultValue: 'pago pelas horas: {{valor}}',
+                          valor: moneyFmt.format(row.basePayment || 0),
+                        })}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-3 text-right tabular-nums">
                     {row.referenceHourlyRate != null
