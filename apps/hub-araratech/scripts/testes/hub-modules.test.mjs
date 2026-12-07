@@ -1,7 +1,8 @@
 // Grade do Hub: o card Faturamento aparece só para quem tem membership em `faturamento`,
 // abre por https, e os outros cards ficam exatamente como no master.
 //   node --test scripts/testes/hub-modules.test.mjs   (de apps/hub-araratech; Node com type stripping)
-//   BASE=<arquivo hub-modules.ts do master> compara os outros cards com ele.
+//   Exige BASE=<arquivo hub-modules.ts do master>; sem ele, reprova:
+//   git show <master>:apps/hub-araratech/config/hub-modules.ts > /tmp/base.ts && BASE=/tmp/base.ts node --test …
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -46,8 +47,9 @@ test('todo card com destino abre por https (o código do handoff vai na URL)', (
   }
 })
 
-test('os outros cards ficam idênticos aos do master', async (t) => {
-  if (!process.env.BASE) return t.skip('BASE não informado')
+test('os outros cards ficam idênticos aos do master', async () => {
+  // Sem a base não há com o que comparar: reprova, em vez de pular com exit 0.
+  assert.ok(process.env.BASE, 'BASE não informado: BASE=<hub-modules.ts do master> node --test …')
   const base = await import(pathToFileURL(process.env.BASE).href)
   const ms = OUTROS.map((s, i) => m(s, i % 2 ? 'admin' : 'user'))
   assert.deepEqual(getHubModules(ms), base.getHubModules(ms))
