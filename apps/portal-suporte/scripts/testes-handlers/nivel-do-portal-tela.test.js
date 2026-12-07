@@ -197,6 +197,29 @@ function navGroups(canVerProjetos) {
   ok('user com grant qa vê Kanban Dev; sem o grant, não',
     menu(comQa.final.nivel, comQa.final.grants).includes('/admin/kanban-dev') && !menu('user', []).includes('/admin/kanban-dev'))
 
+  // ── Item escondido, grupo com nível, regra própria do item ─────────────────
+  const ESCONDIDOS = ['/admin/import', '/admin/webhooks', '/admin/api-docs', '/admin/ia']
+  for (const nivel of ['admin', 'master']) {
+    const m = menu(nivel, [])
+    ok(`menu ${nivel} não tem os itens hidden`, ESCONDIDOS.every((h) => !m.includes(h)), m)
+  }
+  const grupoAdmin = { minLevel: 'admin' }
+  ok('grupoVisivel: developer não vê grupo minLevel admin', grupoVisivel(grupoAdmin, 'developer') === false)
+  ok('grupoVisivel: admin vê grupo minLevel admin', grupoVisivel(grupoAdmin, 'admin') === true)
+  ok('grupoVisivel: sem nível não vê grupo com minLevel', grupoVisivel(grupoAdmin, null) === false)
+  ok('grupoVisivel: grupo sem minLevel aparece para todos', grupoVisivel({}, null) === true && grupoVisivel({}, 'user') === true)
+  // Projetos decide pelo canVerProjetos: admin+, ou da equipe com o grant `projetos`.
+  ok('Projetos: developer com o grant projetos vê; sem o grant, não',
+    menu('developer', ['projetos']).includes('/admin/projetos') && !menu('developer', []).includes('/admin/projetos'))
+  ok('Projetos: user com o grant projetos não vê (não é da equipe)', !menu('user', ['projetos']).includes('/admin/projetos'))
+  ok('Projetos: admin vê sem grant', menu('admin', []).includes('/admin/projetos'))
+
+  // ── Profile achado pelo e-mail quando o id não bate ───────────────────────
+  const peloEmail = await rodar(useNivelDoPortal, { roles: ['user'], profiles: [{ id: 'outra-chave', email: 'P@X.test', role: 'support' }] })
+  ok('Profile com outro id e o mesmo e-mail (outra caixa) vale: developer', peloEmail.final.nivel === 'developer', peloEmail.final)
+  const outroEmail = await rodar(useNivelDoPortal, { roles: ['user'], profiles: [{ id: 'outra-chave', email: 'q@x.test', role: 'support' }] })
+  ok('contraste: outro id e outro e-mail cai na reserva user', outroEmail.final.nivel === 'user', outroEmail.final)
+
   // ── Reserva: Profile ausente, leitura que falha, papel desconhecido ────────
   for (const [nome, global] of [['developer', 'developer'], ['user', 'user']]) {
     const aus = await rodar(useNivelDoPortal, { roles: [global], profiles: [{ id: 'outra', role: 'admin' }] })

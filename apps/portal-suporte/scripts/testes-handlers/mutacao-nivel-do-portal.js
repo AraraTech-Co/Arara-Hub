@@ -15,7 +15,7 @@ const NP = path.join(APP, 'lib/auth/nivel-do-portal.ts')
 const H = path.join(APP, '_hooks/use-nivel-do-portal.ts')
 const MV = path.join(APP, '_components/admin/menu-visivel.ts')
 const MA = path.join(APP, '_hooks/use-meu-acesso.ts')
-const TOTAL = 49
+const TOTAL = 60
 
 function roda() {
   const r = spawnSync(process.execPath, [path.join(__dirname, 'nivel-do-portal-tela.test.js')], { encoding: 'utf8', timeout: 120000 })
@@ -34,6 +34,10 @@ const M = [
   ['leitura que falha zera o nível', [[H, '.catch(() => { /* mantém a reserva */ })', '.catch(() => { setNivel(null) })']]],
   ['reserva sem developer', [[NP, "  if (roles.includes('developer')) return 'developer'\n", '']]],
   ['menu sem o grant', [[MV, '  return byLevel || byGrant', '  return byLevel']]],
+  ['item hidden aparece', [[MV, '  if (item.hidden) return false\n', '']]],
+  ['grupo sempre visível', [[MV, '  return !grupo.minLevel || (!!role && verify(grupo.minLevel, { role }))', '  return true']]],
+  ['sem a regra própria (pode)', [[MV, "  if (item.pode) return item.pode({ role: role || 'user', featureGrants: grants })\n", '']]],
+  ['Profile só pelo id, sem o e-mail', [[H, '          linhas.find((p) => p.id === user?.id) ||\n          linhas.find(\n            (p) => String(p.email || \'\').toLowerCase() === String(user?.email || \'\').toLowerCase(),\n          )\n', '          linhas.find((p) => p.id === user?.id)\n']]],
   ['useMeuAcesso ignora o nível do hook', [[MA, '  const { nivel, grants, carregando } = useNivelDoPortal()\n', "  const { grants, carregando } = useNivelDoPortal()\n  const nivel = 'user' as SystemAccessLevel | null\n"]]],
 ]
 
