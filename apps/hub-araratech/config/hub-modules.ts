@@ -62,6 +62,14 @@ const REGISTRY: Record<
     url: 'https://adm.arara-tech.com',
     order: 45,
   },
+  faturamento: {
+    label: 'Faturamento',
+    description: 'Faturas, orçamentos e cobrança',
+    icon: '🧾',
+    color: '#2A7F45',
+    url: 'https://faturamento.arara-tech.com',
+    order: 47,
+  },
   'portal-araratech': {
     label: 'AraraTech',
     description: 'Portal institucional e mission control',
