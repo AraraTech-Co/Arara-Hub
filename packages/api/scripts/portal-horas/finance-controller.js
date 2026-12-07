@@ -14,6 +14,10 @@ async function handler(ctx) {
   const MONTHLY_REFERENCE_HOURS = 168;
   // CLT: carga fixa de 200 h/mês — é a meta e o divisor do valor hora.
   const CLT_MONTHLY_HOURS = 200;
+  // PJ a partir de nov/2026: a base é paga pelas horas normais aprovadas ×
+  // valor hora (salário ÷ 168, ou o valor hora cadastrado), sem teto na meta.
+  // Antes disso, e para CLT sempre, a base é o salário mensal cadastrado.
+  const PJ_POR_HORAS_DESDE = '2026-11';
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -515,10 +519,16 @@ async function handler(ctx) {
     const inc = cct
       ? computeCct(approvedAgg.valid, rate, feriados)
       : computeIncremental(byType, rate);
-    const pendingCents = cct
-      ? computeCct(pendingAgg.valid, rate, feriados).incCents
-      : computeIncremental(pendingAgg.byType, rate).incCents;
-    const baseCents = toCents(pick(u, 'monthly_rate', 'monthlyRate'));
+    const pjPorHoras = !isClt(u) && month >= PJ_POR_HORAS_DESDE;
+    const pendingNormalMinutes = pendingAgg.byType[HOUR_TYPES.NORMAL] || 0;
+    const pendingCents =
+      (cct
+        ? computeCct(pendingAgg.valid, rate, feriados).incCents
+        : computeIncremental(pendingAgg.byType, rate).incCents) +
+      (pjPorHoras ? rubricaCents(pendingNormalMinutes, rate, 1n, 1n) : 0n);
+    const baseCents = pjPorHoras
+      ? rubricaCents(normalMinutes, rate, 1n, 1n)
+      : toCents(pick(u, 'monthly_rate', 'monthlyRate'));
     const totalCents = baseCents + inc.incCents;
     const rb = inc.rubricas;
 
@@ -531,6 +541,7 @@ async function handler(ctx) {
       rateOrigin: rate.origin,
       rateOriginPending: rate.pending,
       contractType: isClt(u) ? 'CLT' : 'PJ',
+      basePorHoras: pjPorHoras,
       regraCalculo: cct ? CCT.id : 'padrao',
       monthlyRate:
         pick(u, 'monthly_rate', 'monthlyRate') != null

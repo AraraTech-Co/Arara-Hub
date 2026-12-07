@@ -84,6 +84,14 @@ async function handler(ctx) {
         await ctx.users.setPassword(String(userId), password);
         return { ok: true };
       } catch (e) {
+        // A plataforma recusa quando a pessoa usa outro sistema que quem pede não administra.
+        if (String((e && e.message) || e || '').indexOf('users.setPassword: not allowed') >= 0) {
+          return {
+            ok: false,
+            status: 403,
+            error: 'Esta pessoa usa outro sistema; peça a um administrador geral para redefinir a senha.',
+          };
+        }
         return {
           ok: false,
           status: 400,
