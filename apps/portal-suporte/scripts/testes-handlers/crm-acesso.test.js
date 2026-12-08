@@ -44,12 +44,15 @@ const URL_FICHA = 'https://api.teste/v1/r/portal-crm/equipe/membro'
 let membros = new Map()
 let fichas = []
 let enviados = []
+let registro = { status: 409, body: { error: 'Email already registered' } } // o 409 real da API (auth/routes.ts:40)
 let falhaNoGet = null // { status, body } para a próxima leitura da lista
 globalThis.fetch = async (url, init) => {
   const u = String(url), m = (init && init.method) || 'GET'
   const h = new Headers(init && init.headers)
   enviados.push({ url: u, method: m, body: init && init.body })
   const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
+  // O register é público: não leva o JWT.
+  if (m === 'POST' && u === 'https://api.teste/v1/auth/register') return resp(registro.status, registro.body)
   if (h.get('authorization') !== 'Bearer J1') return resp(401, { error: 'sem jwt' })
   if (m === 'GET' && u === URL_MEMBROS) {
     if (falhaNoGet) { const f = falhaNoGet; falhaNoGet = null; return resp(f.status, f.body) }
@@ -165,6 +168,27 @@ async function erroDe(p) { try { await p; return null } catch (e) { return e } }
   ok('7b cópia = API, chave a chave', Object.keys(daApi).length >= 15 && diferentes.length === 0, JSON.stringify({ n: Object.keys(daApi).length, diferentes }))
   ok('7b ranks', C.rankDoPapel('user') < C.rankDoPapel('support') && C.rankDoPapel('support') < C.rankDoPapel('developer') && C.rankDoPapel('developer') < C.rankDoPapel('admin') && C.rankDoPapel('xyz') > C.rankDoPapel('admin'))
 
-  ok('sentinela: total de casos', casos === 28, casos)
+  // ── 8. Novo usuário com e-mail que já tem conta (409 sem id) ──
+  zerar({ u10: 'admin' })
+  const e409 = await erroDe(crmApi.criar({ email: 'ja@x', nome: 'Já', senha: 'senha-123', role: 'vendedor' }))
+  const msg = e409 ? e409.message : ''
+  ok('8 409: lança sem gravar ficha nem membership', e409 !== null && fichas.length === 0 && posts().length === 0, JSON.stringify({ msg, enviados }))
+  ok('8 409: aponta o caminho que existe na tela', msg.includes('Equipe → Membros → Editar Membro → Permissões extras → Aplicativos → CRM') && !msg.includes('Vincular conta existente'), msg)
+  registro = { status: 201, body: {} }
+  zerar()
+  const eSemId = await erroDe(crmApi.criar({ email: 'n@x', nome: 'N', senha: 'senha-123', role: 'vendedor' }))
+  ok('8 201 sem id: outra mensagem, sem gravar', eSemId && !eSemId.message.includes('Aplicativos') && fichas.length === 0 && posts().length === 0, eSemId && eSemId.message)
+  registro = { status: 409, body: { error: 'Email already registered' } }
+
+  // Os rótulos do caminho existem na tela (fonte sem comentários).
+  const sem = (f) => fs.readFileSync(path.join(APP, f), 'utf8').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+  const menu = sem('_components/admin/admin-sidebar.tsx')
+  const tela = sem('_components/admin/users-manager.tsx')
+  const sub = sem('_components/admin/aplicativos-do-membro.tsx')
+  ok('8 rótulos: menu Equipe → Membros', menu.includes("label: 'Equipe',") && menu.includes("{ href: '/admin/team-members',  label: 'Membros',"))
+  ok('8 rótulos: Editar Membro e Permissões extras', tela.includes("<DialogTitle>Editar {isTeam ? 'Membro' : 'Usuário'}</DialogTitle>") && tela.includes('<Label>Permissões extras</Label>'))
+  ok('8 rótulos: Aplicativos e a caixa CRM', /\n\s*Aplicativos\n/.test(sub) && (await import(pathToFileURL(path.join(APP, 'lib/acesso-app.ts')).href)).APLICATIVOS.some((a) => a.slug === 'portal-crm' && a.nome === 'CRM'))
+
+  ok('sentinela: total de casos', casos === 34, casos)
   fim()
 })().catch((e) => { console.log('FALHA  erro fora de caso: ' + (e && e.stack || e)); process.exit(1) })

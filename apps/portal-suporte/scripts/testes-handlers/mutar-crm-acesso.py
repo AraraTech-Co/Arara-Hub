@@ -30,6 +30,9 @@ MUTANTES = [
     ("lista ausente vira não membro", "if (!Array.isArray(linhas)) throw new Error('Não foi possível conferir o acesso ao CRM (lista inválida)')", "if (!Array.isArray(linhas)) return null", "6 releitura sem lista"),
     ("acha qualquer membro", ".find((x) => x && x.userId === userId)\n    return m ? String(m.role ?? '') : null", ".find((x) => !!x)\n    return m ? String(m.role ?? '') : null", "7 outro membro na lista"),
     ("cópia da tabela diverge", "  owner: 'admin',\n  gerente: 'admin',\n  manager: 'admin',\n}", "  owner: 'admin',\n  gerente: 'admin',\n}", "7b cópia = API"),
+    ("409 volta a mandar ao botão que não existe", "'Equipe → Membros → Editar Membro → Permissões extras → Aplicativos → CRM. '", "'Vincular conta existente. '", "8 409: aponta o caminho"),
+    ("409 cai na mensagem do sem id", "        reg.status === 409\n", "        reg.status === 0\n", "8 409: aponta o caminho"),
+    ("sem id usa a mensagem do 409", "          : 'A resposta do cadastro não trouxe o id da conta. Nada foi gravado no CRM.',", "          : 'Aplicativos',", "8 201 sem id"),
     ("vincular não dá a entrada", "    await crmApi.darAcesso(dados.id, papelDePlataforma(dados.role))\n", "", "1 não membro + Novo usuário admin"),
 ]
 
