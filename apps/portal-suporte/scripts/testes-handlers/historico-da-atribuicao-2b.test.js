@@ -45,7 +45,7 @@ async function chamar(marca, o = {}) {
   const reply = { status(s) { st = s; return this }, send(b) { corpo = b; return b } }
   try {
     await carregarHandler(marca)({ models, params: { id: o.id || (o.conv ? 'c1' : 't1') }, body: o.body, query: {}, headers: o.headers || {},
-      user: 'user' in o ? o.user : { id: 'ana' }, reply, env: {}, secrets: {}, notify: async (n) => { avisos.push([n.userId, n.title]) } })
+      user: 'user' in o ? o.user : { id: 'ana' }, reply, env: {}, secrets: {}, randomBytes: (n) => require('node:crypto').randomBytes(n).toString('hex'), notify: async (n) => { avisos.push([n.userId, n.title]) } })
   } catch (e) { lancou = true }
   return { st, corpo, lancou, escritas, avisos, leituras, t: linhas.Ticket, h: linhas.OwnerHistory, log: linhas.ActivityLog }
 }

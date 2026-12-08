@@ -37,6 +37,7 @@ function ctxDe(w) {
     user: { id: 'u1' },
     body: { title: 'Erro no PDV', description: 'Terminal sem conexão' },
     secrets: { get: async () => (w.semToken ? '' : 'token-de-teste') },
+    randomBytes: (n) => require('node:crypto').randomBytes(n).toString('hex'),
     fetch: async (url, opcoes) => {
       w.envios.push({ url, corpo: opcoes && opcoes.body })
       return { status: w.statusEnvio, body: '' }
