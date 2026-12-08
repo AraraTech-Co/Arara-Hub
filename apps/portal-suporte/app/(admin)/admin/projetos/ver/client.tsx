@@ -122,14 +122,139 @@ export default function ProjetoVerClient() {
 
   const noRoadmap = vista === 'gantt'
 
+  const abas = (
+    <div className="inline-flex rounded-lg border border-border overflow-hidden shrink-0">
+      <button
+        onClick={() => setVista('kanban')}
+        className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
+          vista === 'kanban' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
+        }`}
+      >
+        <LayoutGrid className="w-3.5 h-3.5" /> Kanban
+      </button>
+      <button
+        onClick={() => setVista('gantt')}
+        className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
+          vista === 'gantt' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
+        }`}
+      >
+        <GanttChartSquare className="w-3.5 h-3.5" /> Roadmap
+      </button>
+      <button
+        onClick={() => setVista('lista')}
+        className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
+          vista === 'lista' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
+        }`}
+      >
+        <List className="w-3.5 h-3.5" /> Lista
+      </button>
+    </div>
+  )
+
+  // Roadmap: viewport travada — a timeline come o resto da tela.
+  if (noRoadmap) {
+    return (
+      <div className="flex h-[calc(100dvh-3.5rem)] lg:h-dvh flex-col overflow-hidden p-2 gap-1.5">
+        <div className="shrink-0 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5">
+          <Link
+            href="/admin/projetos"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground shrink-0"
+            title="Voltar aos projetos"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+          </Link>
+          <span className="font-mono text-[10px] text-muted-foreground shrink-0">{projeto.codigo}</span>
+          <h1 className="text-sm font-semibold text-foreground truncate min-w-0 max-w-[14rem] sm:max-w-[22rem]">
+            {projeto.nome}
+          </h1>
+          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 ${PROJETO_STATUS_CLASSES[projeto.status as ProjetoStatus] || ''}`}>
+            {PROJETO_STATUS_LABELS[projeto.status as ProjetoStatus] || projeto.status}
+          </span>
+          <span className="text-[10px] text-muted-foreground shrink-0">
+            {projeto.progresso || 0}% · {projeto.total_cards || 0} cards
+            {(projeto.cards_atrasados || 0) > 0 && (
+              <span className="text-red-600 dark:text-red-400"> · {projeto.cards_atrasados} atras.</span>
+            )}
+          </span>
+          {abas}
+          <details className="relative shrink-0">
+            <summary className="cursor-pointer list-none h-7 px-2 rounded-md border border-border text-[11px] text-foreground/70 hover:bg-muted">
+              Marcos
+            </summary>
+            <div className="absolute right-0 top-full z-50 mt-1 w-[min(24rem,calc(100vw-2rem))] max-h-[50vh] overflow-auto rounded-xl border border-border bg-background p-3 shadow-lg">
+              <MarcosDoProjeto projeto={projeto} podePlanejar={acesso.podePlanejar} aoMudar={carregar} />
+              <div className="mt-3">
+                <MateriaisDoProjeto
+                  projetoId={projeto.id}
+                  podePlanejar={acesso.podePlanejar}
+                  meuId={acesso.meuId}
+                />
+              </div>
+            </div>
+          </details>
+          {acesso.podePlanejar && (
+            <button
+              onClick={() => setVinculando(true)}
+              className="ml-auto inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Pendurar
+            </button>
+          )}
+        </div>
+
+        <div className="flex-1 min-h-0">
+          <Gantt
+            projeto={projeto}
+            podeMexerNoCard={podeMexerNoCard}
+            podePlanejar={acesso.podePlanejar}
+            aoPlanejar={setPlanejando}
+            aoMudar={carregar}
+          />
+        </div>
+
+        {planejando && (
+          <PlanejarCardDialog
+            projeto={projeto}
+            card={planejando}
+            podePlanejar={acesso.podePlanejar}
+            onFechar={() => {
+              setPlanejando(null)
+              setFilaPlanejar((fila) => fila.filter((x) => x !== planejando.id))
+            }}
+            onSalvo={() => {
+              const idSalvo = planejando.id
+              setPlanejando(null)
+              setFilaPlanejar((fila) => fila.filter((x) => x !== idSalvo))
+              carregar()
+            }}
+            aoAtualizar={carregar}
+          />
+        )}
+
+        {vinculando && (
+          <VincularCardsDialog
+            projeto={projeto}
+            onFechar={() => setVinculando(false)}
+            onVinculado={(idsSemData) => {
+              setVinculando(false)
+              setFilaPlanejar(idsSemData)
+              if (idsSemData.length) setVista('gantt')
+              carregar()
+            }}
+          />
+        )}
+      </div>
+    )
+  }
+
   return (
-    <div className={noRoadmap ? 'p-3 sm:p-4 space-y-3' : 'p-6 space-y-6'}>
+    <div className="p-6 space-y-6">
       <Link href="/admin/projetos" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="w-4 h-4" /> Projetos
       </Link>
 
-      {/* Cabeçalho — no Roadmap fica numa faixa só para sobrar tela ao Gantt. */}
-      <div className={`rounded-xl bg-card shadow-[var(--shadow-media)] ${noRoadmap ? 'px-4 py-3' : 'p-5'}`}>
+      <div className="rounded-xl bg-card p-5 shadow-[var(--shadow-media)]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 mb-0.5">
@@ -142,40 +267,20 @@ export default function ProjetoVerClient() {
                   <Archive className="w-3 h-3" /> arquivado
                 </span>
               )}
-              {noRoadmap && (
-                <>
-                  <span className="text-[11px] text-muted-foreground">·</span>
-                  <span className="text-[11px] text-muted-foreground">
-                    {projeto.progresso || 0}% · {projeto.total_cards || 0} cards
-                    {(projeto.cards_atrasados || 0) > 0 && (
-                      <span className="text-red-600 dark:text-red-400">
-                        {' '}· {projeto.cards_atrasados} atrasado(s)
-                        <TriangleAlert className="inline w-3 h-3 ml-0.5 mb-0.5" />
-                      </span>
-                    )}
-                  </span>
-                </>
-              )}
             </div>
-            <h1 className={`font-bold text-foreground truncate ${noRoadmap ? 'text-xl' : 'text-2xl'}`}>{projeto.nome}</h1>
-            {!noRoadmap && (
-              <>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {PROJETO_TIPO_LABELS[projeto.tipo] || projeto.tipo} ·{' '}
-                  {dataBR(projeto.inicio_planejado)} → {dataBR(projeto.fim_planejado)}
-                </p>
-                {projeto.descricao && (
-                  <p className="text-sm text-foreground/70 mt-2 max-w-2xl">{projeto.descricao}</p>
-                )}
-              </>
+            <h1 className="text-2xl font-bold text-foreground">{projeto.nome}</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              {PROJETO_TIPO_LABELS[projeto.tipo] || projeto.tipo} ·{' '}
+              {dataBR(projeto.inicio_planejado)} → {dataBR(projeto.fim_planejado)}
+            </p>
+            {projeto.descricao && (
+              <p className="text-sm text-foreground/70 mt-2 max-w-2xl">{projeto.descricao}</p>
             )}
           </div>
           {acesso.podePlanejar && (
             <button
               onClick={() => setVinculando(true)}
-              className={`inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg ${
-                noRoadmap ? 'text-xs px-3 py-1.5' : 'text-sm px-4 py-2'
-              }`}
+              className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-lg"
             >
               <Plus className="w-4 h-4" />
               Pendurar cards
@@ -183,80 +288,36 @@ export default function ProjetoVerClient() {
           )}
         </div>
 
-        {!noRoadmap && (
-          <div className="mt-4 grid gap-4 sm:grid-cols-3">
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Progresso</p>
-              <div className="h-2 rounded-full bg-muted overflow-hidden">
-                <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${projeto.progresso || 0}%` }} />
-              </div>
-              <p className="text-xs text-foreground/70 mt-1">{projeto.progresso || 0}%</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <div>
+            <p className="text-xs text-muted-foreground mb-1">Progresso</p>
+            <div className="h-2 rounded-full bg-muted overflow-hidden">
+              <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${projeto.progresso || 0}%` }} />
             </div>
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Cards</p>
-              <p className="text-lg font-semibold text-foreground">{projeto.total_cards || 0}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Atrasados</p>
-              <p className={`text-lg font-semibold ${(projeto.cards_atrasados || 0) > 0 ? 'text-red-600 dark:text-red-400' : 'text-foreground'}`}>
-                {projeto.cards_atrasados || 0}
-                {(projeto.cards_atrasados || 0) > 0 && <TriangleAlert className="inline w-4 h-4 ml-1 mb-0.5" />}
-              </p>
-            </div>
+            <p className="text-xs text-foreground/70 mt-1">{projeto.progresso || 0}%</p>
           </div>
-        )}
-      </div>
-
-      {/* No Roadmap, marcos/materiais vão para baixo do Gantt (recolhidos) —
-          senão comem a metade da tela antes da timeline. */}
-      {!noRoadmap && (
-        <>
-          <MarcosDoProjeto projeto={projeto} podePlanejar={acesso.podePlanejar} aoMudar={carregar} />
-          <MateriaisDoProjeto
-            projetoId={projeto.id}
-            podePlanejar={acesso.podePlanejar}
-            meuId={acesso.meuId}
-          />
-        </>
-      )}
-
-      {/* Três leituras: Kanban = atividades locais; Roadmap = Dev pendurados
-          no tempo (status no Kanban Dev); Lista = cards por fase. */}
-      <div className={`space-y-2 ${noRoadmap ? 'sticky top-0 z-40 -mx-1 px-1 py-1.5 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80' : ''}`}>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex rounded-lg border border-border overflow-hidden">
-            <button
-              onClick={() => setVista('kanban')}
-              className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
-                vista === 'kanban' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" /> Kanban
-            </button>
-            <button
-              onClick={() => setVista('gantt')}
-              className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
-                vista === 'gantt' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
-              }`}
-            >
-              <GanttChartSquare className="w-3.5 h-3.5" /> Roadmap
-            </button>
-            <button
-              onClick={() => setVista('lista')}
-              className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
-                vista === 'lista' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" /> Lista
-            </button>
+          <div>
+            <p className="text-xs text-muted-foreground mb-1">Cards</p>
+            <p className="text-lg font-semibold text-foreground">{projeto.total_cards || 0}</p>
           </div>
-          {noRoadmap && (
-            <p className="text-[11px] text-muted-foreground">
-              Datas e dependências aqui · etapa só no Kanban Dev
+          <div>
+            <p className="text-xs text-muted-foreground mb-1">Atrasados</p>
+            <p className={`text-lg font-semibold ${(projeto.cards_atrasados || 0) > 0 ? 'text-red-600 dark:text-red-400' : 'text-foreground'}`}>
+              {projeto.cards_atrasados || 0}
+              {(projeto.cards_atrasados || 0) > 0 && <TriangleAlert className="inline w-4 h-4 ml-1 mb-0.5" />}
             </p>
-          )}
+          </div>
         </div>
       </div>
+
+      <MarcosDoProjeto projeto={projeto} podePlanejar={acesso.podePlanejar} aoMudar={carregar} />
+      <MateriaisDoProjeto
+        projetoId={projeto.id}
+        podePlanejar={acesso.podePlanejar}
+        meuId={acesso.meuId}
+      />
+
+      <div className="space-y-2">{abas}</div>
 
       {vista === 'kanban' && (
         <KanbanDeAtividades
@@ -267,15 +328,7 @@ export default function ProjetoVerClient() {
         />
       )}
 
-      {vista === 'gantt' ? (
-        <Gantt
-          projeto={projeto}
-          podeMexerNoCard={podeMexerNoCard}
-          podePlanejar={acesso.podePlanejar}
-          aoPlanejar={setPlanejando}
-          aoMudar={carregar}
-        />
-      ) : vista === 'lista' ? (
+      {vista === 'lista' ? (
         <FasesDoProjeto
           projeto={projeto}
           podePlanejar={acesso.podePlanejar}
@@ -284,22 +337,6 @@ export default function ProjetoVerClient() {
           aoPlanejar={setPlanejando}
         />
       ) : null}
-
-      {noRoadmap && (
-        <details className="rounded-xl border border-border bg-card open:pb-3">
-          <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-medium text-foreground/80 hover:text-foreground">
-            Marcos e materiais
-          </summary>
-          <div className="px-4 space-y-4">
-            <MarcosDoProjeto projeto={projeto} podePlanejar={acesso.podePlanejar} aoMudar={carregar} />
-            <MateriaisDoProjeto
-              projetoId={projeto.id}
-              podePlanejar={acesso.podePlanejar}
-              meuId={acesso.meuId}
-            />
-          </div>
-        </details>
-      )}
 
       {vista === 'lista' && semFase.length > 0 && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">

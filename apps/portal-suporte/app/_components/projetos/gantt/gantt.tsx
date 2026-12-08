@@ -19,7 +19,7 @@
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CalendarDays, Flag, Lock, TriangleAlert, Undo2 } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Flag, Lock, TriangleAlert, Undo2 } from 'lucide-react'
 import { projetosApi, type CardDoProjeto, type ProjetoDetalhe } from '@/lib/api/projetos'
 import { ESCALA_LABELS, dataDoDia, diaDe, fimDeSemana, type Escala } from '@/lib/projetos-datas'
 import { useGanttDatas } from '@/hooks/use-gantt-datas'
@@ -76,6 +76,8 @@ export function Gantt({
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [desfazer, setDesfazer] = useState<Desfazer | null>(null)
+  const [faixaVisivel, setFaixaVisivel] = useState('')
+  const panRef = useRef<{ x: number; left: number; top: number } | null>(null)
 
   const diaNoPonteiro = useCallback((clientX: number) => {
     const r = corpo.current?.getBoundingClientRect()
@@ -84,17 +86,43 @@ export function Gantt({
     return Math.max(g.inicio, Math.min(g.fim, dia))
   }, [g])
 
+  const atualizarFaixa = useCallback(() => {
+    const el = rolagem.current
+    if (!el) return
+    const nomesW = nomesCol.current?.offsetWidth ?? 0
+    // scrollLeft 0 = início da timeline (nomes grudam; o conteúdo sob eles é o dia 0).
+    const utilEsq = Math.max(0, el.scrollLeft)
+    const utilDir = el.scrollLeft + Math.max(g.pxPorDia, el.clientWidth - nomesW)
+    const diaE = g.inicio + Math.floor(utilEsq / g.pxPorDia)
+    const diaD = g.inicio + Math.floor(Math.max(utilEsq, utilDir - 1) / g.pxPorDia)
+    const a = Math.max(g.inicio, Math.min(g.fim, diaE))
+    const b = Math.max(g.inicio, Math.min(g.fim, diaD))
+    setFaixaVisivel(`${dataBR(dataDoDia(a))} → ${dataBR(dataDoDia(b))}`)
+  }, [g])
+
   const scrollParaHoje = useCallback((suave: boolean) => {
     const el = rolagem.current
     if (!el) return
-    // A coluna de nomes entra no mesmo scroll: soma a largura dela ao x do dia.
+    // scrollLeft mede o offset na timeline (nomes grudam); hoje a ~1/3 da área útil.
     const nomesW = nomesCol.current?.offsetWidth ?? 0
-    const left = Math.max(0, nomesW + g.x(g.hoje) - el.clientWidth / 3)
+    const util = Math.max(el.clientWidth - nomesW, g.pxPorDia * 3)
+    const left = Math.max(0, g.x(g.hoje) - util / 3)
     if (suave) el.scrollTo({ left, behavior: 'smooth' })
     else el.scrollLeft = left
-  }, [g])
+    requestAnimationFrame(atualizarFaixa)
+  }, [g, atualizarFaixa])
 
   const irParaHoje = useCallback(() => scrollParaHoje(true), [scrollParaHoje])
+
+  /** Avança/volta cerca de uma tela da timeline (sem a coluna de nomes). */
+  const navegarPagina = useCallback((dir: -1 | 1) => {
+    const el = rolagem.current
+    if (!el) return
+    const nomesW = nomesCol.current?.offsetWidth ?? 0
+    const passo = Math.max(g.pxPorDia * 7, (el.clientWidth - nomesW) * 0.85)
+    el.scrollBy({ left: dir * passo, behavior: 'smooth' })
+    window.setTimeout(atualizarFaixa, 350)
+  }, [g.pxPorDia, atualizarFaixa])
 
   // Ao abrir, a régua já chega no dia de hoje — sem isso um projeto que começou
   // em maio abre mostrando maio, e ninguém quer saber de maio.
@@ -104,6 +132,57 @@ export function Gantt({
     // de quem está olhando.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [escala])
+
+  // Roda do mouse → pan horizontal na timeline (Shift = vertical nativo).
+  useEffect(() => {
+    const el = rolagem.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (e.shiftKey) return
+      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
+      e.preventDefault()
+      el.scrollLeft += e.deltaY
+      atualizarFaixa()
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('scroll', atualizarFaixa, { passive: true })
+    atualizarFaixa()
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('scroll', atualizarFaixa)
+    }
+  }, [atualizarFaixa, escala, g.larguraPx])
+
+  // Botão do meio (ou Alt+arrastar) pan na timeline — sem brigar com pintar/arrastar barra.
+  useEffect(() => {
+    const el = rolagem.current
+    if (!el) return
+    const down = (e: PointerEvent) => {
+      if (e.button === 1 || (e.button === 0 && e.altKey)) {
+        e.preventDefault()
+        panRef.current = { x: e.clientX, left: el.scrollLeft, top: el.scrollTop }
+        el.setPointerCapture(e.pointerId)
+      }
+    }
+    const move = (e: PointerEvent) => {
+      const p = panRef.current
+      if (!p) return
+      el.scrollLeft = p.left - (e.clientX - p.x)
+      // só horizontal importa na régua; top fica se quiserem rolar cards
+      atualizarFaixa()
+    }
+    const up = () => { panRef.current = null }
+    el.addEventListener('pointerdown', down)
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
+    return () => {
+      el.removeEventListener('pointerdown', down)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+    }
+  }, [atualizarFaixa])
 
   // ── Gravação ───────────────────────────────────────────────────────────────
   const gravarDatas = useCallback(async (
@@ -184,7 +263,8 @@ export function Gantt({
   }, [])
 
   const iniciarPintura = useCallback((card: CardDoProjeto, e: React.PointerEvent) => {
-    if (!podePlanejar || e.button !== 0) return
+    // Alt+clique / botão do meio = pan da timeline, não pintura.
+    if (!podePlanejar || e.button !== 0 || e.altKey) return
     // Barra/handles já dão stopPropagation — aqui só o vazio da linha chega.
     e.preventDefault()
     const dia = diaNoPonteiro(e.clientX)
@@ -330,9 +410,9 @@ export function Gantt({
   })
 
   return (
-    <div className="flex flex-col gap-2 h-[calc(100dvh-9.5rem)] min-h-[28rem]">
-      {/* Controles + legenda — fora do scroll da timeline */}
-      <div className="shrink-0 flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-1.5 h-full min-h-[20rem]">
+      {/* Controles + navegação da régua */}
+      <div className="shrink-0 flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-lg border border-border overflow-hidden">
           {(Object.keys(ESCALA_LABELS) as Escala[]).map((e) => (
             <button
@@ -348,12 +428,38 @@ export function Gantt({
             </button>
           ))}
         </div>
-        <button
-          onClick={irParaHoje}
-          className="h-8 px-3 rounded-lg border border-border text-xs font-medium text-foreground/70 hover:bg-muted"
-        >
-          Hoje
-        </button>
+
+        <div className="inline-flex items-center rounded-lg border border-border overflow-hidden">
+          <button
+            type="button"
+            onClick={() => navegarPagina(-1)}
+            className="h-8 w-8 inline-flex items-center justify-center text-foreground/70 hover:bg-muted"
+            title="Voltar na timeline"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={irParaHoje}
+            className="h-8 px-2.5 text-xs font-medium text-foreground/70 hover:bg-muted border-x border-border"
+          >
+            Hoje
+          </button>
+          <button
+            type="button"
+            onClick={() => navegarPagina(1)}
+            className="h-8 w-8 inline-flex items-center justify-center text-foreground/70 hover:bg-muted"
+            title="Avançar na timeline"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {faixaVisivel && (
+          <span className="text-[11px] font-medium tabular-nums text-foreground/80 px-1.5">
+            {faixaVisivel}
+          </span>
+        )}
 
         {desfazer && (
           <button
@@ -368,6 +474,9 @@ export function Gantt({
         {salvando && <span className="text-xs text-muted-foreground">salvando…</span>}
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground ml-auto">
+          <span className="hidden sm:inline text-[10px] text-muted-foreground/80" title="Roda do mouse pan horizontal · Alt+arrastar ou botão do meio também">
+            roda = pan · Alt+arrastar
+          </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-3 h-2 rounded-sm bg-indigo-500/70" /> no prazo
           </span>
@@ -383,7 +492,7 @@ export function Gantt({
           {podePlanejar && (
             <span className="inline-flex items-center gap-1.5" title="Puxe o pontinho à direita da barra até outra barra">
               <span className="inline-block h-2.5 w-2.5 rounded-full border border-indigo-500 bg-background" />
-              A → B = B espera A
+              A → B
             </span>
           )}
         </div>
@@ -562,10 +671,10 @@ export function Gantt({
         </div>
       </div>
 
-      <p className="shrink-0 text-[11px] text-muted-foreground">
+      <p className="shrink-0 text-[10px] text-muted-foreground">
         {podePlanejar
-          ? 'Clique e arraste na linha para marcar início→fim · datas à esquerda · arraste a barra · ponto direito = dependência.'
-          : 'Clique numa barra ou nas datas para abrir o painel.'}
+          ? '← → ou roda do mouse navegam as datas · clique+arraste na linha pinta o span · datas à esquerda · Alt+arrastar = pan.'
+          : '← → ou roda do mouse navegam as datas · clique na barra abre o painel.'}
       </p>
     </div>
   )
