@@ -249,6 +249,9 @@ export function Gantt({
     const move = (e: PointerEvent) => {
       const p = panRef.current
       if (!p) return
+      // Evita rolagem nativa “competindo” com o nosso pan (principalmente quando o
+      // clique parte em elementos dentro da área scroll e estes travam propagation).
+      e.preventDefault()
       el.scrollLeft = p.left - (e.clientX - p.x)
       el.scrollTop = p.top - (e.clientY - p.y)
       atualizarFaixa()
@@ -258,14 +261,14 @@ export function Gantt({
       setPanAtivo(false)
     }
     el.addEventListener('pointerdown', down, true)
-    el.addEventListener('pointermove', move)
-    el.addEventListener('pointerup', up)
-    el.addEventListener('pointercancel', up)
+    el.addEventListener('pointermove', move, true)
+    el.addEventListener('pointerup', up, true)
+    el.addEventListener('pointercancel', up, true)
     return () => {
       el.removeEventListener('pointerdown', down, true)
-      el.removeEventListener('pointermove', move)
-      el.removeEventListener('pointerup', up)
-      el.removeEventListener('pointercancel', up)
+      el.removeEventListener('pointermove', move, true)
+      el.removeEventListener('pointerup', up, true)
+      el.removeEventListener('pointercancel', up, true)
     }
   }, [atualizarFaixa])
 
