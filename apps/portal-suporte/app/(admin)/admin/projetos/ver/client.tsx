@@ -28,6 +28,7 @@ import { Gantt } from '@/components/projetos/gantt/gantt'
 import { MarcosDoProjeto } from '@/components/projetos/marcos-do-projeto'
 import { KanbanDeAtividades } from '@/components/projetos/kanban-de-atividades'
 import { MateriaisDoProjeto } from '@/components/projetos/materiais-do-projeto'
+import { corDoProjeto } from '@/lib/projetos-cores'
 
 export default function ProjetoVerClient() {
   const params = useSearchParams()
@@ -163,6 +164,11 @@ export default function ProjetoVerClient() {
           >
             <ArrowLeft className="w-3.5 h-3.5" />
           </Link>
+          <span
+            className="inline-block h-3 w-3 rounded-full ring-1 ring-black/10 shrink-0"
+            style={{ backgroundColor: corDoProjeto(projeto) }}
+            title="Cor no Kanban Dev"
+          />
           <span className="font-mono text-[10px] text-muted-foreground shrink-0">{projeto.codigo}</span>
           <h1 className="text-sm font-semibold text-foreground truncate min-w-0 max-w-[14rem] sm:max-w-[22rem]">
             {projeto.nome}

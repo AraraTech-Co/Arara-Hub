@@ -19,6 +19,7 @@ import {
   PROJETO_STATUS_CLASSES, PROJETO_STATUS_LABELS, PROJETO_TIPO_LABELS,
   dataBR, type ProjetoStatus,
 } from '@/lib/projetos'
+import { corDoProjeto, hexComAlpha } from '@/lib/projetos-cores'
 import { useMeuAcesso } from '@/hooks/use-meu-acesso'
 import { arara } from '@/lib/arara/client'
 import { NovoProjetoDialog } from '@/components/projetos/novo-projeto-dialog'
@@ -159,10 +160,23 @@ export default function ProjetosPage() {
             <Link
               key={p.id}
               href={`/admin/projetos/ver?id=${encodeURIComponent(p.id)}`}
-              className="rounded-xl bg-card p-4 transition-shadow shadow-[var(--shadow-media)] hover:shadow-[var(--shadow-alta)]"
+              className="relative overflow-hidden rounded-xl bg-card p-4 transition-shadow shadow-[var(--shadow-media)] hover:shadow-[var(--shadow-alta)]"
+              style={{ backgroundColor: hexComAlpha(corDoProjeto(p), 0.18) }}
             >
-              <div className="flex items-start justify-between gap-2 mb-2">
-                <span className="font-mono text-xs text-muted-foreground">{p.codigo}</span>
+              <span
+                aria-hidden
+                className="absolute inset-y-0 left-0 w-1.5"
+                style={{ backgroundColor: corDoProjeto(p) }}
+              />
+              <div className="flex items-start justify-between gap-2 mb-2 pl-1">
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-black/10"
+                    style={{ backgroundColor: corDoProjeto(p) }}
+                    title="Cor do projeto no Kanban Dev"
+                  />
+                  {p.codigo}
+                </span>
                 <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${PROJETO_STATUS_CLASSES[p.status as ProjetoStatus] || ''}`}>
                   {PROJETO_STATUS_LABELS[p.status as ProjetoStatus] || p.status}
                 </span>
@@ -175,8 +189,8 @@ export default function ProjetosPage() {
 
               <div className="h-1.5 rounded-full bg-muted overflow-hidden mb-2">
                 <div
-                  className="h-full bg-indigo-500 rounded-full transition-all"
-                  style={{ width: `${p.progresso || 0}%` }}
+                  className="h-full rounded-full transition-all"
+                  style={{ width: `${p.progresso || 0}%`, backgroundColor: corDoProjeto(p) }}
                 />
               </div>
               <div className="flex items-center justify-between text-xs text-muted-foreground">

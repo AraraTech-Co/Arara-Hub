@@ -97,6 +97,8 @@ NOVOS = [
         "inicio_planejado": {"type": "string"},
         "fim_planejado": {"type": "string"},
         "responsavel_id": {"type": "string"},
+        # Pastel único do projeto — aparece nos cards Dev pendurados.
+        "cor": {"type": "string"},
         "created_at": {"type": "string"},
         # Carimbo de concorrência otimista: toda gravação manda o updated_at que
         # leu, e o servidor recusa se mudou no meio.
@@ -169,6 +171,11 @@ NOVOS = [
     }),
 ]
 
+# Campo novo em Projeto já existente (acrescentar_campos).
+CAMPOS_PROJETO = {
+    "cor": {"type": "string"},
+}
+
 
 def req(url, metodo="GET", dados=None):
     corpo = json.dumps(dados).encode() if dados is not None else None
@@ -210,6 +217,7 @@ def main():
 
     acrescentar_campos(por_nome, "portal-suporte-Ticket", CAMPOS_TICKET, aplicar)
     acrescentar_campos(por_nome, "portal-suporte-ActivityLog", CAMPOS_LOG, aplicar)
+    acrescentar_campos(por_nome, "portal-suporte-Projeto", CAMPOS_PROJETO, aplicar)
 
     for novo in NOVOS:
         if novo["name"] in por_nome:

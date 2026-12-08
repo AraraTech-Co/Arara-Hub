@@ -219,5 +219,37 @@ function _conflito(row, body) {
   var atual = String(row.updated_at || "");
   return !!atual && atual !== visto;
 }
+
+// Pastéis do Projeto — espelho de app/lib/projetos-cores.ts. Cards Dev usam a
+// mesma cor; a tela deriva do id se `cor` ainda estiver vazia.
+var _CORES_PASTEL = [
+  "#FECACA","#FED7AA","#FDE68A","#D9F99D","#BBF7D0","#A7F3D0","#99F6E4","#A5F3FC",
+  "#BAE6FD","#BFDBFE","#C7D2FE","#DDD6FE","#E9D5FF","#F5D0FE","#FBCFE8","#FECDD3"
+];
+function _corPastelDeId(id) {
+  var s = String(id || "");
+  var h = 2166136261;
+  for (var i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return _CORES_PASTEL[(h >>> 0) % _CORES_PASTEL.length];
+}
+function _proximaCorLivre(usadas, paraId) {
+  var ocup = {};
+  if (usadas) {
+    for (var i = 0; i < usadas.length; i++) {
+      var c = String(usadas[i] || "").trim().toUpperCase();
+      if (c) ocup[c] = 1;
+    }
+  }
+  for (var j = 0; j < _CORES_PASTEL.length; j++) {
+    if (!ocup[_CORES_PASTEL[j].toUpperCase()]) return _CORES_PASTEL[j];
+  }
+  return _corPastelDeId(paraId || String((usadas && usadas.length) || 0));
+}
+function _corValida(cor) {
+  return /^#[0-9A-Fa-f]{6}$/.test(String(cor || "").trim());
+}
 """
 

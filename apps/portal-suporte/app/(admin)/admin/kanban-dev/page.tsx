@@ -55,6 +55,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { araraFetchIndicadores, carregarDescricaoCompleta, carregarOrigem, kanbanDevApi, type OrigemPacote, type Versao, type Reprovacao } from '@/lib/api/kanban-dev'
 import { arara, araraFetch } from '@/lib/arara/client'
+import { projetosApi } from '@/lib/api/projetos'
+import { corDoProjeto, corDoProjetoId, hexComAlpha } from '@/lib/projetos-cores'
 
 type Card = {
   id: string
@@ -83,6 +85,12 @@ type Card = {
   pull_request_url?: string | null
   /** Produto SGC|PDV|SGI (filtro / sync GitHub). */
   product?: string | null
+  /** Projeto do módulo Projetos (pendurado no Roadmap). */
+  projeto_id?: string | null
+  /** Espelho opcional do GET /tickets/kanban (quando o servidor enriquece). */
+  projeto_cor?: string | null
+  projeto_codigo?: string | null
+  projeto_nome?: string | null
   /** Issue vinculada no GitHub (docs/github-kanban-sync.md). */
   github_repo?: string | null
   github_issue_number?: number | null
@@ -142,12 +150,27 @@ export default function KanbanDevPage() {
   const [vinculandoPrs, setVinculandoPrs] = useState(false)
   const [arrastando, setArrastando] = useState<Card | null>(null)
   const [avisoDrag, setAvisoDrag] = useState('')
+  /** id → { cor, codigo, nome } — enriquece o selo do projeto no card (se o grant permitir). */
+  const [projetoPorId, setProjetoPorId] = useState<Record<string, { cor: string; codigo: string; nome: string }>>({})
   // 6px de tolerância: sem isso todo clique nos botões do card vira arrasto.
   const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
 
   // A régua de quem MOVE — espelho da regra do servidor, só para desabilitar botão.
   // Arraste/destinos são livres (qualquer coluna); campos faltantes viram "!".
   const podeMover = hasMinRole(user?.roles?.[0], 'developer')
+
+  useEffect(() => {
+    projetosApi
+      .listar({})
+      .then((r) => {
+        const m: Record<string, { cor: string; codigo: string; nome: string }> = {}
+        for (const p of r.data || []) {
+          m[p.id] = { cor: corDoProjeto(p), codigo: p.codigo, nome: p.nome }
+        }
+        setProjetoPorId(m)
+      })
+      .catch(() => { /* sem grant de Projetos, a cor ainda sai do projeto_id */ })
+  }, [])
 
   const carregar = useCallback(() => {
     kanbanDevApi.listar(verArquivados)
@@ -598,6 +621,7 @@ export default function KanbanDevPage() {
                       {mostrados.map((c) => (
                         <CartaoArrastavel key={c.id} card={c} habilitado={podeMover} alvoDeOrdem={manual && podeMover}>
                           <CardDev card={c} podeMover={podeMover} onAbrir={setDetalhe}
+                            projeto={c.projeto_id ? (projetoPorId[c.projeto_id] || null) : null}
                             onMover={(para) => { void executarMover(c, para) }}
                             onReestimar={podeMover ? setReestimando : undefined}
                             onChutarFundo={ehBacklog && podeMover ? () => chutarProFundo(c) : undefined} />
@@ -620,7 +644,12 @@ export default function KanbanDevPage() {
               <DragOverlay>
                 {arrastando && (
                   <div className="w-[260px] rotate-2 opacity-90">
-                    <CardDev card={arrastando} podeMover={false} onMover={() => {}} />
+                    <CardDev
+                      card={arrastando}
+                      podeMover={false}
+                      onMover={() => {}}
+                      projeto={arrastando.projeto_id ? (projetoPorId[arrastando.projeto_id] || null) : null}
+                    />
                   </div>
                 )}
               </DragOverlay>
@@ -629,7 +658,14 @@ export default function KanbanDevPage() {
                   <div className="px-3 py-2.5 text-sm font-semibold text-muted-foreground">Descartados</div>
                   <div className="flex-1 space-y-2 overflow-y-auto px-2 pb-2">
                     {descartados.map((c) => (
-                      <CardDev key={c.id} card={c} podeMover={false} onAbrir={setDetalhe} onMover={() => {}} />
+                      <CardDev
+                        key={c.id}
+                        card={c}
+                        podeMover={false}
+                        onAbrir={setDetalhe}
+                        onMover={() => {}}
+                        projeto={c.projeto_id ? (projetoPorId[c.projeto_id] || null) : null}
+                      />
                     ))}
                   </div>
                 </div>
@@ -705,12 +741,14 @@ function PrazoSelo({ card, vazio }: { card: Card; vazio?: string }) {
   return <span title={titulo} className={`rounded px-1.5 py-0.5 font-medium ${cor}`}>{texto}</span>
 }
 
-function CardDev({ card, podeMover, onMover, onAbrir, onReestimar, onChutarFundo }: {
+function CardDev({ card, podeMover, onMover, onAbrir, onReestimar, onChutarFundo, projeto }: {
   card: Card; podeMover: boolean
   onMover: (para: DevStatus) => void; onAbrir?: (c: Card) => void
   onReestimar?: (c: Card) => void
   /** Só no Backlog: manda o card ao fim da fila da sua prioridade. */
   onChutarFundo?: () => void
+  /** Projeto pendurado — cor pastel para achar o card no quadro. */
+  projeto?: { cor: string; codigo: string; nome: string } | null
 }) {
   const marcador = DEV_MARCADOR[card.status]
   // Destinos livres: qualquer coluna do quadro + descartado.
@@ -723,10 +761,26 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar, onChutarFundo
   const pendencias = pendenciasDoCard(card)
   const avisoPendencias = pendencias.map((p) => p.label).join('\n')
   const numeroOrigem = String(card.origem_ticket_number || card.origem_numero || '').trim()
+  const corProjeto = card.projeto_id
+    ? (projeto?.cor
+      || (card.projeto_cor && /^#[0-9A-Fa-f]{6}$/.test(card.projeto_cor) ? card.projeto_cor : null)
+      || corDoProjetoId(card.projeto_id))
+    : null
+  const codigoProjeto = projeto?.codigo || card.projeto_codigo || ''
+  const nomeProjeto = projeto?.nome || card.projeto_nome || ''
   return (
     <div
       onClick={onAbrir ? () => onAbrir(card) : undefined}
-      className={`rounded-md border border-l-4 bg-background p-3 shadow-sm ${onAbrir ? 'cursor-pointer hover:border-primary/50' : ''} ${getPriorityBorder(card.priority || 'medium')} ${urgente ? 'ring-2 ring-red-500/50 bg-red-500/[0.06]' : ''}`}>
+      style={corProjeto && !urgente ? { backgroundColor: hexComAlpha(corProjeto, 0.22) } : undefined}
+      className={`relative rounded-md border border-l-4 bg-background p-3 shadow-sm ${onAbrir ? 'cursor-pointer hover:border-primary/50' : ''} ${getPriorityBorder(card.priority || 'medium')} ${urgente ? 'ring-2 ring-red-500/50 bg-red-500/[0.06]' : ''}`}>
+      {corProjeto && (
+        <span
+          aria-hidden
+          className="absolute inset-x-0 top-0 h-1 rounded-t-[5px]"
+          style={{ backgroundColor: corProjeto }}
+          title={nomeProjeto || codigoProjeto || 'Projeto'}
+        />
+      )}
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5">
           <span className="font-mono text-xs font-semibold text-muted-foreground">{numeroDev(card.ticket_number, card.dev_ticket_number ?? card.devTicketNumber)}</span>
@@ -771,6 +825,15 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar, onChutarFundo
       <p className="mt-1 text-sm font-medium leading-snug text-foreground">{card.title}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
         {marcador && <span className={`rounded px-1.5 py-0.5 font-medium ${marcador.classe}`}>{marcador.texto}</span>}
+        {corProjeto && (
+          <span
+            className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:text-slate-900"
+            style={{ backgroundColor: corProjeto }}
+            title={nomeProjeto ? `Projeto ${codigoProjeto}: ${nomeProjeto}` : (codigoProjeto || 'Projeto')}
+          >
+            {codigoProjeto || 'proj'}
+          </span>
+        )}
         {card.migrado && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-600 dark:text-amber-400">migrado</span>}
         {card.origem_ticket_id
           ? (numeroOrigem ? null : <span>de chamado</span>)

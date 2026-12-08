@@ -14,6 +14,8 @@ export type Projeto = {
   tipo: 'interno' | 'cliente'
   company_id?: string
   status: string
+  /** Pastel do projeto — mesma cor nos cards Dev pendurados. */
+  cor?: string
   inicio_planejado?: string
   fim_planejado?: string
   responsavel_id?: string

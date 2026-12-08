@@ -82,9 +82,21 @@ async function handler(ctx) {
     });
   }
 
+  var usadas = [];
+  for (var u = 0; u < linhas.length; u++) {
+    if (_corValida(linhas[u].cor)) usadas.push(String(linhas[u].cor));
+  }
   var saida = [];
   for (var i = 0; i < linhas.length; i++) {
     var p = linhas[i];
+    // Projetos antigos sem cor: atribui pastel livre e grava (uma vez).
+    if (!_corValida(p.cor)) {
+      var corNova = _proximaCorLivre(usadas, String(p.id || ""));
+      usadas.push(corNova);
+      try { await P.update(p.id, { cor: corNova }); p = Object.assign({}, p, { cor: corNova }); } catch (e) {
+        p = Object.assign({}, p, { cor: _corPastelDeId(String(p.id || "")) });
+      }
+    }
     var cards = T ? ((await T.findMany({ projeto_id: String(p.id) })) || []) : [];
     var atrasados = 0;
     for (var c = 0; c < cards.length; c++) if (_atrasado(cards[c])) atrasados++;
@@ -170,8 +182,16 @@ async function handler(ctx) {
 
   var codigo = await alocarCodigo(P, ctx.models.TicketSequence);
   var agora = _agora();
+  var idNovo = _id("prj");
+  var usadasCor = [];
+  try {
+    var ja = (await P.findMany({})) || [];
+    for (var uc = 0; uc < ja.length; uc++) if (_corValida(ja[uc].cor)) usadasCor.push(String(ja[uc].cor));
+  } catch (e) {}
+  var corPedida = String(b.cor || "").trim();
+  var cor = _corValida(corPedida) ? corPedida : _proximaCorLivre(usadasCor, idNovo);
   var row = await P.create({
-    id: _id("prj"),
+    id: idNovo,
     codigo: codigo,
     nome: nome.slice(0, 200),
     descricao: String(b.descricao || "").slice(0, 4000),
@@ -181,6 +201,7 @@ async function handler(ctx) {
     inicio_planejado: inicio,
     fim_planejado: fim,
     responsavel_id: String(b.responsavel_id || eu.id || ""),
+    cor: cor,
     created_at: agora,
     updated_at: agora,
     arquivado_em: "",
@@ -231,6 +252,17 @@ async function handler(ctx) {
 
   var p = await P.findById(String(ctx.params.id));
   if (!p) return ctx.reply.status(404).send({ error: "Projeto não encontrado" });
+  if (!_corValida(p.cor)) {
+    var usadasD = [];
+    try {
+      var todosD = (await P.findMany({})) || [];
+      for (var ud = 0; ud < todosD.length; ud++) if (_corValida(todosD[ud].cor)) usadasD.push(String(todosD[ud].cor));
+    } catch (e) {}
+    var corD = _proximaCorLivre(usadasD, String(p.id || ""));
+    try { await P.update(p.id, { cor: corD }); p = Object.assign({}, p, { cor: corD }); } catch (e) {
+      p = Object.assign({}, p, { cor: _corPastelDeId(String(p.id || "")) });
+    }
+  }
 
   var fases = ctx.models.ProjetoFase ? ((await ctx.models.ProjetoFase.findMany({ projeto_id: p.id })) || []) : [];
   var membros = ctx.models.ProjetoMembro ? ((await ctx.models.ProjetoMembro.findMany({ projeto_id: p.id })) || []) : [];
