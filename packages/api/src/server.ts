@@ -20,7 +20,7 @@ import { notificationRoutes } from './modules/notifications/routes.js'
 import { assertAppSecretsKeyConfigured } from './lib/app-secrets.js'
 import { assertJwtSecretConfigured } from './lib/jwt-secret.js'
 import { restoreAllHosts } from './lib/hosting.js'
-import { BODY_LIMIT_BYTES } from './plugins/raw-body.js'
+import { DEFAULT_BODY_LIMIT_BYTES } from './plugins/raw-body.js'
 import { registerAllStaticApps } from './apps/register-all.js'
 import { listRegisteredSlugs } from './lib/static-registry.js'
 import { iniciarAgendadorPortalSuporte, prepararAgendadorPortalSuporte } from './apps/portal-suporte/agendador.js'
@@ -41,8 +41,9 @@ async function main() {
 
   const app = Fastify({
     logger: true,
-    // Default Fastify limit is 1MB — attachment uploads send base64 JSON.
-    bodyLimit: BODY_LIMIT_BYTES,
+    // 1 MiB para todas as rotas; as rotas dos apps (`/v1/r`), que recebem
+    // anexo em base64, declaram o limite maior na própria definição.
+    bodyLimit: DEFAULT_BODY_LIMIT_BYTES,
   })
 
   // Capture raw bytes before JSON / form parsers (webhooks, signatures).
