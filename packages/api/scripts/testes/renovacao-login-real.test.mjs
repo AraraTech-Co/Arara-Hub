@@ -8,6 +8,7 @@
 // entre conferir e gravar; o desencontro de cada rodada muda, para cobrir as duas ordens.
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
+process.env.JWT_SECRET ||= (await import('node:crypto')).randomBytes(36).toString('base64'); // só deste teste: a API não tem segredo padrão
 
 const alvoDb = new URL(process.env.DATABASE_URL || 'postgresql://ausente/x');
 if (!['127.0.0.1', 'localhost'].includes(alvoDb.hostname) || alvoDb.pathname !== '/cad_teste' || [...alvoDb.searchParams.keys()].some((k) => k !== 'schema')) {

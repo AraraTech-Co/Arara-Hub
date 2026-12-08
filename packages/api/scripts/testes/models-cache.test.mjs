@@ -25,6 +25,7 @@
 import fs from 'node:fs';
 import Fastify from 'fastify';
 import { registerAppRoutes } from '../../src/lib/static-registry.ts';
+process.env.JWT_SECRET ||= (await import('node:crypto')).randomBytes(36).toString('base64'); // só deste teste: a API não tem segredo padrão
 
 const LIB = new URL('../../src/lib/', import.meta.url);
 const MOD = new URL('../../src/modules/', import.meta.url);
