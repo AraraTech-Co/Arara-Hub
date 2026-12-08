@@ -80,7 +80,7 @@ MUTANTES = [
     # Os dois caminhos do CRM gravam a mesma membership
     ("Usuários do CRM dá em outro app", CRM, "const r = await fetch(`${ARARA_URL}/v1/apps/portal-crm/members`, {\n      method: 'POST',", "const r = await fetch(`${ARARA_URL}/v1/apps/portal-crm-x/members`, {\n      method: 'POST',", "liberado em Usuários do CRM aparece liberado na caixa"),
     ("Usuários do CRM tira de outro app", CRM, "/v1/apps/portal-crm/members/${encodeURIComponent(userId)}", "/v1/apps/portal-crm-x/members/${encodeURIComponent(userId)}", "tirado em Usuários do CRM aparece sem acesso"),
-    ("Usuários do CRM lê outro app", CRM, "const r = await fetch(`${ARARA_URL}/v1/apps/portal-crm/members`, {\n      headers:", "const r = await fetch(`${ARARA_URL}/v1/apps/portal-crm-x/members`, {\n      headers:", "liberado pela caixa aparece em Usuários do CRM"),
+    ("Usuários do CRM lê outro app", CRM, "if (!jwt) return new Set()\n    const r = await fetch(`${ARARA_URL}/v1/apps/portal-crm/members`, {\n      headers:", "if (!jwt) return new Set()\n    const r = await fetch(`${ARARA_URL}/v1/apps/portal-crm-x/members`, {\n      headers:", "liberado pela caixa aparece em Usuários do CRM"),
 ]
 
 
