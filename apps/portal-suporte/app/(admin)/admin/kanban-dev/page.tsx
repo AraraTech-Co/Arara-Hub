@@ -217,11 +217,16 @@ export default function KanbanDevPage() {
           return `${r}: +${b.linked || 0}/${b.scanned || 0}`
         })
         .filter(Boolean)
-      const errN = data?.errors?.length || 0
+      const errs = data?.errors || []
+      const errN = errs.length
+      const errDetalhe = errs
+        .slice(0, 3)
+        .map((e) => `${e.repo}${e.issue != null ? `#${e.issue}` : ''}: ${e.error}`)
+        .join(' · ')
       setAvisoDrag(
         `PRs: ${linked} vinculados · ${skipped} sem match · ${scanned} PRs` +
           (partesRepo.length ? ` (${partesRepo.join(', ')})` : '') +
-          (errN ? ` · ${errN} erro${errN > 1 ? 's' : ''}` : ''),
+          (errN ? ` · ${errN} erro${errN > 1 ? 's' : ''}${errDetalhe ? ` — ${errDetalhe}` : ''}` : ''),
       )
       carregar()
     } catch (err) {

@@ -76,6 +76,18 @@ Espelho de Issues de um Project → **`ProjetoAtividade` somente leitura** sob u
 | GitHub Actions secret | `KEY_GITHUB` | CI |
 | AppSecret `portal-suporte` | `github_pat` | Runtime (`ctx.secrets.get`) — mesmo valor da PAT da org |
 
+### Permissões do `github_pat`
+
+Token fine-grained (ou classic `repo`) na org `AraraTech-Co`, repos **SGC / PDV / SGI**:
+
+| Recurso | Mínimo | Usado por |
+|---------|--------|-----------|
+| Issues | Read & Write | Escalação, fechar Issue, Sincronização |
+| **Pull requests** | **Read** | **Vincular PRs** (`GET …/pulls`) |
+| Metadata | Read | (implícito no fine-grained) |
+
+Sem **Pull requests: Read**, o GitHub responde `403 Resource not accessible by personal access token` em `/pulls` (Issues continua 200). Aí o botão **Vincular PRs** devolve `scanned: 0` e um erro por repo.
+
 Scopes: `repo` (Issues nos 3 repos). **Project não é necessário** nesta fase.
 
 Allowlist: `portal-suporte:api.github.com` em `SANDBOX_FETCH_ALLOWLIST_BY_APP`.
