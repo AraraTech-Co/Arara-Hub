@@ -108,9 +108,13 @@ export const crmApi = {
       ?? '',
     )
     if (!id) {
+      // O 409 do register não traz o id: daqui não há como dar a entrada.
       throw new Error(
-        'A conta existe na plataforma, mas a resposta não trouxe o id. '
-        + 'Peça o id em Membros e use "Vincular conta existente".',
+        reg.status === 409
+          ? 'Este e-mail já tem conta Arara. Se a pessoa é da equipe, dê a entrada no CRM em '
+            + 'Equipe → Membros → Editar Membro → Permissões extras → Aplicativos → CRM. '
+            + 'Quem não é da equipe não pode ser liberado por esta tela.'
+          : 'A resposta do cadastro não trouxe o id da conta. Nada foi gravado no CRM.',
       )
     }
     await crmApi.vincular({ id, email: dados.email, nome: dados.nome, role: dados.role, phone: dados.phone })
