@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import type { App, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { canAccessApp, forbidden, requireActor, type Actor } from '../../lib/auth.js'
+import { publicacaoDeControllerLigada } from '../../lib/publicacao-controller.js'
 
 const createModuleSchema = z.object({
   name: z
@@ -137,10 +138,10 @@ export const moduleRoutes: FastifyPluginAsync = async (app) => {
   })
 
   app.put('/:slug/modules/:moduleName/routes', async (request, reply) => {
-    if (process.env.ALLOW_DB_CONTROLLER_PUBLISH !== '1') {
+    if (!publicacaoDeControllerLigada()) {
       return reply.status(410).send({
         error: 'DB controller publishing is disabled',
-        hint: 'Routes are code-first under packages/api/src/apps/<slug>. Set ALLOW_DB_CONTROLLER_PUBLISH=1 only for legacy tooling.',
+        hint: 'Routes are code-first under packages/api/src/apps/<slug>. ALLOW_DB_CONTROLLER_PUBLISH=1 only for legacy tooling, never in production.',
       })
     }
 
