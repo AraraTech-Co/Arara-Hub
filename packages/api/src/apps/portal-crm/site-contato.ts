@@ -12,7 +12,7 @@ type Registro = Record<string, unknown>
 
 const FORMULARIO = 'contato'
 
-function texto(v: unknown, max = 2000): string {
+export function texto(v: unknown, max = 2000): string {
   return typeof v === 'string' ? v.trim().slice(0, max) : ''
 }
 
@@ -47,9 +47,95 @@ function nomeDoSegmento(valor: string): string {
   return SEGMENTOS_DO_SITE[valor] ?? valor
 }
 
-function consentiu(v: unknown): boolean {
+export function consentiu(v: unknown): boolean {
   const t = texto(v, 20).toLowerCase()
   return t !== '' && t !== 'false' && t !== 'nao' && t !== 'não' && t !== '0'
+}
+
+export type OpcoesDoLead = {
+  idEnvio: string
+  /** Quando o envio foi feito (ISO); vazio usa agora. */
+  enviadoEm: string
+  /** Primeira linha das notas. */
+  origem?: string
+  /** Etiquetas além de "site" e do segmento. */
+  tagsExtras?: string[]
+}
+
+/**
+ * Monta o lead do pool a partir dos campos do formulário do site. Usada pelo
+ * webhook da Netlify e pela rota dos formulários (`site-formulario.ts`).
+ * O CNPJ que confere e já existe em outro cadastro é marcado em `duplicadoDe`.
+ */
+export async function montarLead(
+  Client: HandlerCtx['models'][string],
+  d: Registro,
+  { idEnvio, enviadoEm: enviadoInformado, origem = 'Contato pelo site (arara-tech.com).', tagsExtras = [] }: OpcoesDoLead,
+): Promise<Registro> {
+  const id = `site-${idEnvio}`
+  const nome = texto(d.nome, 200)
+  const empresa = texto(d.empresa, 200)
+
+  const cnpjInformado = texto(d.cnpj, 40)
+  const cnpj = normalizarCnpj(cnpjInformado)
+  const cidade = texto(d.cidade, 120)
+  const segmento = nomeDoSegmento(texto(d.segmento, 80))
+  const caixas = texto(d.caixas, 40)
+  const sistemaAtual = texto(d.sistema_atual, 200)
+  const mensagem = texto(d.mensagem, 4000)
+  const pagina = texto(d.pagina, 300)
+
+  let duplicado: Registro | null = null
+  if (cnpj) {
+    const achados = (await Client.findMany({ cnpj, limit: 1 })) as Registro[]
+    duplicado = achados[0] ?? null
+  }
+
+  const notas = [
+    origem,
+    nome ? `Contato: ${nome}` : '',
+    cidade ? `Cidade: ${cidade}` : '',
+    segmento ? `Segmento: ${segmento}` : '',
+    caixas ? `Caixas: ${caixas}` : '',
+    sistemaAtual ? `Sistema atual: ${sistemaAtual}` : '',
+    cnpjInformado && !cnpj ? `CNPJ informado (não confere): ${cnpjInformado}` : '',
+    duplicado ? `Atenção: já existe o cadastro "${String(duplicado.name ?? '')}" com este CNPJ.` : '',
+    mensagem ? `Mensagem: ${mensagem}` : '',
+    pagina ? `Página: ${pagina}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+
+  const agora = new Date().toISOString()
+  const enviadoEm = enviadoInformado || agora
+  const lead: Registro = {
+    id,
+    type: 'lead',
+    source: 'site',
+    isMatriz: true,
+    ownerId: null,
+    name: empresa || nome,
+    company: empresa || null,
+    contatoNome: nome || null,
+    email: texto(d.email, 200) || null,
+    phone: texto(d.whatsapp, 40) || null,
+    cidade: cidade || null,
+    segmento: segmento || null,
+    caixas: caixas || null,
+    sistemaAtual: sistemaAtual || null,
+    tags: ['site', ...tagsExtras, ...(segmento ? [segmento] : [])],
+    notes: notas,
+    consentimento: consentiu(d.consentimento),
+    textoConsentimento: texto(d.texto_consentimento, 2000) || null,
+    consentimentoEm: enviadoEm,
+    envioSiteId: idEnvio,
+    createdAt: agora,
+    updatedAt: agora,
+  }
+  if (cnpj) lead.cnpj = cnpj
+  if (duplicado) lead.duplicadoDe = duplicado.id
+
+  return lead
 }
 
 async function receberContato(ctx: HandlerCtx) {
@@ -71,65 +157,7 @@ async function receberContato(ctx: HandlerCtx) {
   const empresa = texto(d.empresa, 200)
   if (!nome && !empresa) return ctx.reply.status(400).send({ error: 'Envio sem nome e sem empresa' })
 
-  const cnpjInformado = texto(d.cnpj, 40)
-  const cnpj = normalizarCnpj(cnpjInformado)
-  const cidade = texto(d.cidade, 120)
-  const segmento = nomeDoSegmento(texto(d.segmento, 80))
-  const caixas = texto(d.caixas, 40)
-  const sistemaAtual = texto(d.sistema_atual, 200)
-  const mensagem = texto(d.mensagem, 4000)
-  const pagina = texto(d.pagina, 300)
-
-  let duplicado: Registro | null = null
-  if (cnpj) {
-    const achados = (await Client.findMany({ cnpj, limit: 1 })) as Registro[]
-    duplicado = achados[0] ?? null
-  }
-
-  const notas = [
-    'Contato pelo site (arara-tech.com).',
-    nome ? `Contato: ${nome}` : '',
-    cidade ? `Cidade: ${cidade}` : '',
-    segmento ? `Segmento: ${segmento}` : '',
-    caixas ? `Caixas: ${caixas}` : '',
-    sistemaAtual ? `Sistema atual: ${sistemaAtual}` : '',
-    cnpjInformado && !cnpj ? `CNPJ informado (não confere): ${cnpjInformado}` : '',
-    duplicado ? `Atenção: já existe o cadastro "${String(duplicado.name ?? '')}" com este CNPJ.` : '',
-    mensagem ? `Mensagem: ${mensagem}` : '',
-    pagina ? `Página: ${pagina}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n')
-
-  const agora = new Date().toISOString()
-  const enviadoEm = texto(envio.created_at, 40) || agora
-  const lead: Registro = {
-    id,
-    type: 'lead',
-    source: 'site',
-    isMatriz: true,
-    ownerId: null,
-    name: empresa || nome,
-    company: empresa || null,
-    contatoNome: nome || null,
-    email: texto(d.email, 200) || null,
-    phone: texto(d.whatsapp, 40) || null,
-    cidade: cidade || null,
-    segmento: segmento || null,
-    caixas: caixas || null,
-    sistemaAtual: sistemaAtual || null,
-    tags: segmento ? ['site', segmento] : ['site'],
-    notes: notas,
-    consentimento: consentiu(d.consentimento),
-    textoConsentimento: texto(d.texto_consentimento, 2000) || null,
-    consentimentoEm: enviadoEm,
-    envioSiteId: idEnvio,
-    createdAt: agora,
-    updatedAt: agora,
-  }
-  if (cnpj) lead.cnpj = cnpj
-  if (duplicado) lead.duplicadoDe = duplicado.id
-
+  const lead = await montarLead(Client, d, { idEnvio, enviadoEm: texto(envio.created_at, 40) })
   await Client.create(lead)
   return ctx.reply.status(201).send({ ok: true, id })
 }
