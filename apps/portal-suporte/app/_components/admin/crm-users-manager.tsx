@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Building2, Copy, Check, KeyRound, Search, ShieldAlert, UserPlus, X, LogIn,
+  Building2, Copy, Check, KeyRound, Search, ShieldAlert, X, LogIn,
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import {
@@ -45,7 +45,6 @@ export function CrmUsersManager() {
   const [semAcesso, setSemAcesso] = useState(false)
   const [erro, setErro] = useState('')
   const [busca, setBusca] = useState('')
-  const [criando, setCriando] = useState(false)
   const [senhaDe, setSenhaDe] = useState<MembroCrm | null>(null)
   // Quem TEM ACESSO ao app na plataforma (AppMembership). É outra coisa do que
   // ter Profile: o Profile é o cadastro dentro do CRM, o membership é o que faz
@@ -125,13 +124,10 @@ export function CrmUsersManager() {
             sistemas Arara — redefinir aqui vale em todos.
           </p>
         </div>
-        <button
-          onClick={() => setCriando(true)}
-          className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-lg"
-        >
-          <UserPlus className="w-4 h-4" />
-          Novo usuário do CRM
-        </button>
+        <p className="max-w-xs text-xs text-muted-foreground">
+          Para dar acesso ao CRM a alguém da equipe: Equipe → Membros → Editar Membro →
+          Permissões extras → Aplicativos → CRM. Quem ainda não tem conta é criado em Membros.
+        </p>
       </div>
 
       <div className="relative max-w-sm">
@@ -224,12 +220,6 @@ export function CrmUsersManager() {
         </div>
       )}
 
-      {criando && (
-        <NovoUsuarioDialog
-          onFechar={() => setCriando(false)}
-          onCriado={() => { setCriando(false); carregar() }}
-        />
-      )}
       {senhaDe && (
         <SenhaDialog membro={senhaDe} onFechar={() => setSenhaDe(null)} />
       )}
@@ -340,147 +330,6 @@ function CampoSenha({ senha }: { senha: string }) {
         {copiado ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
         {copiado ? 'Copiado' : 'Copiar'}
       </button>
-    </div>
-  )
-}
-
-function NovoUsuarioDialog({ onFechar, onCriado }: { onFechar: () => void; onCriado: () => void }) {
-  const { toast } = useToast()
-  const [nome, setNome] = useState('')
-  const [email, setEmail] = useState('')
-  const [telefone, setTelefone] = useState('')
-  const [role, setRole] = useState('vendedor')
-  const [senha, setSenha] = useState(gerarSenha())
-  const [salvando, setSalvando] = useState(false)
-  const [erro, setErro] = useState('')
-  const [pronto, setPronto] = useState(false)
-
-  async function salvar() {
-    setErro('')
-    if (!nome.trim() || !email.trim()) { setErro('Nome e e-mail são obrigatórios.'); return }
-    if (senha.length < 8) { setErro('A senha precisa ter ao menos 8 caracteres.'); return }
-    setSalvando(true)
-    try {
-      const r = await crmApi.criar({
-        email: email.trim().toLowerCase(),
-        nome: nome.trim(),
-        senha,
-        role,
-        phone: soDigitosTelefone(telefone),
-      })
-      setPronto(true)
-      if (r.jaExistia) {
-        toast({
-          title: 'Conta já existia',
-          description: 'A pessoa já tinha conta Arara; ela apenas ganhou acesso ao CRM. A senha antiga continua valendo.',
-        })
-      }
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : String(e))
-    } finally {
-      setSalvando(false)
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md rounded-xl border border-border bg-background shadow-xl">
-        <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <h2 className="font-semibold text-foreground text-sm">Novo usuário do CRM</h2>
-          <button onClick={pronto ? onCriado : onFechar} className="text-muted-foreground hover:text-foreground">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {pronto ? (
-          <div className="p-5 space-y-3">
-            <p className="text-sm text-foreground">
-              Pronto. Anote a senha agora — ela não aparece de novo.
-            </p>
-            <CampoSenha senha={senha} />
-            <p className="text-xs text-muted-foreground">
-              Vale para todos os sistemas Arara, não só para o CRM.
-            </p>
-            <div className="flex justify-end pt-1">
-              <button
-                onClick={onCriado}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-lg"
-              >
-                Concluir
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className="p-5 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">Nome</label>
-                <input
-                  value={nome} onChange={(e) => setNome(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">E-mail</label>
-                <input
-                  type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">Papel no CRM</label>
-                  <select
-                    value={role} onChange={(e) => setRole(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm"
-                  >
-                    {PAPEIS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">WhatsApp</label>
-                  <input
-                    value={telefone}
-                    onChange={(e) => setTelefone(mascaraTelefone(e.target.value))}
-                    placeholder="(19) 99999-9999"
-                    className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">Senha inicial</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    value={senha} onChange={(e) => setSenha(e.target.value)}
-                    className="flex-1 h-9 rounded-lg border border-border bg-background px-3 font-mono text-sm"
-                  />
-                  <button
-                    onClick={() => setSenha(gerarSenha())}
-                    className="h-9 px-3 rounded-lg border border-border text-xs text-foreground/70 hover:bg-muted"
-                  >
-                    Gerar
-                  </button>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Esta senha cria a identidade Arara da pessoa e vale em todos os portais.
-                </p>
-              </div>
-              {erro && <p className="text-sm text-red-600 dark:text-red-400">{erro}</p>}
-            </div>
-            <div className="flex justify-end gap-2 border-t border-border px-5 py-3">
-              <button onClick={onFechar} className="px-4 py-2 text-sm text-foreground/70 hover:text-foreground">
-                Cancelar
-              </button>
-              <button
-                onClick={salvar} disabled={salvando}
-                className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-lg"
-              >
-                {salvando ? 'Criando…' : 'Criar usuário'}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
     </div>
   )
 }
