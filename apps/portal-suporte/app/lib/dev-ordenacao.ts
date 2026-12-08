@@ -182,13 +182,19 @@ export function ordenarCards<T extends CardOrdenavel>(cards: T[], ord: Ordenacao
 }
 
 /**
- * Backlog: mais urgente → menos urgente.
- * ASAP → vencido → em risco → no prazo → sem prazo; empate por minutos,
- * depois prioridade (maior primeiro), depois ordem manual.
+ * Backlog: fila por prioridade (maior primeiro).
+ * Dentro da prioridade, `position` manda (é o que o chute/arraste grava);
+ * com a mesma posição (ex.: vários em 0), desempata por urgência
+ * (ASAP → vencido → em risco → no prazo → sem prazo; minutos) e criação.
  */
 export function ordenarPorUrgencia<T extends CardOrdenavel>(cards: T[], ctx: ContextoOrdenacao = {}): T[] {
   const agora = ctx.agora
   return [...cards].sort((a, b) => {
+    const pri = getPriorityRank(String(b.priority || 'medium')) - getPriorityRank(String(a.priority || 'medium'))
+    if (pri !== 0) return pri
+    const posA = posicao(a)
+    const posB = posicao(b)
+    if (posA !== posB) return posA - posB
     const pa = prazoDoCard(a, agora)
     const pb = prazoDoCard(b, agora)
     const asapA = pa.fonte === 'asap' ? 0 : 1
@@ -202,9 +208,40 @@ export function ordenarPorUrgencia<T extends CardOrdenavel>(cards: T[], ctx: Con
       const mb = pb.minutos ?? 0
       if (ma !== mb) return ma - mb
     }
-    const pri = getPriorityRank(String(b.priority || 'medium')) - getPriorityRank(String(a.priority || 'medium'))
-    return pri || compManual(a, b)
+    return tempo(a.created_at) - tempo(b.created_at) || compTexto(a.id, b.id)
   })
+}
+
+/**
+ * Move `cardId` para o fim do bloco da sua prioridade (fila por prioridade).
+ * `cards` deve estar na ordem atual da coluna. Não altera a lista original.
+ */
+export function chutarProFundoPorPrioridade<T extends CardOrdenavel>(cards: T[], cardId: string): T[] {
+  const idx = cards.findIndex((c) => c.id === cardId)
+  if (idx < 0) return cards
+  const card = cards[idx]
+  const rank = getPriorityRank(String(card.priority || 'medium'))
+  const sem = cards.filter((c) => c.id !== cardId)
+  let ultimoMesmo = -1
+  for (let i = 0; i < sem.length; i++) {
+    if (getPriorityRank(String(sem[i].priority || 'medium')) === rank) ultimoMesmo = i
+  }
+  let insertAt: number
+  if (ultimoMesmo >= 0) {
+    insertAt = ultimoMesmo + 1
+  } else {
+    // Sozinho na prioridade: encaixa depois do último com prioridade ≥ a dele.
+    let depois = -1
+    for (let i = 0; i < sem.length; i++) {
+      if (getPriorityRank(String(sem[i].priority || 'medium')) >= rank) depois = i
+    }
+    insertAt = depois + 1
+  }
+  // Se já era o último do bloco, a remoção + insert devolve a mesma ordem.
+  const out = sem.slice()
+  out.splice(insertAt, 0, card)
+  const mesmaOrdem = out.length === cards.length && out.every((c, i) => c.id === cards[i].id)
+  return mesmaOrdem ? cards : out
 }
 
 // ── Arrastar para reordenar (só em Manual) ───────────────────────────────────

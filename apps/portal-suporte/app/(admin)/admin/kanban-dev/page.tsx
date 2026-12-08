@@ -31,7 +31,13 @@ import {
 } from '@/lib/dev-produto'
 import { DevFilterBar } from '@/components/kanban-dev/dev-filter-bar'
 import { DevSortBar } from '@/components/kanban-dev/dev-sort-bar'
-import { moverNaOrdem, ordenacaoDaUrl, ordenacaoNaUrl, ordenarCards, ordenarPorUrgencia, opcaoDe, ORDENACAO_PADRAO, type OrdenacaoDev } from '@/lib/dev-ordenacao'
+import {
+  chutarProFundoPorPrioridade, moverNaOrdem, ordenacaoDaUrl, ordenacaoNaUrl,
+  ordenarCards, ordenarPorUrgencia, opcaoDe, ORDENACAO_PADRAO, type OrdenacaoDev,
+} from '@/lib/dev-ordenacao'
+
+/** Backlog: quantos cards renderizar de uma vez (lazy no "+"). */
+const BACKLOG_PAGINA = 30
 import {
   DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable,
   useSensor, useSensors, type DragEndEvent, type DragStartEvent,
@@ -261,6 +267,11 @@ export default function KanbanDevPage() {
   )
   const filtrando = contarAtivos(filtros) > 0
 
+  // Backlog lazy: só as primeiras N; "+" revela mais. Volta ao início se o
+  // recorte (filtro/produto) muda — senão o limite antigo escondia demais.
+  const [backlogLimite, setBacklogLimite] = useState(BACKLOG_PAGINA)
+  useEffect(() => { setBacklogLimite(BACKLOG_PAGINA) }, [filtros, produtosSelecionados])
+
   // ── Ordenação (onda 7, item 2.5) ──────────────────────────────────────────
   // Vale DENTRO de cada coluna e vive na URL como os filtros. "Manual" é a
   // ordem que a equipe montou arrastando (`position`); o resto é lente.
@@ -338,6 +349,26 @@ export default function KanbanDevPage() {
     setAvisoDrag('')
     setArrastando(cards.find((c) => c.id === String(e.active.id)) || null)
   }, [cards])
+
+  /** Backlog: manda o card ao fim do bloco da sua prioridade e grava `position`. */
+  const chutarProFundo = useCallback((card: Card) => {
+    if (!podeMover || card.status !== 'no_status') return
+    const daColuna = cards.filter((c) => c.status === 'no_status')
+    const ordem = ordenarPorUrgencia(daColuna, ctxOrdenacao)
+    const novaLista = chutarProFundoPorPrioridade(ordem, card.id)
+    if (novaLista === ordem) {
+      setAvisoDrag('Já está no fundo da fila dessa prioridade.')
+      return
+    }
+    const nova = novaLista.map((c) => c.id)
+    const posicao = new Map(nova.map((id, i) => [id, i]))
+    setCards((prev) => prev.map((c) => (posicao.has(c.id) ? { ...c, position: posicao.get(c.id)! } : c)))
+    setAvisoDrag(`Chutado pro fundo da fila (${getPriorityLabel(card.priority || 'medium')}).`)
+    kanbanDevApi.reordenar(nova).catch((err) => {
+      setAvisoDrag(`Não foi possível gravar a nova ordem: ${err instanceof Error ? err.message : String(err)}`)
+      carregar()
+    })
+  }, [cards, podeMover, ctxOrdenacao, carregar])
 
   const atribuirProduto = useCallback(async (card: Card, produto: DevProdutoAtribuivel) => {
     if (!podeMover) return
@@ -503,11 +534,14 @@ export default function KanbanDevPage() {
             <div className="flex h-full gap-3">
               {DEV_COLUNAS.map((col) => {
                 const daColuna = visiveis.filter((c) => col.statuses.includes(c.status))
-                // Backlog: sempre mais urgente → menos urgente (ASAP / prazo /
-                // prioridade), independente da lente global da barra.
+                // Backlog: fila por prioridade, urgência dentro dela — independente
+                // da lente global. Lazy: só as primeiras BACKLOG_PAGINA (+ sob demanda).
                 const doGrupo = col.id === 'no_status'
                   ? ordenarPorUrgencia(daColuna, ctxOrdenacao)
                   : ordenarCards(daColuna, ordenacao, ctxOrdenacao)
+                const ehBacklog = col.id === 'no_status'
+                const mostrados = ehBacklog ? doGrupo.slice(0, backlogLimite) : doGrupo
+                const ocultos = ehBacklog ? Math.max(0, doGrupo.length - mostrados.length) : 0
                 return (
                   <ColunaDrop key={col.id} colId={col.id}>
                     <div className="flex items-center justify-between px-3 py-2.5">
@@ -515,13 +549,24 @@ export default function KanbanDevPage() {
                       <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{doGrupo.length}</span>
                     </div>
                     <div className="flex-1 space-y-2 overflow-y-auto px-2 pb-2">
-                      {doGrupo.map((c) => (
+                      {mostrados.map((c) => (
                         <CartaoArrastavel key={c.id} card={c} habilitado={podeMover} alvoDeOrdem={manual && podeMover}>
                           <CardDev card={c} podeMover={podeMover} onAbrir={setDetalhe}
                             onMover={(para) => { void executarMover(c, para) }}
-                            onReestimar={podeMover ? setReestimando : undefined} />
+                            onReestimar={podeMover ? setReestimando : undefined}
+                            onChutarFundo={ehBacklog && podeMover ? () => chutarProFundo(c) : undefined} />
                         </CartaoArrastavel>
                       ))}
+                      {ocultos > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setBacklogLimite((n) => n + BACKLOG_PAGINA)}
+                          className="w-full rounded-md border border-dashed border-muted-foreground/40 px-2 py-2 text-xs font-medium text-muted-foreground hover:border-primary/50 hover:bg-muted/40 hover:text-foreground"
+                          title={`Mostrar mais ${Math.min(BACKLOG_PAGINA, ocultos)} de ${ocultos} ocultos`}
+                        >
+                          + {ocultos} restantes
+                        </button>
+                      )}
                     </div>
                   </ColunaDrop>
                 )
@@ -614,10 +659,12 @@ function PrazoSelo({ card, vazio }: { card: Card; vazio?: string }) {
   return <span title={titulo} className={`rounded px-1.5 py-0.5 font-medium ${cor}`}>{texto}</span>
 }
 
-function CardDev({ card, podeMover, onMover, onAbrir, onReestimar }: {
+function CardDev({ card, podeMover, onMover, onAbrir, onReestimar, onChutarFundo }: {
   card: Card; podeMover: boolean
   onMover: (para: DevStatus) => void; onAbrir?: (c: Card) => void
   onReestimar?: (c: Card) => void
+  /** Só no Backlog: manda o card ao fim da fila da sua prioridade. */
+  onChutarFundo?: () => void
 }) {
   const marcador = DEV_MARCADOR[card.status]
   // Destinos livres: qualquer coluna do quadro + descartado.
@@ -711,12 +758,23 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar }: {
           Pausado: {card.motivo_pausa}
         </p>
       )}
-      {(podeMover && listaDestinos.length > 0) || reestimavel ? (
+      {(podeMover && listaDestinos.length > 0) || reestimavel || onChutarFundo ? (
         <div className="mt-2 flex flex-wrap gap-1">
           {reestimavel && (
             <button type="button" onClick={(e) => { e.stopPropagation(); onReestimar?.(card) }}
               className="rounded border border-sem-error/40 px-1.5 py-0.5 text-[11px] font-medium text-sem-error-fg hover:bg-sem-error/15">
               Reestimar
+            </button>
+          )}
+          {onChutarFundo && (
+            <button
+              type="button"
+              title="Manda este card para o fim da fila da sua prioridade"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); onChutarFundo() }}
+              className="rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
+            >
+              Chutar pro Fundo da Fila
             </button>
           )}
           {/* Menu, não uma fileira de botões: com nove destinos à mostra, o
