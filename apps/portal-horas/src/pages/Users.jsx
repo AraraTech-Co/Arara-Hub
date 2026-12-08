@@ -306,7 +306,7 @@ export default function Users() {
             <span className="text-ink-muted">
               {t('users.initialPassword')}{' '}
               <span className="opacity-70">
-                {t('users.passwordOptional', { defaultValue: '(só para conta nova)' })}
+                {t('users.passwordOptional', { defaultValue: '(só para trocar a senha de quem já tem login)' })}
               </span>
             </span>
             <input
@@ -320,7 +320,7 @@ export default function Users() {
             <span className="mt-1 block text-xs text-ink-muted">
               {t('users.passwordHelp', {
                 defaultValue:
-                  'Deixe em branco se a pessoa já tem login na Arara. A senha vale para todos os sistemas da Arara.',
+                  'Conta nova não é criada aqui: crie a pessoa no Portal de Suporte (Equipe → Membros) e depois cadastre aqui. A senha vale para todos os sistemas da Arara.',
               })}
             </span>
           </label>
