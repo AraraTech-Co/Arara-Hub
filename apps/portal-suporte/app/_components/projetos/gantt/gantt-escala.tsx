@@ -19,10 +19,9 @@ export function GanttEscala({ g, escala }: { g: GanttCalculado; escala: Escala }
             className="absolute top-0 h-6 flex items-center border-l border-border text-[11px] font-medium text-foreground/70 whitespace-nowrap"
             style={{ left: g.x(m.dia), width: m.dias * g.pxPorDia }}
           >
-            {/* Grudado à esquerda: rolando para o meio de agosto, o rótulo "ago
-                de 2026" continua visível em vez de ficar para trás com o
-                começo do mês. Sem isto, quem rola perde a referência do mês. */}
-            <span className="sticky left-0 px-2 bg-background">{m.label}</span>
+            {/* Gruda depois da coluna de nomes (`--gantt-nomes` no scroll do Gantt):
+                com rolagem X+Y unificada, left:0 cairia sob os nomes. */}
+            <span className="sticky left-[var(--gantt-nomes,0px)] px-2 bg-background">{m.label}</span>
           </div>
         ))}
       </div>

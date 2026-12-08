@@ -32,6 +32,8 @@ import { ALTURA_LINHA, AvisoSemData, GanttNome, tituloDaBarra } from './gantt-li
 
 const ALTURA_CABECALHO = 52 // faixa de meses (24) + marcas (28)
 const ALTURA_MARCOS = 26
+/** Largura da coluna de nomes — também em `--gantt-nomes` no scroll, para a régua grudar depois dela. */
+const LARGURA_NOMES = '22rem'
 
 type Arrasto = {
   ticketId: string
@@ -61,6 +63,7 @@ export function Gantt({
 }) {
   const [escala, setEscala] = useState<Escala>('semana')
   const rolagem = useRef<HTMLDivElement>(null)
+  const nomesCol = useRef<HTMLDivElement>(null)
   const corpo = useRef<HTMLDivElement>(null)
   const g = useGanttDatas(projeto, escala)
 
@@ -70,20 +73,22 @@ export function Gantt({
   const [salvando, setSalvando] = useState(false)
   const [desfazer, setDesfazer] = useState<Desfazer | null>(null)
 
-  const irParaHoje = useCallback(() => {
+  const scrollParaHoje = useCallback((suave: boolean) => {
     const el = rolagem.current
     if (!el) return
-    // Hoje a um terço da esquerda: sobra passado à esquerda para contexto e
-    // futuro à direita, que é para onde se olha.
-    el.scrollTo({ left: Math.max(0, g.x(g.hoje) - el.clientWidth / 3), behavior: 'smooth' })
+    // A coluna de nomes entra no mesmo scroll: soma a largura dela ao x do dia.
+    const nomesW = nomesCol.current?.offsetWidth ?? 0
+    const left = Math.max(0, nomesW + g.x(g.hoje) - el.clientWidth / 3)
+    if (suave) el.scrollTo({ left, behavior: 'smooth' })
+    else el.scrollLeft = left
   }, [g])
+
+  const irParaHoje = useCallback(() => scrollParaHoje(true), [scrollParaHoje])
 
   // Ao abrir, a régua já chega no dia de hoje — sem isso um projeto que começou
   // em maio abre mostrando maio, e ninguém quer saber de maio.
   useEffect(() => {
-    const el = rolagem.current
-    if (!el) return
-    el.scrollLeft = Math.max(0, g.x(g.hoje) - el.clientWidth / 3)
+    scrollParaHoje(false)
     // Só na troca de escala: reposicionar a cada render brigaria com a rolagem
     // de quem está olhando.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -284,9 +289,9 @@ export function Gantt({
   })
 
   return (
-    <div className="space-y-3">
-      {/* Controles + legenda */}
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-2 h-[calc(100dvh-9.5rem)] min-h-[28rem]">
+      {/* Controles + legenda — fora do scroll da timeline */}
+      <div className="shrink-0 flex flex-wrap items-center gap-3">
         <div className="inline-flex rounded-lg border border-border overflow-hidden">
           {(Object.keys(ESCALA_LABELS) as Escala[]).map((e) => (
             <button
@@ -321,7 +326,7 @@ export function Gantt({
         )}
         {salvando && <span className="text-xs text-muted-foreground">salvando…</span>}
 
-        <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground ml-auto">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground ml-auto">
           <span className="inline-flex items-center gap-1">
             <span className="w-3 h-2 rounded-sm bg-indigo-500/70" /> no prazo
           </span>
@@ -337,25 +342,41 @@ export function Gantt({
           {podePlanejar && (
             <span className="inline-flex items-center gap-1.5" title="Puxe o pontinho à direita da barra até outra barra">
               <span className="inline-block h-2.5 w-2.5 rounded-full border border-indigo-500 bg-background" />
-              dependência: A → B = B espera A
+              A → B = B espera A
             </span>
           )}
         </div>
       </div>
 
       {erro && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
+        <div className="shrink-0 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
           {erro}
         </div>
       )}
 
-      {g.semData.length > 0 && <AvisoSemData quantos={g.semData.length} />}
+      {g.semData.length > 0 && (
+        <div className="shrink-0">
+          <AvisoSemData quantos={g.semData.length} />
+        </div>
+      )}
 
-      <div className="rounded-xl border border-border bg-background overflow-hidden">
-        <div className="flex">
-          {/* Coluna fixa — nomes */}
-          <div className="w-[15rem] sm:w-[20rem] shrink-0 border-r border-border">
-            <div className="border-b border-border bg-background" style={{ height: ALTURA_CABECALHO }}>
+      {/* Uma rolagem X+Y: nomes grudam à esquerda, régua em cima.
+          `--gantt-nomes` alinha o sticky do rótulo do mês depois da coluna. */}
+      <div
+        ref={rolagem}
+        className="flex-1 min-h-0 rounded-xl border border-border bg-background overflow-auto"
+        style={{ ['--gantt-nomes' as string]: LARGURA_NOMES }}
+      >
+        <div className="flex min-w-max">
+          <div
+            ref={nomesCol}
+            className="sticky left-0 z-20 shrink-0 border-r border-border bg-background shadow-[2px_0_6px_-2px_rgba(0,0,0,0.12)]"
+            style={{ width: LARGURA_NOMES }}
+          >
+            <div
+              className="sticky top-0 z-30 border-b border-border bg-background"
+              style={{ height: ALTURA_CABECALHO }}
+            >
               <div className="h-full flex items-end px-3 pb-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground">Fase / card</span>
               </div>
@@ -377,124 +398,113 @@ export function Gantt({
             ))}
           </div>
 
-          {/* Linha do tempo — rola só aqui dentro; o corpo da página nunca rola na horizontal */}
-          <div ref={rolagem} className="flex-1 overflow-x-auto">
-            <div className="relative" style={{ width: g.larguraPx }}>
-              <GanttEscala g={g} escala={escala} />
+          <div className="relative" style={{ width: g.larguraPx }}>
+            <GanttEscala g={g} escala={escala} />
 
-              {/* Marcos */}
-              {g.marcos.length > 0 && (
-                <div className="relative border-b border-border bg-amber-500/5" style={{ height: ALTURA_MARCOS }}>
-                  {g.marcos.filter((m) => m.dia !== null).map((m) => (
+            {g.marcos.length > 0 && (
+              <div className="relative border-b border-border bg-amber-500/5" style={{ height: ALTURA_MARCOS }}>
+                {g.marcos.filter((m) => m.dia !== null).map((m) => (
+                  <span
+                    key={m.id}
+                    title={`${m.nome} · ${dataBR(m.data)}${m.atingido_em ? ' · atingido' : ''}`}
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2"
+                    style={{ left: g.x(m.dia as number) + g.pxPorDia / 2 }}
+                  >
                     <span
-                      key={m.id}
-                      title={`${m.nome} · ${dataBR(m.data)}${m.atingido_em ? ' · atingido' : ''}`}
-                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2"
-                      style={{ left: g.x(m.dia as number) + g.pxPorDia / 2 }}
-                    >
-                      <span
-                        className={`block w-3 h-3 rotate-45 border ${
-                          m.atingido_em
-                            ? 'bg-emerald-500 border-emerald-600'
-                            : 'bg-amber-400 border-amber-600'
-                        }`}
-                      />
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {/* Corpo */}
-              <div ref={corpo} className="relative" style={{ height: alturaCorpo }}>
-                {/* Fundo: fim de semana também NO CORPO, não só na régua —
-                    é o que deixa a escala de dia legível, e é onde o olho
-                    procura "isso cai no sábado?". */}
-                {escala === 'dia' && Array.from({ length: g.totalDias }, (_, i) => g.inicio + i)
-                  .filter(fimDeSemana)
-                  .map((d) => (
-                    <div
-                      key={`fdsb_${d}`}
-                      className="absolute top-0 bottom-0 bg-muted/50"
-                      style={{ left: g.x(d), width: g.pxPorDia }}
+                      className={`block w-3 h-3 rotate-45 border ${
+                        m.atingido_em
+                          ? 'bg-emerald-500 border-emerald-600'
+                          : 'bg-amber-400 border-amber-600'
+                      }`}
                     />
-                  ))}
-                {g.marcas.map((m) => (
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div ref={corpo} className="relative" style={{ height: alturaCorpo }}>
+              {escala === 'dia' && Array.from({ length: g.totalDias }, (_, i) => g.inicio + i)
+                .filter(fimDeSemana)
+                .map((d) => (
                   <div
-                    key={`v_${m.dia}`}
-                    className={`absolute top-0 bottom-0 border-l ${m.forte ? 'border-border' : 'border-border/30'}`}
-                    style={{ left: g.x(m.dia) }}
+                    key={`fdsb_${d}`}
+                    className="absolute top-0 bottom-0 bg-muted/50"
+                    style={{ left: g.x(d), width: g.pxPorDia }}
                   />
                 ))}
-
-                {/* Hoje */}
-                {g.hoje >= g.inicio && g.hoje <= g.fim && (
-                  <div
-                    className="absolute top-0 bottom-0 w-px bg-red-500/70 z-[1]"
-                    style={{ left: g.x(g.hoje) + g.pxPorDia / 2 }}
-                    title="Hoje"
-                  />
-                )}
-
-                {/* Barras */}
-                {g.linhas.map((l, i) => {
-                  const { inicio, fim } = janelaDaLinha(i)
-                  const emArrasto = l.tipo === 'card' && arrasto?.ticketId === l.card.id
-                  return (
-                    <div
-                      key={l.chave}
-                      className={`absolute left-0 right-0 border-b border-border ${l.tipo === 'fase' ? 'bg-muted/40' : ''}`}
-                      style={{ top: i * ALTURA_LINHA, height: ALTURA_LINHA }}
-                    >
-                      {inicio !== null && fim !== null && (
-                        <GanttBarra
-                          esquerda={g.x(inicio)}
-                          largura={(fim - inicio + 1) * g.pxPorDia}
-                          progresso={l.tipo === 'fase' ? (l.fase.progresso || 0) : (l.card.progresso_efetivo || 0)}
-                          titulo={emArrasto
-                            ? `${dataBR(dataDoDia(inicio))} → ${dataBR(dataDoDia(fim))}`
-                            : tituloDaBarra(l)}
-                          atrasado={l.tipo === 'card' && l.card.atrasado}
-                          bloqueado={l.tipo === 'card' && l.bloqueado}
-                          tipo={l.tipo}
-                          arrastando={emArrasto}
-                          onClick={l.tipo === 'card' && podeMexerNoCard && !arrasto
-                            ? () => aoPlanejar(l.card)
-                            : undefined}
-                          aoIniciarArrasto={l.tipo === 'card' && podePlanejar
-                            ? (modo, e) => iniciarArrasto(l.card, modo, e)
-                            : undefined}
-                        />
-                      )}
-                    </div>
-                  )
-                })}
-
-                <GanttDependencias
-                  setas={setas}
-                  largura={g.larguraPx}
-                  altura={alturaCorpo}
-                  podeRemover={podePlanejar}
-                  aoRemover={removerDependencia}
+              {g.marcas.map((m) => (
+                <div
+                  key={`v_${m.dia}`}
+                  className={`absolute top-0 bottom-0 border-l ${m.forte ? 'border-border' : 'border-border/30'}`}
+                  style={{ left: g.x(m.dia) }}
                 />
+              ))}
 
-                {/* Linha guia enquanto se puxa uma dependência */}
-                {ligacao && (
-                  <svg className="absolute top-0 left-0 pointer-events-none z-[25]" width={g.larguraPx} height={alturaCorpo}>
-                    <line
-                      x1={ligacao.x} y1={ligacao.y} x2={ligacao.xAtual} y2={ligacao.yAtual}
-                      className="stroke-indigo-500" strokeWidth={2} strokeDasharray="4 3"
-                    />
-                  </svg>
-                )}
-              </div>
+              {g.hoje >= g.inicio && g.hoje <= g.fim && (
+                <div
+                  className="absolute top-0 bottom-0 w-px bg-red-500/70 z-[1]"
+                  style={{ left: g.x(g.hoje) + g.pxPorDia / 2 }}
+                  title="Hoje"
+                />
+              )}
+
+              {g.linhas.map((l, i) => {
+                const { inicio, fim } = janelaDaLinha(i)
+                const emArrasto = l.tipo === 'card' && arrasto?.ticketId === l.card.id
+                return (
+                  <div
+                    key={l.chave}
+                    className={`absolute left-0 right-0 border-b border-border ${l.tipo === 'fase' ? 'bg-muted/40' : ''}`}
+                    style={{ top: i * ALTURA_LINHA, height: ALTURA_LINHA }}
+                  >
+                    {inicio !== null && fim !== null && (
+                      <GanttBarra
+                        esquerda={g.x(inicio)}
+                        largura={(fim - inicio + 1) * g.pxPorDia}
+                        progresso={l.tipo === 'fase' ? (l.fase.progresso || 0) : (l.card.progresso_efetivo || 0)}
+                        titulo={emArrasto
+                          ? `${dataBR(dataDoDia(inicio))} → ${dataBR(dataDoDia(fim))}`
+                          : tituloDaBarra(l)}
+                        atrasado={l.tipo === 'card' && l.card.atrasado}
+                        bloqueado={l.tipo === 'card' && l.bloqueado}
+                        tipo={l.tipo}
+                        arrastando={emArrasto}
+                        onClick={l.tipo === 'card' && podeMexerNoCard && !arrasto
+                          ? () => aoPlanejar(l.card)
+                          : undefined}
+                        aoIniciarArrasto={l.tipo === 'card' && podePlanejar
+                          ? (modo, e) => iniciarArrasto(l.card, modo, e)
+                          : undefined}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+
+              <GanttDependencias
+                setas={setas}
+                largura={g.larguraPx}
+                altura={alturaCorpo}
+                podeRemover={podePlanejar}
+                aoRemover={removerDependencia}
+              />
+
+              {ligacao && (
+                <svg className="absolute top-0 left-0 pointer-events-none z-[25]" width={g.larguraPx} height={alturaCorpo}>
+                  <line
+                    x1={ligacao.x} y1={ligacao.y} x2={ligacao.xAtual} y2={ligacao.yAtual}
+                    className="stroke-indigo-500" strokeWidth={2} strokeDasharray="4 3"
+                  />
+                </svg>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      <p className="text-xs text-muted-foreground">
+      <p className="shrink-0 text-[11px] text-muted-foreground">
         {podePlanejar
-          ? 'Arraste a barra para mover, as pontas para esticar, e o ponto da direita até outro card para criar dependência. Clicar abre o painel — o mesmo, para quem prefere digitar a data.'
+          ? 'Arraste a barra · pontas esticam · ponto direito cria dependência · clique abre o painel.'
           : 'Clique numa barra para ver e editar as datas pelo painel.'}
       </p>
     </div>

@@ -10,7 +10,7 @@ import type { LinhaGantt } from '@/hooks/use-gantt-datas'
 import { DEV_LABELS, numeroDev, type DevStatus } from '@/lib/kanban-dev'
 import { dataBR } from '@/lib/projetos'
 
-export const ALTURA_LINHA = 32
+export const ALTURA_LINHA = 36
 
 export function GanttNome({
   linha,
