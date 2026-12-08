@@ -98,7 +98,19 @@ server {
     # entrypoint copia `extra-<slug>.conf` para cá, ou um arquivo vazio.
     include /etc/nginx/extra.conf;
 
+    # ── Páginas e demais arquivos sem hash no nome (08/12/2026) ───────────────
+    #
+    # `no-cache`: o navegador guarda, mas pergunta ao servidor antes de usar, e
+    # o ETag faz a resposta ser um 304 sem corpo quando nada mudou. Assim a
+    # página nunca aponta para arquivos de programa de uma versão anterior.
+    # Vale também para os `.txt` de navegação do Next export e para o
+    # `/index.html` de recuperação.
+    #
+    # O `include` repete os cabeçalhos de segurança pelo mesmo motivo das
+    # locations acima: com `add_header` aqui, os herdados do `server` somem.
     location / {
         try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+        include /etc/nginx/security-headers.conf;
     }
 }
