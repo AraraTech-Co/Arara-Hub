@@ -1,6 +1,15 @@
 import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
 import { hashPassword } from '../src/lib/crypto.js'
+import { motivosParaRecusarSeed } from '../src/lib/senha-de-seed.js'
+
+// Confere antes de abrir o banco: produção sem liberação explícita, ou senha
+// ausente, de exemplo, comum ou curta, e o seed não roda.
+const recusas = motivosParaRecusarSeed()
+if (recusas.length) {
+  for (const motivo of recusas) console.error(motivo)
+  process.exit(1)
+}
 
 const prisma = new PrismaClient()
 
@@ -54,9 +63,9 @@ async function main() {
   const adminRole = await prisma.role.findUniqueOrThrow({ where: { name: 'admin' } })
 
   const adminEmail = process.env.SEED_ADMIN_EMAIL || 'admin@arara.local'
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'change-me-admin'
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD as string
   const devEmail = process.env.SEED_DEV_EMAIL || 'fernandinho@arara.local'
-  const devPassword = process.env.SEED_DEV_PASSWORD || 'change-me-dev'
+  const devPassword = process.env.SEED_DEV_PASSWORD as string
 
   await prisma.user.upsert({
     where: { email: devEmail },
