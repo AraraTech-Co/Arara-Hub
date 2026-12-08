@@ -24,6 +24,11 @@ import {
   type EsforcoEntrega, type EsforcoReestimar,
 } from '@/lib/dev-esforco'
 import { aplicarFiltros, contarAtivos, FILTROS_VAZIOS, filtrosDaUrl, filtrosNaUrl, type FiltrosDev } from '@/lib/dev-filtros'
+import {
+  cardPassaFiltroProduto, DEV_PRODUTO_COR, DEV_PRODUTOS, DEV_PRODUTOS_PADRAO, DevProduto,
+  droppableProdutoId, produtoDoCard, produtoDoDroppableId, produtosDaUrl, produtosNaUrl,
+  type DevProdutoAtribuivel,
+} from '@/lib/dev-produto'
 import { DevFilterBar } from '@/components/kanban-dev/dev-filter-bar'
 import { DevSortBar } from '@/components/kanban-dev/dev-sort-bar'
 import { moverNaOrdem, ordenacaoDaUrl, ordenacaoNaUrl, ordenarCards, ordenarPorUrgencia, opcaoDe, ORDENACAO_PADRAO, type OrdenacaoDev } from '@/lib/dev-ordenacao'
@@ -70,6 +75,8 @@ type Card = {
   created_at?: string
   description?: string | null
   pull_request_url?: string | null
+  /** Produto SGC|PDV|SGI (filtro / sync GitHub). */
+  product?: string | null
   /** Issue vinculada no GitHub (docs/github-kanban-sync.md). */
   github_repo?: string | null
   github_issue_number?: number | null
@@ -226,7 +233,32 @@ export default function KanbanDevPage() {
     }
   }, [])
 
-  const visiveis = useMemo(() => aplicarFiltros(cards, filtros), [cards, filtros])
+  // Produto SGC/PDV/SGI: default os 3; nenhum → só cards sem categoria (NONE).
+  const [produtosSelecionados, setProdutosSelecionadosEstado] = useState<DevProdutoAtribuivel[]>(DEV_PRODUTOS_PADRAO)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const daUrl = produtosDaUrl(window.location.search)
+    if (daUrl) setProdutosSelecionadosEstado(daUrl)
+  }, [])
+  const setProdutosSelecionados = useCallback((sel: DevProdutoAtribuivel[]) => {
+    setProdutosSelecionadosEstado(sel)
+    if (typeof window !== 'undefined') {
+      const url = window.location.pathname + produtosNaUrl(window.location.search, sel) + window.location.hash
+      window.history.replaceState(window.history.state, '', url)
+    }
+  }, [])
+  const alternarProduto = useCallback((p: DevProdutoAtribuivel) => {
+    setProdutosSelecionados(
+      produtosSelecionados.includes(p)
+        ? produtosSelecionados.filter((x) => x !== p)
+        : [...produtosSelecionados, p],
+    )
+  }, [produtosSelecionados, setProdutosSelecionados])
+
+  const visiveis = useMemo(
+    () => aplicarFiltros(cards, filtros).filter((c) => cardPassaFiltroProduto(c, produtosSelecionados)),
+    [cards, filtros, produtosSelecionados],
+  )
   const filtrando = contarAtivos(filtros) > 0
 
   // ── Ordenação (onda 7, item 2.5) ──────────────────────────────────────────
@@ -307,6 +339,33 @@ export default function KanbanDevPage() {
     setArrastando(cards.find((c) => c.id === String(e.active.id)) || null)
   }, [cards])
 
+  const atribuirProduto = useCallback(async (card: Card, produto: DevProdutoAtribuivel) => {
+    if (produtoDoCard(card) !== DevProduto.NONE) {
+      setAvisoDrag('Só cards sem produto podem ser categorizados assim — use o painel se precisar mudar.')
+      return
+    }
+    if (!podeMover) return
+    const anterior = { product: card.product, github_repo: card.github_repo }
+    setCards((prev) => prev.map((c) => (
+      c.id === card.id ? { ...c, product: produto, github_repo: produto } : c
+    )))
+    if (detalhe?.id === card.id) {
+      setDetalhe((d) => (d ? { ...d, product: produto, github_repo: produto } : d))
+    }
+    try {
+      await kanbanDevApi.definirProduto(card.id, produto)
+      setAvisoDrag(`Produto ${produto} atribuído a ${numeroDev(card.ticket_number, card.dev_ticket_number ?? card.devTicketNumber)}.`)
+    } catch (err) {
+      setCards((prev) => prev.map((c) => (
+        c.id === card.id ? { ...c, product: anterior.product, github_repo: anterior.github_repo } : c
+      )))
+      if (detalhe?.id === card.id) {
+        setDetalhe((d) => (d ? { ...d, product: anterior.product, github_repo: anterior.github_repo } : d))
+      }
+      setAvisoDrag(err instanceof Error ? err.message : String(err))
+    }
+  }, [podeMover, detalhe?.id])
+
   const aoSoltar = useCallback((e: DragEndEvent) => {
     // Sempre pelo id do evento — `arrastando` em state pode estar stale se o
     // drop vier antes do re-render do dragStart (ASAP ia parar no card anterior).
@@ -314,6 +373,11 @@ export default function KanbanDevPage() {
     const card = cards.find((c) => c.id === String(e.active.id)) || null
     if (!card || !e.over) return
     const overId = String(e.over.id)
+    const produtoDrop = produtoDoDroppableId(overId)
+    if (produtoDrop) {
+      void atribuirProduto(card, produtoDrop)
+      return
+    }
     // Soltou sobre OUTRO CARD: da mesma coluna é reordenação manual; de outra
     // coluna vale como soltar na coluna dele.
     let col = DEV_COLUNAS.find((c) => c.id === overId)
@@ -344,7 +408,7 @@ export default function KanbanDevPage() {
     const alvo = col.statuses[0]
     if (!alvo) return
     void executarMover(card, alvo)
-  }, [cards, manual, ordenacao.por, carregar, executarMover])
+  }, [cards, manual, ordenacao.por, carregar, executarMover, atribuirProduto])
 
   if (carregando) return <div className="p-6 text-sm text-muted-foreground">Carregando Kanban Dev…</div>
   if (erro) return <div className="m-6 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm">{erro}</div>
@@ -352,6 +416,7 @@ export default function KanbanDevPage() {
   return (
     <div className="flex flex-col overflow-hidden pt-14 lg:pt-0" style={{ height: '100dvh' }}>
       <main className="flex flex-1 min-h-0 flex-col overflow-hidden px-4">
+        <DndContext sensors={sensores} onDragStart={aoComecarArrasto} onDragEnd={aoSoltar}>
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 py-5">
           <div>
             <h1 className="text-2xl font-bold text-foreground">Kanban Dev</h1>
@@ -368,7 +433,18 @@ export default function KanbanDevPage() {
               )}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5" title="Filtro por produto. Solte um card sem categoria aqui para atribuir.">
+              {DEV_PRODUTOS.map((p) => (
+                <BotaoProdutoFiltro
+                  key={p}
+                  produto={p}
+                  selecionado={produtosSelecionados.includes(p)}
+                  onToggle={() => alternarProduto(p)}
+                  aceitaDrop={podeMover}
+                />
+              ))}
+            </div>
             <button
               onClick={() => setVerDescartados((v) => !v)}
               className="rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted"
@@ -427,7 +503,6 @@ export default function KanbanDevPage() {
         <div className="flex flex-1 min-h-0 gap-3 overflow-hidden pb-4">
           <div className="flex-1 min-h-0 min-w-0 overflow-x-auto overflow-y-hidden">
             <div className="flex h-full gap-3">
-              <DndContext sensors={sensores} onDragStart={aoComecarArrasto} onDragEnd={aoSoltar}>
               {DEV_COLUNAS.map((col) => {
                 const daColuna = visiveis.filter((c) => col.statuses.includes(c.status))
                 // Backlog: sempre mais urgente → menos urgente (ASAP / prazo /
@@ -460,7 +535,6 @@ export default function KanbanDevPage() {
                   </div>
                 )}
               </DragOverlay>
-              </DndContext>
               {verDescartados && (
                 <div className="flex h-full w-[280px] shrink-0 flex-col rounded-lg bg-muted/20 opacity-75">
                   <div className="px-3 py-2.5 text-sm font-semibold text-muted-foreground">Descartados</div>
@@ -474,6 +548,7 @@ export default function KanbanDevPage() {
             </div>
           </div>
         </div>
+        </DndContext>
       </main>
 
       {reestimando && (
@@ -967,6 +1042,41 @@ function DialogoCriar({ onFechar, onFeito }: { onFechar: () => void; onFeito: ()
 }
 
 // ── Auxiliares do drag-and-drop ──────────────────────────────────────────────
+function BotaoProdutoFiltro({
+  produto,
+  selecionado,
+  onToggle,
+  aceitaDrop,
+}: {
+  produto: DevProdutoAtribuivel
+  selecionado: boolean
+  onToggle: () => void
+  aceitaDrop: boolean
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: droppableProdutoId(produto),
+    disabled: !aceitaDrop,
+  })
+  const cor = DEV_PRODUTO_COR[produto]
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      onClick={onToggle}
+      title={
+        aceitaDrop
+          ? `${produto}: filtrar. Arraste um card sem produto para atribuir.`
+          : `${produto}: filtrar`
+      }
+      className={`rounded-md border px-3 py-1.5 text-sm font-semibold transition-colors ${
+        selecionado ? cor.selecionado : cor.desmarcado
+      } ${isOver && aceitaDrop ? cor.dropAtivo : ''}`}
+    >
+      {produto}
+    </button>
+  )
+}
+
 function ColunaDrop({ colId, children }: { colId: string; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id: colId })
   return (

@@ -5,6 +5,7 @@
 
 import { araraFetch } from '@/lib/arara/client'
 import type { DevStatus } from '@/lib/kanban-dev'
+import type { DevProdutoAtribuivel } from '@/lib/dev-produto'
 import type { AttachmentItem } from '@/components/tickets/ticket-attachments'
 import type { InternalComment } from '@/components/tickets/ticket-internal-comments'
 
@@ -87,6 +88,10 @@ export const kanbanDevApi = {
       by_repo: Record<string, { created: number; skipped: number; scanned: number }>
       errors?: { repo: string; issue?: number; error: string }[]
     }>>('/api/dev/github/sincronizar', {}),
+
+  /** Atribui product + github_repo (SGC|PDV|SGI) no card Dev (developer+). */
+  definirProduto: (id: string, product: DevProdutoAtribuivel) =>
+    araraFetch.post<Ok<Record<string, unknown>>>(`/api/dev/tickets/${id}/produto`, { product }),
 
   /**
    * Máquina de estados (move soft): só `status` basta. Campos extras são

@@ -36,6 +36,9 @@
 #                                             Recalcula previsao_entrega (sexta
 #                                             12:00) sem mudar status.
 #
+#   POST /dev/tickets/:id/produto   developer+  atribui product + github_repo
+#                                             ∈ {SGC,PDV,SGI} (filtro / drop).
+#
 #   POST /dev/tickets/:id/mover     developer+  a máquina de estados do quadro
 #                                             Dev. Move é SOFT (03/12/2026):
 #                                             campos faltantes NÃO bloqueiam —
@@ -1407,11 +1410,65 @@ async function handler(ctx) {
 }
 """ + GUARDA_SESSAO
 
+# ── Rota: atribuir produto (SGC|PDV|SGI) ─────────────────────────────────────
+PRODUTO = ("""// %s — POST /dev/tickets/:id/produto
+// Atribui product + github_repo (SGC|PDV|SGI). Usado pelo filtro / drop no quadro.
+""" % MARCA) + GUARDA + """
+var _PRODUTOS = { SGC: 1, PDV: 1, SGI: 1 };
+
+async function handler(ctx) {
+  var Ticket = ctx.models.Ticket;
+  var Log = ctx.models.ActivityLog;
+  if (!Ticket) return ctx.reply.status(500).send({ error: "Model Ticket missing" });
+
+  var eu = await _perfilDe(ctx);
+  if (!eu.servico && eu.nivel < _RANK.developer) {
+    return ctx.reply.status(403).send({ error: "Definir produto exige nível developer" });
+  }
+
+  var id = ctx.params.id;
+  var card = await Ticket.findById(id);
+  if (!card) return ctx.reply.status(404).send({ error: "Ticket not found" });
+  if (String(card.quadro || "suporte") !== "dev") {
+    return ctx.reply.status(400).send({ error: "Este card não é do quadro Dev" });
+  }
+
+  var body = ctx.body || {};
+  var produto = String(body.product || body.produto || body.github_repo || "").trim().toUpperCase();
+  if (!_PRODUTOS[produto]) {
+    return ctx.reply.status(400).send({ error: "Escolha o produto: SGC, PDV ou SGI" });
+  }
+
+  var now = new Date().toISOString();
+  var de = String(card.product || card.github_repo || "").trim().toUpperCase() || null;
+  var row = await Ticket.update(id, {
+    product: produto,
+    github_repo: produto,
+    updated_at: now,
+  });
+
+  try {
+    if (Log) {
+      await Log.create({
+        ticket_id: id, user_id: eu.id,
+        action: "product_set",
+        details: { from: de, to: produto, origem: "kanban_dev" },
+        created_at: now, visible_to_client: false,
+      });
+    }
+  } catch (e) {}
+
+  return ctx.reply.send({ success: true, data: row });
+}
+module.exports = { handler };
+""" + GUARDA_SESSAO
+
 ROTAS = [
     ("POST", "/tickets/:id/escalar-dev", ESCALAR),
     ("POST", "/dev/tickets", CRIAR),
     ("POST", "/dev/tickets/:id/mover", MOVER),
     ("POST", "/dev/tickets/:id/reestimar", REESTIMAR),
+    ("POST", "/dev/tickets/:id/produto", PRODUTO),
     ("POST", "/dev/github/sincronizar", SINCRONIZAR),
 ]
 
