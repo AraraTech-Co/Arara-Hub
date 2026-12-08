@@ -161,8 +161,15 @@ jobs:
           # vai se recusar a subir. O valor nunca e impresso.
           jwt="\$(grep "^JWT_SECRET=" "\$ENV_FILE" | head -1 | cut -d= -f2- || true)"
           jwt="\${jwt%\"}"; jwt="\${jwt#\"}"
+          # Mesmo corte de espacos das pontas que o boot faz (trim).
+          jwt="\$(printf '%s' "\$jwt" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*\$//')"
           jwt_min="\$(printf '%s' "\$jwt" | tr '[:upper:]' '[:lower:]')"
-          if [ -n "\$jwt" ]; then
+          if [ -z "\$jwt" ]; then
+            case " \$faltando " in
+              *" JWT_SECRET "*) ;;
+              *) faltando="\$faltando JWT_SECRET(vazio)" ;;
+            esac
+          else
             case "\$jwt_min" in
               change-me*|replace-with*) faltando="\$faltando JWT_SECRET(valor-de-exemplo)" ;;
             esac
