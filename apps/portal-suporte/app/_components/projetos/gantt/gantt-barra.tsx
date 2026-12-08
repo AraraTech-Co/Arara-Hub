@@ -54,6 +54,7 @@ export function GanttBarra({
 
   return (
     <div
+      data-gantt-barra
       className={`absolute top-1/2 -translate-y-1/2 group ${arrastando ? 'z-20' : 'z-10'}`}
       style={{ left: esquerda, width: Math.max(largura, 6), height: tipo === 'fase' ? 12 : 20 }}
     >
