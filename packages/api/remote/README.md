@@ -45,7 +45,7 @@ DELETE /v1/apps/:slug/secrets/:name          # só JWT
 
 **Produção:** o secret `APP_SECRETS_KEY` no GitHub Actions deve ser o mesmo valor em `~/remote-arara/.env` no VPS (já provisionado). Gerar uma vez com `openssl rand -base64 32` e **não** rotacionar sem recriptografar secrets existentes.
 
-Controllers (`/v1/r`) podem usar `ctx.secrets.get`, `ctx.fetch` (allowlist), `ctx.randomBytes(n)` (hex CSPRNG) e `ctx.randomUUID()`. Em prod preferir só BY_APP (global vazio): `SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-suporte:api.github.com,portal-horas:api.arara-tech.com`, `SANDBOX_TIMEOUT_MS=15000`. Sem as duas vars, `ctx.fetch` nega tudo.
+Controllers (`/v1/r`) podem usar `ctx.secrets.get`, `ctx.fetch` (allowlist; só endereço público, porta padrão e, na própria API, só `/v1/r/`), `ctx.randomBytes(n)` (hex CSPRNG) e `ctx.randomUUID()`. Em prod preferir só BY_APP (global vazio): `SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.github.com,portal-horas:api.arara-tech.com,central-gestao:api.arara-tech.com`, `SANDBOX_TIMEOUT_MS=15000`. Sem as duas vars, `ctx.fetch` nega tudo.
 
 Imagem: `{DOCKERHUB_USERNAME}/{DOCKERHUB_REPOSITORY}` (ex. `dockerflip747/arara-api`; default repo `arara-api`).
 
@@ -73,5 +73,5 @@ Imagem: `{DOCKERHUB_USERNAME}/{DOCKERHUB_REPOSITORY}` (ex. `dockerflip747/arara-
 | **Var** | `APP_PORT` | não | `4100` |
 | **Var** | `SANDBOX_TIMEOUT_MS` | não | `15000` |
 | **Var** | `SANDBOX_FETCH_ALLOWLIST` | não | vazio (preferir BY_APP; hosts globais exatos se precisar) |
-| **Var** | `SANDBOX_FETCH_ALLOWLIST_BY_APP` | não* | `portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-suporte:api.github.com,portal-horas:api.arara-tech.com` (`slug:hostname` vírgula). *Obrigatório em prod se global estiver vazio — senão WhatsApp/IA/etc. morrem. |
+| **Var** | `SANDBOX_FETCH_ALLOWLIST_BY_APP` | não* | `portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.github.com,portal-horas:api.arara-tech.com,central-gestao:api.arara-tech.com` (`slug:hostname` vírgula). *Obrigatório em prod se global estiver vazio — senão WhatsApp/IA/etc. morrem. |
 | **Var** | `SANDBOX_FETCH_TIMEOUT_MS` | não | `15000` |
