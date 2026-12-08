@@ -113,17 +113,17 @@ const SLUGS = ['faturamento', 'portal-crm']
 
   for (const slug of SLUGS) {
     const URL_MEMBROS = urlMembros(slug)
-    zerar(lista(['adm', 'admin']), { status: 200, body: { member: {} } }, lista(['adm', 'admin'], ['u-9f3c', 'user']))
+    zerar(lista(['adm', 'admin']), lista(['adm', 'admin']), { status: 200, body: { member: {} } }, lista(['adm', 'admin'], ['u-9f3c', 'user']))
     const lido = await A.lerAcesso(arara, slug, membro.id)
     const depoisDeDar = await A.trocarAcesso(arara, slug, membro.id, true, lido)
     const post = enviados.find((e) => e.method === 'POST')
     ok(`${slug} A1: POST no app certo, userId = id da linha e papel user`, post && post.url === URL_MEMBROS && post.body === JSON.stringify({ userId: 'u-9f3c', role: 'user' }), JSON.stringify(post))
     ok(`${slug} A1: não usa user_id/userId da linha`, post && !post.body.includes('outro-campo'), post && post.body)
-    ok(`${slug} dar: GET, POST e releitura no app certo, só com JWT`, enviados.map((e) => e.method).join() === 'GET,POST,GET' && enviados.every((e) => e.url.startsWith(URL_MEMBROS)) && soJwt(), JSON.stringify(enviados))
+    ok(`${slug} dar: GET, releitura antes do POST, POST e releitura no app certo, só com JWT`, enviados.map((e) => e.method).join() === 'GET,GET,POST,GET' && enviados.every((e) => e.url.startsWith(URL_MEMBROS)) && soJwt(), JSON.stringify(enviados))
     ok(`${slug} dar: o estado é o relido`, depoisDeDar.estado === 'pronto' && depoisDeDar.papel === 'user', JSON.stringify(depoisDeDar))
 
     zerar({ status: 200, body: { success: true } }, lista(['adm', 'admin']))
-    const depoisDeTirar = await A.trocarAcesso(arara, slug, membro.id, false, depoisDeDar)
+    const depoisDeTirar = await resultado(A.trocarAcesso(arara, slug, membro.id, false, { estado: 'pronto', papel: 'user' }))
     const del = enviados[0]
     ok(`${slug} A1: DELETE na URL do id da linha`, del && del.method === 'DELETE' && del.url === URL_MEMBROS + '/u-9f3c', JSON.stringify(del))
     ok(`${slug} tirar: DELETE e releitura, só com JWT`, enviados.map((e) => e.method).join() === 'DELETE,GET' && soJwt(), JSON.stringify(enviados))
@@ -156,9 +156,20 @@ const SLUGS = ['faturamento', 'portal-crm']
     const eDel = await erroDe(A.trocarAcesso(arara, slug, 'u-9f3c', false, { estado: 'pronto', papel: 'user' }))
     ok(`${slug} DELETE 403 lança e não tenta de novo`, eDel && eDel.status === 403 && enviados.length === 1, JSON.stringify(enviados))
 
-    zerar({ status: 500, body: { error: 'falhou' } })
+    zerar(lista(), { status: 500, body: { error: 'falhou' } })
     const ePost = await erroDe(A.trocarAcesso(arara, slug, 'u-9f3c', true, semAcesso))
-    ok(`${slug} POST 500 lança, sem segunda tentativa`, ePost && ePost.status === 500 && enviados.length === 1, JSON.stringify(enviados))
+    ok(`${slug} POST 500 lança, sem segunda tentativa`, ePost && ePost.status === 500 && enviados.map((e) => e.method).join() === 'GET,POST', JSON.stringify(enviados))
+
+    // Leitura da tela velha: abriu "sem acesso", e antes de marcar alguém deu admin.
+    zerar(lista(['u-9f3c', 'admin']))
+    const velho = await resultado(A.trocarAcesso(arara, slug, 'u-9f3c', true, semAcesso))
+    ok(`${slug} leitura velha: admin dado no meio-tempo não é rebaixado (nenhum POST)`, !gravou() && enviados.map((e) => e.method).join() === 'GET' && soJwt(), JSON.stringify(enviados))
+    ok(`${slug} leitura velha: devolve o papel relido`, velho.estado === 'pronto' && velho.papel === 'admin', JSON.stringify(velho))
+    for (const st of [403, 500]) {
+      zerar({ status: st, body: { error: 'x' } })
+      const eRel = await erroDe(A.trocarAcesso(arara, slug, 'u-9f3c', true, semAcesso))
+      ok(`${slug} releitura ${st} antes do POST: lança e não grava`, eRel !== null && enviados.length === 1 && !gravou(), JSON.stringify(enviados))
+    }
   }
 
   const jaAdmin = { estado: 'pronto', papel: 'admin' }
@@ -257,6 +268,6 @@ const SLUGS = ['faturamento', 'portal-crm']
   ok('campo: título e descrição do app', campo.includes('{tituloDaCaixa(app.nome, papel)}') && campo.split('{app.descricao}').length === 2)
   ok('campo: mostra o estado da leitura', campo.includes("acesso.estado === 'conferindo' && (") && campo.includes('Conferindo…') && campo.includes("acesso.estado === 'erro' && ("))
 
-  ok('sentinela: total de casos', casos === 87, casos)
+  ok('sentinela: total de casos', casos === 95, casos)
   fim()
 })().catch((e) => { console.log('FALHA  erro fora de caso: ' + (e && e.stack || e)); process.exit(1) })

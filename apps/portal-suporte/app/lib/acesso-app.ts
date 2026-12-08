@@ -101,6 +101,7 @@ export function avisoDeDesativado(ativo: boolean | undefined, acesso: AcessoAoAp
 /**
  * Dá ou tira o acesso e devolve o que a plataforma tem DEPOIS (relê a lista).
  * - Quem já é membro nunca é regravado: o POST é upsert e rebaixaria um admin.
+ *   Por isso a lista é relida logo antes do POST, e não só ao abrir a caixa.
  * - Tirar quem já não é membro (404) não é erro.
  * Falha do POST ou do DELETE lança; a tela volta ao valor lido.
  */
@@ -114,6 +115,10 @@ export async function trocarAcesso(
   if (atual.estado !== 'pronto') throw new Error('O acesso ao app ainda não foi lido')
   const temAcesso = atual.papel !== null
   if (querAcesso && !temAcesso) {
+    // A leitura da tela pode estar velha: relê logo antes do POST.
+    const agora = await lerAcesso(api, slug, userId)
+    if (agora.estado !== 'pronto') throw new Error('Não foi possível conferir o acesso ao app')
+    if (agora.papel !== null) return agora
     await api.darAcessoAoApp(slug, userId, PAPEL_DE_ENTRADA)
   } else if (!querAcesso && temAcesso) {
     try {
