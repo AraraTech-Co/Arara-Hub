@@ -37,20 +37,42 @@ export default function ProjetoVerClient() {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [vinculando, setVinculando] = useState(false)
-  // O diálogo de planejamento vive AQUI: a lista e o Gantt abrem o mesmo, e
+  // O diálogo de planejamento vive AQUI: a lista e o Roadmap abrem o mesmo, e
   // duas cópias do mesmo diálogo é como as duas telas começam a divergir.
   const [planejando, setPlanejando] = useState<CardDoProjeto | null>(null)
-  // Kanban como visão padrão é PROTÓTIPO autorizado, não regra aprovada: as
-  // atividades são o trabalho do dia, e o Cronograma responde "quando", que se
-  // consulta menos. Trocar é mudar esta constante.
+  /** Após pendurar: ids ainda sem início/fim — abre Planejar em sequência. */
+  const [filaPlanejar, setFilaPlanejar] = useState<string[]>([])
+  // Kanban = atividades locais do dia; Roadmap = cards Dev pendurados no tempo.
   const VISTA_PADRAO = 'kanban' as const
   const [vista, setVista] = useState<'kanban' | 'lista' | 'gantt'>(VISTA_PADRAO)
 
   const carregar = useCallback(() => {
     if (!id) { setCarregando(false); setErro('Projeto não informado.'); return }
+    // Recarregar o detalhe não pode jogar a página pro topo: quem planeja
+    // está no meio do Gantt/lista e perde o contexto. Guarda o scroll (e o
+    // foco, se for um elemento estável) e devolve depois do paint.
+    const y = typeof window !== 'undefined' ? window.scrollY : 0
+    const ativo = typeof document !== 'undefined' ? document.activeElement as HTMLElement | null : null
+    const focoAttr = ativo?.getAttribute('data-foco-projeto')
+    const focoSel = ativo?.id
+      ? `#${CSS.escape(ativo.id)}`
+      : (focoAttr ? `[data-foco-projeto="${CSS.escape(focoAttr)}"]` : null)
     projetosApi
       .detalhe(id)
-      .then((r) => { setProjeto(r.data); setErro('') })
+      .then((r) => {
+        setProjeto(r.data)
+        setErro('')
+        // Dois frames: o 1º ainda é o commit do React; o 2º é depois do layout.
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            window.scrollTo(0, y)
+            if (focoSel) {
+              const el = document.querySelector(focoSel) as HTMLElement | null
+              el?.focus?.({ preventScroll: true })
+            }
+          })
+        })
+      })
       .catch((e) => setErro(e.message))
       .finally(() => setCarregando(false))
   }, [id])
@@ -63,6 +85,22 @@ export default function ProjetoVerClient() {
   useEffect(() => {
     setPlanejando((atual) => (atual ? projeto?.cards.find((c) => c.id === atual.id) ?? null : null))
   }, [projeto])
+
+  // Depois de pendurar, puxa o próximo card sem datas para o diálogo Planejar.
+  useEffect(() => {
+    if (!projeto || planejando || filaPlanejar.length === 0) return
+    const proximo = filaPlanejar.find((idCard) => {
+      const c = projeto.cards.find((x) => x.id === idCard)
+      if (!c) return false
+      return !String(c.inicio_planejado || '').trim() || !String(c.previsao_entrega || '').trim()
+    })
+    if (!proximo) {
+      setFilaPlanejar([])
+      return
+    }
+    const card = projeto.cards.find((c) => c.id === proximo) || null
+    if (card) setPlanejando(card)
+  }, [projeto, planejando, filaPlanejar])
 
   if (carregando) return <div className="p-6 text-sm text-muted-foreground">Carregando…</div>
   if (erro || !projeto) {
@@ -155,36 +193,41 @@ export default function ProjetoVerClient() {
         meuId={acesso.meuId}
       />
 
-      {/* Três leituras do mesmo projeto, nenhuma versão reduzida da outra: o
-          Kanban responde "o que está acontecendo agora", a Lista responde "o
-          que existe", o Cronograma responde "quando". Kanban e Lista NÃO são a
-          mesma coisa: o Kanban mostra as atividades do projeto, a Lista mostra
-          os cards vinculados por fase. */}
-      <div className="inline-flex rounded-lg border border-border overflow-hidden">
-        <button
-          onClick={() => setVista('kanban')}
-          className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
-            vista === 'kanban' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
-          }`}
-        >
-          <LayoutGrid className="w-3.5 h-3.5" /> Kanban
-        </button>
-        <button
-          onClick={() => setVista('gantt')}
-          className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
-            vista === 'gantt' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
-          }`}
-        >
-          <GanttChartSquare className="w-3.5 h-3.5" /> Cronograma
-        </button>
-        <button
-          onClick={() => setVista('lista')}
-          className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
-            vista === 'lista' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
-          }`}
-        >
-          <List className="w-3.5 h-3.5" /> Lista
-        </button>
+      {/* Três leituras: Kanban = atividades locais; Roadmap = Dev pendurados
+          no tempo (status no Kanban Dev); Lista = cards por fase. */}
+      <div className="space-y-2">
+        <div className="inline-flex rounded-lg border border-border overflow-hidden">
+          <button
+            onClick={() => setVista('kanban')}
+            className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
+              vista === 'kanban' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" /> Kanban
+          </button>
+          <button
+            onClick={() => setVista('gantt')}
+            className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
+              vista === 'gantt' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
+            }`}
+          >
+            <GanttChartSquare className="w-3.5 h-3.5" /> Roadmap
+          </button>
+          <button
+            onClick={() => setVista('lista')}
+            className={`inline-flex items-center gap-1.5 px-3 h-8 text-xs font-medium transition-colors ${
+              vista === 'lista' ? 'bg-indigo-600 text-white' : 'bg-background text-foreground/70 hover:bg-muted'
+            }`}
+          >
+            <List className="w-3.5 h-3.5" /> Lista
+          </button>
+        </div>
+        {vista === 'gantt' && (
+          <p className="text-xs text-muted-foreground max-w-2xl">
+            Cards Dev pendurados · etapa no Kanban Dev · datas e dependências aqui.
+            Mover coluna continua só no Kanban Dev.
+          </p>
+        )}
       </div>
 
       {vista === 'kanban' && (
@@ -231,8 +274,16 @@ export default function ProjetoVerClient() {
           projeto={projeto}
           card={planejando}
           podePlanejar={acesso.podePlanejar}
-          onFechar={() => setPlanejando(null)}
-          onSalvo={() => { setPlanejando(null); carregar() }}
+          onFechar={() => {
+            setPlanejando(null)
+            setFilaPlanejar((fila) => fila.filter((x) => x !== planejando.id))
+          }}
+          onSalvo={() => {
+            const idSalvo = planejando.id
+            setPlanejando(null)
+            setFilaPlanejar((fila) => fila.filter((x) => x !== idSalvo))
+            carregar()
+          }}
           aoAtualizar={carregar}
         />
       )}
@@ -241,7 +292,12 @@ export default function ProjetoVerClient() {
         <VincularCardsDialog
           projeto={projeto}
           onFechar={() => setVinculando(false)}
-          onVinculado={() => { setVinculando(false); carregar() }}
+          onVinculado={(idsSemData) => {
+            setVinculando(false)
+            setFilaPlanejar(idsSemData)
+            if (idsSemData.length) setVista('gantt')
+            carregar()
+          }}
         />
       )}
     </div>

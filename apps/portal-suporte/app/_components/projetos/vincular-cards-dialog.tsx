@@ -20,6 +20,8 @@ type CardDev = {
   title?: string
   status?: string
   projeto_id?: string
+  inicio_planejado?: string | null
+  previsao_entrega?: string | null
 }
 
 export function VincularCardsDialog({
@@ -29,7 +31,8 @@ export function VincularCardsDialog({
 }: {
   projeto: ProjetoDetalhe
   onFechar: () => void
-  onVinculado: () => void
+  /** Ids pendurados que ainda precisam de início/previsão no Roadmap. */
+  onVinculado: (idsSemData: string[]) => void
 }) {
   const [cards, setCards] = useState<CardDev[]>([])
   const [busca, setBusca] = useState('')
@@ -64,7 +67,12 @@ export function VincularCardsDialog({
     setSalvando(true)
     try {
       await projetosApi.cards.vincular(projeto.id, ids, faseId)
-      onVinculado()
+      const semData = ids.filter((id) => {
+        const c = cards.find((x) => x.id === id)
+        if (!c) return true
+        return !String(c.inicio_planejado || '').trim() || !String(c.previsao_entrega || '').trim()
+      })
+      onVinculado(semData)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Falha ao pendurar os cards.')
       setSalvando(false)

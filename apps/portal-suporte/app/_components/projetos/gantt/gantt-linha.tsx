@@ -35,6 +35,7 @@ export function GanttNome({
 
   const c = linha.card
   const semData = linha.inicio === null && linha.fim === null
+  const etapa = DEV_LABELS[c.status as DevStatus] || c.status || ''
   return (
     <div className="flex items-center gap-2 px-3 pl-6 border-b border-border" style={{ height: ALTURA_LINHA }}>
       <button
@@ -44,9 +45,17 @@ export function GanttNome({
       >
         {numeroDev(c.ticket_number)}
       </button>
-      <span className="text-xs text-foreground truncate flex-1" title={c.title || ''}>
+      <span className="text-xs text-foreground truncate flex-1 min-w-0" title={c.title || ''}>
         {c.title}
       </span>
+      {etapa && (
+        <span
+          className="max-w-[7.5rem] truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0"
+          title={`Etapa no Kanban Dev: ${etapa}`}
+        >
+          {etapa}
+        </span>
+      )}
       {linha.bloqueado && <Lock className="w-3 h-3 text-red-500 shrink-0" />}
       {semData && (
         <span className="text-[10px] text-amber-600 dark:text-amber-400 shrink-0">sem data</span>

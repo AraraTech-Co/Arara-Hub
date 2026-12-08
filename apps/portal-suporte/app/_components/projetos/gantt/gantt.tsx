@@ -321,7 +321,7 @@ export function Gantt({
         )}
         {salvando && <span className="text-xs text-muted-foreground">salvando…</span>}
 
-        <div className="flex items-center gap-4 text-[11px] text-muted-foreground ml-auto">
+        <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground ml-auto">
           <span className="inline-flex items-center gap-1">
             <span className="w-3 h-2 rounded-sm bg-indigo-500/70" /> no prazo
           </span>
@@ -334,6 +334,12 @@ export function Gantt({
           <span className="inline-flex items-center gap-1">
             <Flag className="w-3 h-3 text-amber-500" /> marco
           </span>
+          {podePlanejar && (
+            <span className="inline-flex items-center gap-1.5" title="Puxe o pontinho à direita da barra até outra barra">
+              <span className="inline-block h-2.5 w-2.5 rounded-full border border-indigo-500 bg-background" />
+              dependência: A → B = B espera A
+            </span>
+          )}
         </div>
       </div>
 

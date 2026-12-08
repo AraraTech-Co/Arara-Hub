@@ -104,7 +104,7 @@ export function GanttBarra({
           <span
             onPointerDown={(e) => aoIniciarArrasto('ligar', e)}
             className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border border-indigo-500 bg-background opacity-0 group-hover:opacity-100 cursor-crosshair"
-            title="Puxe até outro card para criar dependência"
+            title="Arraste deste card até outro: o destino só começa depois deste (fim → início)"
           />
         </>
       )}
