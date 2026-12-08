@@ -7,6 +7,8 @@
 //     sem gravar mensagem e sem mexer no chamado;
 //   - caracteres de controle (\u0000–\u001F e \u007F) saem, menos \n, \r e \t;
 //     a mensagem grava sem eles;
+//   - surrogate solto (metade de um par UTF-16) vira U+FFFD: o jsonb do
+//     Postgres o recusa como recusa o \u0000; par completo (emoji) fica igual;
 //   - o que sobra é aparado; vazio → 400 sem gravar;
 //   - acima de 4000 caracteres, contados DEPOIS da limpeza → 400 sem gravar (antes
 //     cortava em silêncio); 4000 exatos gravam inteiros.
@@ -86,6 +88,15 @@ const naoGravou = (r) => r.status === 400 && r.criadas.length === 0 && r.atualiz
 
   r = await responder({ mensagem: 'linha1\r\nlinha2\tcoluna' })
   ok('\\n, \\r e \\t ficam', r.status === 201 && r.criadas[0] && r.criadas[0].message === 'linha1\r\nlinha2\tcoluna', r.criadas)
+
+  r = await responder({ mensagem: 'a\ud800b' })
+  ok('surrogate alto solto vira U+FFFD e grava', r.status === 201 && r.criadas[0] && r.criadas[0].message === 'a�b', r.criadas)
+
+  r = await responder({ mensagem: 'fim\udc00' })
+  ok('surrogate baixo solto vira U+FFFD e grava', r.status === 201 && r.criadas[0] && r.criadas[0].message === 'fim�', r.criadas)
+
+  r = await responder({ mensagem: 'olá 😀 ok' })
+  ok('contraste: emoji (par completo) grava igual', r.status === 201 && r.criadas[0] && r.criadas[0].message === 'olá 😀 ok', r.criadas)
 
   r = await responder({ mensagem: '\u0000\u0007  \u001F \n ' })
   ok('só controle e espaço: 400 sem gravar', naoGravou(r), { status: r.status, criadas: r.criadas })
