@@ -44,6 +44,9 @@ type Arrasto = {
   delta: number
 }
 
+/** Clique+arraste no vazio da linha: pinta o span início→fim. */
+type Pintura = { ticketId: string; diaA: number; diaB: number }
+
 type Ligacao = { origemId: string; x: number; y: number; xAtual: number; yAtual: number }
 
 type Desfazer = { ticketId: string; inicio: string; fim: string; updated_at?: string; rotulo: string }
@@ -68,10 +71,18 @@ export function Gantt({
   const g = useGanttDatas(projeto, escala)
 
   const [arrasto, setArrasto] = useState<Arrasto | null>(null)
+  const [pintura, setPintura] = useState<Pintura | null>(null)
   const [ligacao, setLigacao] = useState<Ligacao | null>(null)
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [desfazer, setDesfazer] = useState<Desfazer | null>(null)
+
+  const diaNoPonteiro = useCallback((clientX: number) => {
+    const r = corpo.current?.getBoundingClientRect()
+    if (!r) return null
+    const dia = g.inicio + Math.floor((clientX - r.left) / g.pxPorDia)
+    return Math.max(g.inicio, Math.min(g.fim, dia))
+  }, [g])
 
   const scrollParaHoje = useCallback((suave: boolean) => {
     const el = rolagem.current
@@ -148,7 +159,7 @@ export function Gantt({
     )
   }, [desfazer, projeto.cards, gravarDatas])
 
-  // ── Arrasto das barras ─────────────────────────────────────────────────────
+  // ── Arrasto das barras / pintura do span no vazio ──────────────────────────
   const iniciarArrasto = useCallback((card: CardDoProjeto, modo: ModoArrasto, e: React.PointerEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -172,8 +183,17 @@ export function Gantt({
     })
   }, [])
 
+  const iniciarPintura = useCallback((card: CardDoProjeto, e: React.PointerEvent) => {
+    if (!podePlanejar || e.button !== 0) return
+    // Barra/handles já dão stopPropagation — aqui só o vazio da linha chega.
+    e.preventDefault()
+    const dia = diaNoPonteiro(e.clientX)
+    if (dia === null) return
+    setPintura({ ticketId: card.id, diaA: dia, diaB: dia })
+  }, [podePlanejar, diaNoPonteiro])
+
   useEffect(() => {
-    if (!arrasto && !ligacao) return
+    if (!arrasto && !ligacao && !pintura) return
 
     function mover(e: PointerEvent) {
       if (arrasto) {
@@ -181,6 +201,11 @@ export function Gantt({
         // arredondamento a barra escorregaria um pixel a cada gesto.
         const delta = Math.round((e.clientX - arrasto.xInicial) / g.pxPorDia)
         if (delta !== arrasto.delta) setArrasto({ ...arrasto, delta })
+        return
+      }
+      if (pintura) {
+        const dia = diaNoPonteiro(e.clientX)
+        if (dia !== null && dia !== pintura.diaB) setPintura({ ...pintura, diaB: dia })
         return
       }
       if (ligacao) {
@@ -200,6 +225,16 @@ export function Gantt({
         const { inicio, fim } = aplicarDelta(atual)
         if (!inicio || !fim) return
         await gravarDatas(card, inicio, fim)
+        return
+      }
+      if (pintura) {
+        const atual = pintura
+        setPintura(null)
+        const card = projeto.cards.find((c) => c.id === atual.ticketId)
+        if (!card) return
+        const ini = Math.min(atual.diaA, atual.diaB)
+        const fim = Math.max(atual.diaA, atual.diaB)
+        await gravarDatas(card, dataDoDia(ini), dataDoDia(fim))
         return
       }
       if (ligacao) {
@@ -229,7 +264,7 @@ export function Gantt({
       window.removeEventListener('pointermove', mover)
       window.removeEventListener('pointerup', soltar)
     }
-  }, [arrasto, ligacao, g, projeto.cards, projeto.id, gravarDatas, aoMudar])
+  }, [arrasto, pintura, ligacao, g, projeto.cards, projeto.id, gravarDatas, aoMudar, diaNoPonteiro])
 
   const removerDependencia = useCallback(async (id: string) => {
     setSalvando(true)
@@ -265,6 +300,12 @@ export function Gantt({
   function janelaDaLinha(i: number): { inicio: number | null; fim: number | null } {
     const l = g.linhas[i]
     if (!l) return { inicio: null, fim: null }
+    if (l.tipo === 'card' && pintura && pintura.ticketId === l.card.id) {
+      return {
+        inicio: Math.min(pintura.diaA, pintura.diaB),
+        fim: Math.max(pintura.diaA, pintura.diaB),
+      }
+    }
     if (l.tipo === 'card' && arrasto && arrasto.ticketId === l.card.id) {
       const d = aplicarDelta(arrasto)
       return { inicio: diaDe(d.inicio), fim: diaDe(d.fim) }
@@ -456,29 +497,42 @@ export function Gantt({
 
               {g.linhas.map((l, i) => {
                 const { inicio, fim } = janelaDaLinha(i)
-                const emArrasto = l.tipo === 'card' && arrasto?.ticketId === l.card.id
+                const emArrasto = l.tipo === 'card' && (
+                  arrasto?.ticketId === l.card.id || pintura?.ticketId === l.card.id
+                )
+                const pintando = l.tipo === 'card' && pintura?.ticketId === l.card.id
                 return (
                   <div
                     key={l.chave}
-                    className={`absolute left-0 right-0 border-b border-border ${l.tipo === 'fase' ? 'bg-muted/40' : ''}`}
+                    onPointerDown={l.tipo === 'card' && podePlanejar
+                      ? (e) => iniciarPintura(l.card, e)
+                      : undefined}
+                    className={`absolute left-0 right-0 border-b border-border ${
+                      l.tipo === 'fase' ? 'bg-muted/40' : podePlanejar ? 'cursor-crosshair' : ''
+                    }`}
                     style={{ top: i * ALTURA_LINHA, height: ALTURA_LINHA }}
+                    title={l.tipo === 'card' && podePlanejar && inicio === null
+                      ? 'Clique e arraste para marcar início → fim'
+                      : undefined}
                   >
                     {inicio !== null && fim !== null && (
                       <GanttBarra
                         esquerda={g.x(inicio)}
                         largura={(fim - inicio + 1) * g.pxPorDia}
-                        progresso={l.tipo === 'fase' ? (l.fase.progresso || 0) : (l.card.progresso_efetivo || 0)}
+                        progresso={pintando
+                          ? 0
+                          : l.tipo === 'fase' ? (l.fase.progresso || 0) : (l.card.progresso_efetivo || 0)}
                         titulo={emArrasto
                           ? `${dataBR(dataDoDia(inicio))} → ${dataBR(dataDoDia(fim))}`
                           : tituloDaBarra(l)}
-                        atrasado={l.tipo === 'card' && l.card.atrasado}
-                        bloqueado={l.tipo === 'card' && l.bloqueado}
+                        atrasado={!pintando && l.tipo === 'card' && l.card.atrasado}
+                        bloqueado={!pintando && l.tipo === 'card' && l.bloqueado}
                         tipo={l.tipo}
                         arrastando={emArrasto}
-                        onClick={l.tipo === 'card' && podeMexerNoCard && !arrasto
+                        onClick={l.tipo === 'card' && podeMexerNoCard && !arrasto && !pintura
                           ? () => aoPlanejar(l.card)
                           : undefined}
-                        aoIniciarArrasto={l.tipo === 'card' && podePlanejar
+                        aoIniciarArrasto={l.tipo === 'card' && podePlanejar && !pintando
                           ? (modo, e) => iniciarArrasto(l.card, modo, e)
                           : undefined}
                       />
@@ -510,7 +564,7 @@ export function Gantt({
 
       <p className="shrink-0 text-[11px] text-muted-foreground">
         {podePlanejar
-          ? 'Datas na coluna esquerda (ou 7d) · arraste a barra · pontas esticam · ponto direito cria dependência.'
+          ? 'Clique e arraste na linha para marcar início→fim · datas à esquerda · arraste a barra · ponto direito = dependência.'
           : 'Clique numa barra ou nas datas para abrir o painel.'}
       </p>
     </div>
