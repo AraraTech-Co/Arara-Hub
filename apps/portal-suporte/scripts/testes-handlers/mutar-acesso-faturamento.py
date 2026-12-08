@@ -46,10 +46,18 @@ MUTANTES = [
     ("DELETE com o id errado", CLIENT, "/members/${encodeURIComponent(userId)}`", "/members/${encodeURIComponent(slug)}`", "A1: DELETE"),
     # Tela
     ("tela manda outro id", TELA, "<AcessoFaturamentoCampo membroId={editUser.id} ativo={editUser.active} />", "<AcessoFaturamentoCampo membroId={editUser.email} ativo={editUser.active} />", "tela: o campo recebe editUser.id"),
-    ("tela mostra também a clientes", TELA, "{isTeam && editUser && (\n              <AcessoFaturamentoCampo", "{editUser && (\n              <AcessoFaturamentoCampo", "só aparece para membros da equipe"),
+    ("tela mostra também a clientes", TELA, "{isTeam && editUser && (\n                  <AcessoFaturamentoCampo", "{editUser && (\n                  <AcessoFaturamentoCampo", "só aparece para membros da equipe"),
     ("Salvar leva o Faturamento", TELA, "        feature_grants: editGrants,\n", "        feature_grants: editGrants,\n        faturamento: true,\n", "o Salvar não leva o Faturamento"),
+    ("Salvar põe o Faturamento em editGrants", TELA, "feature_grants: editGrants,", "feature_grants: [...editGrants, 'faturamento'],", "o Salvar não leva o Faturamento"),
+    ("campo fora da lista", TELA,
+     "                {isTeam && editUser && (\n                  <AcessoFaturamentoCampo membroId={editUser.id} ativo={editUser.active} />\n                )}\n              </div>\n            </div>\n            )}\n",
+     "              </div>\n            </div>\n            )}\n                {isTeam && editUser && (\n                  <AcessoFaturamentoCampo membroId={editUser.id} ativo={editUser.active} />\n                )}\n",
+     "dentro da lista"),
     ("campo monta oculto", CAMPO, "if (acesso.estado === 'oculto') return null", "if (acesso.estado === 'erro') return null", "com leitura oculta não monta"),
     ("campo tira admin sem confirmar", CAMPO, "if (pedeConfirmacao(acesso, querAcesso)) {", "if (false) {", "confirma antes de tirar admin"),
+    ("caixa habilitada conferindo", CAMPO, "disabled={!pronto || salvando}", "disabled={salvando}", "desabilitado sem leitura"),
+    ("marcada só por ter lido", CAMPO, "const marcado = pronto && papel !== null", "const marcado = pronto", "marcada só com acesso lido"),
+    ("descrição sem o grava na hora", CAMPO, " Grava na hora, fora do Salvar.'", "'", "descrição do desenho"),
 ]
 
 

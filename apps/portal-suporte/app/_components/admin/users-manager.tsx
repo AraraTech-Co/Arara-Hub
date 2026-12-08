@@ -1014,11 +1014,6 @@ export function UsersManager({ audience }: Props) {
               <Label>Expira em (opcional)</Label>
               <Input type="date" value={editExpiresAt} onChange={(e) => setEditExpiresAt(e.target.value)} />
             </div>
-            {/* Acesso ao app Faturamento na plataforma: grava na hora, fora do
-                Salvar. Só aparece para quem administra o app (ver o componente). */}
-            {isTeam && editUser && (
-              <AcessoFaturamentoCampo membroId={editUser.id} ativo={editUser.active} />
-            )}
             {isMaster && (
             <div className="space-y-1.5">
               <Label>Permissões extras</Label>
@@ -1051,6 +1046,13 @@ export function UsersManager({ audience }: Props) {
                     </label>
                   )
                 })}
+                {/* Acesso ao app Faturamento na plataforma: grava na hora, fora
+                    do Salvar, e não entra em editGrants. Quem pode gravar é a
+                    plataforma (dono ou admin do app); estar aqui dentro do
+                    bloco de master só esconde a caixa na tela. */}
+                {isTeam && editUser && (
+                  <AcessoFaturamentoCampo membroId={editUser.id} ativo={editUser.active} />
+                )}
               </div>
             </div>
             )}
