@@ -18,6 +18,7 @@
 //   DATABASE_URL=postgresql://... npx tsx scripts/testes/troca-de-senha-real.test.mjs
 import fs from 'node:fs';
 import { PrismaClient } from '@prisma/client';
+process.env.JWT_SECRET ||= (await import('node:crypto')).randomBytes(36).toString('base64'); // só deste teste: a API não tem segredo padrão
 
 const p = process.env.DATABASE_URL ? new PrismaClient() : null;
 let vivo = false;

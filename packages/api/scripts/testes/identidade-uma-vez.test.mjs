@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
+process.env.JWT_SECRET ||= (await import('node:crypto')).randomBytes(36).toString('base64'); // só deste teste: a API não tem segredo padrão
 
 // O código-fonte importa os vizinhos com extensão `.js` — é o que o `tsc`
 // exige para a saída NodeNext —, mas aqui não há build: existe só o `.ts`. O

@@ -10,6 +10,7 @@ if (!['127.0.0.1', 'localhost'].includes(alvoDb.hostname) || alvoDb.pathname !==
   throw new Error('DATABASE_URL tem de ser o banco local cad_teste');
 }
 process.env.APP_SECRETS_KEY ||= (await import('node:crypto')).randomBytes(32).toString('base64'); // só deste teste
+process.env.JWT_SECRET ||= (await import('node:crypto')).randomBytes(36).toString('base64'); // só deste teste: a API não tem segredo padrão
 const { PrismaClient } = await import('@prisma/client');
 const { default: Fastify } = await import('fastify');
 const { appRoutes } = await import('../../src/modules/apps/routes.ts');

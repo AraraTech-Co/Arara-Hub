@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import { match } from 'path-to-regexp';
 import { PortalSuporteRoutes } from '../../src/apps/portal-suporte/routes.generated.ts';
+process.env.JWT_SECRET ||= (await import('node:crypto')).randomBytes(36).toString('base64'); // só deste teste: a API não tem segredo padrão
 
 const ORIGINAL = new URL('../../src/lib/route-matcher.ts', import.meta.url);
 const MUTADO = new URL('../../src/lib/_route-matcher.mut.ts', import.meta.url);

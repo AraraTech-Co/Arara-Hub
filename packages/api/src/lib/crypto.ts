@@ -3,8 +3,9 @@ import bcrypt from 'bcryptjs'
 import { SignJWT, jwtVerify } from 'jose'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { TX_SENHA } from './gravar-senha.js'
+import { jwtSecret } from './jwt-secret.js'
 
-const JWT_SECRET = () => new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secret')
+const JWT_SECRET = jwtSecret
 
 export type JwtPayload = {
   sub: string

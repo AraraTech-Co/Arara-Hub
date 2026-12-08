@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { PrismaClient } from '@prisma/client';
 import { buildModelsApi } from '../../src/lib/models.ts';
+process.env.JWT_SECRET ||= (await import('node:crypto')).randomBytes(36).toString('base64'); // só deste teste: a API não tem segredo padrão
 
 const p = process.env.DATABASE_URL ? new PrismaClient() : null;
 let vivo = false;

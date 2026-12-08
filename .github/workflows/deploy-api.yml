@@ -155,6 +155,21 @@ jobs:
               faltando="\$faltando \$chave"
             fi
           done
+          # O JWT_SECRET tambem precisa passar na conferencia do boot
+          # (src/lib/jwt-secret.ts): 32+ caracteres e nao ser valor de exemplo.
+          # Conferir aqui evita remover o container antigo para uma API que
+          # vai se recusar a subir. O valor nunca e impresso.
+          jwt="\$(grep "^JWT_SECRET=" "\$ENV_FILE" | head -1 | cut -d= -f2- || true)"
+          jwt="\${jwt%\"}"; jwt="\${jwt#\"}"
+          jwt_min="\$(printf '%s' "\$jwt" | tr '[:upper:]' '[:lower:]')"
+          if [ -n "\$jwt" ]; then
+            case "\$jwt_min" in
+              change-me*|replace-with*) faltando="\$faltando JWT_SECRET(valor-de-exemplo)" ;;
+            esac
+            if [ "\${#jwt}" -lt 32 ]; then
+              faltando="\$faltando JWT_SECRET(menos-de-32-caracteres)"
+            fi
+          fi
           if [ -n "\$faltando" ]; then
             echo "A configuracao de producao esta incompleta; o container antigo NAO foi removido." >&2
             echo "Falta(m) em \$DIR/\$ENV_FILE:\$faltando" >&2
