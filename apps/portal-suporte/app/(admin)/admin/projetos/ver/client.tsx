@@ -155,7 +155,7 @@ export default function ProjetoVerClient() {
   // Roadmap: viewport travada — a timeline come o resto da tela.
   if (noRoadmap) {
     return (
-      <div className="flex h-[calc(100dvh-3.5rem)] lg:h-dvh flex-col overflow-hidden p-2 gap-1.5">
+      <div className="flex h-[calc(100dvh-3.5rem)] lg:h-dvh w-full min-w-0 flex-col overflow-hidden p-2 gap-1.5">
         <div className="shrink-0 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5">
           <Link
             href="/admin/projetos"
@@ -209,14 +209,17 @@ export default function ProjetoVerClient() {
           )}
         </div>
 
-        <div className="flex-1 min-h-0">
-          <Gantt
-            projeto={projeto}
-            podeMexerNoCard={podeMexerNoCard}
-            podePlanejar={acesso.podePlanejar}
-            aoPlanejar={setPlanejando}
-            aoMudar={carregar}
-          />
+        {/* absolute: evita o quadro encolher à largura da régua (ficava “cortado”). */}
+        <div className="relative flex-1 min-h-0 min-w-0 w-full">
+          <div className="absolute inset-0">
+            <Gantt
+              projeto={projeto}
+              podeMexerNoCard={podeMexerNoCard}
+              podePlanejar={acesso.podePlanejar}
+              aoPlanejar={setPlanejando}
+              aoMudar={carregar}
+            />
+          </div>
         </div>
 
         {planejando && (

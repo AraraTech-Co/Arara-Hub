@@ -18,7 +18,7 @@
 // prefere digitar uma data a mirar um pixel.
 // =============================================================================
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Flag, Lock, TriangleAlert, Undo2 } from 'lucide-react'
 import { projetosApi, type CardDoProjeto, type ProjetoDetalhe } from '@/lib/api/projetos'
 import { ESCALA_LABELS, dataDoDia, diaDe, fimDeSemana, type Escala } from '@/lib/projetos-datas'
@@ -33,7 +33,7 @@ import { ALTURA_LINHA, AvisoSemData, GanttNome, tituloDaBarra } from './gantt-li
 const ALTURA_CABECALHO = 52 // faixa de meses (24) + marcas (28)
 const ALTURA_MARCOS = 26
 /** Largura da coluna de nomes (+ span de datas) — também em `--gantt-nomes` no scroll. */
-const LARGURA_NOMES = '28rem'
+const LARGURA_NOMES = '22rem'
 
 type Arrasto = {
   ticketId: string
@@ -68,7 +68,7 @@ export function Gantt({
   const rolagem = useRef<HTMLDivElement>(null)
   const nomesCol = useRef<HTMLDivElement>(null)
   const corpo = useRef<HTMLDivElement>(null)
-  const g = useGanttDatas(projeto, escala)
+  const base = useGanttDatas(projeto, escala)
 
   const [arrasto, setArrasto] = useState<Arrasto | null>(null)
   const [pintura, setPintura] = useState<Pintura | null>(null)
@@ -77,7 +77,21 @@ export function Gantt({
   const [salvando, setSalvando] = useState(false)
   const [desfazer, setDesfazer] = useState<Desfazer | null>(null)
   const [faixaVisivel, setFaixaVisivel] = useState('')
+  /** Largura útil da timeline (quadro − coluna de nomes) — estica o px/dia se a régua for curta. */
+  const [larguraUtil, setLarguraUtil] = useState(0)
   const panRef = useRef<{ x: number; left: number; top: number } | null>(null)
+
+  // Se o intervalo de datas é curto, a régua ficava “cortada” no meio da tela.
+  // Estica px/dia para a timeline ocupar a largura útil do quadro.
+  const pxPorDia = larguraUtil > 0 && base.totalDias > 0
+    ? Math.max(base.pxPorDia, larguraUtil / base.totalDias)
+    : base.pxPorDia
+  const g = useMemo(() => ({
+    ...base,
+    pxPorDia,
+    larguraPx: base.totalDias * pxPorDia,
+    x: (dia: number) => (dia - base.inicio) * pxPorDia,
+  }), [base, pxPorDia])
 
   const diaNoPonteiro = useCallback((clientX: number) => {
     const r = corpo.current?.getBoundingClientRect()
@@ -132,6 +146,20 @@ export function Gantt({
     // de quem está olhando.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [escala])
+
+  // Mede a área útil: se a régua natural for mais estreita que o quadro, estica.
+  useEffect(() => {
+    const el = rolagem.current
+    if (!el) return
+    const medir = () => {
+      const nomesW = nomesCol.current?.offsetWidth ?? 0
+      setLarguraUtil(Math.max(0, el.clientWidth - nomesW))
+    }
+    medir()
+    const ro = new ResizeObserver(medir)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [escala, base.totalDias])
 
   // Roda do mouse → pan horizontal na timeline (Shift = vertical nativo).
   useEffect(() => {
@@ -410,7 +438,7 @@ export function Gantt({
   })
 
   return (
-    <div className="flex flex-col gap-1.5 h-full min-h-[20rem]">
+    <div className="flex flex-col gap-1.5 h-full min-h-[20rem] w-full min-w-0">
       {/* Controles + navegação da régua */}
       <div className="shrink-0 flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-lg border border-border overflow-hidden">
@@ -514,10 +542,13 @@ export function Gantt({
           `--gantt-nomes` alinha o sticky do rótulo do mês depois da coluna. */}
       <div
         ref={rolagem}
-        className="flex-1 min-h-0 rounded-xl border border-border bg-background overflow-auto"
+        className="flex-1 min-h-0 min-w-0 w-full rounded-xl border border-border bg-background overflow-auto"
         style={{ ['--gantt-nomes' as string]: LARGURA_NOMES }}
       >
-        <div className="flex min-w-max">
+        <div
+          className="flex w-full"
+          style={{ minWidth: `calc(${LARGURA_NOMES} + ${g.larguraPx}px)` }}
+        >
           <div
             ref={nomesCol}
             className="sticky left-0 z-20 shrink-0 border-r border-border bg-background shadow-[2px_0_6px_-2px_rgba(0,0,0,0.12)]"
