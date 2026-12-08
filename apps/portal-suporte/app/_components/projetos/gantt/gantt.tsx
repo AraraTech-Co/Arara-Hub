@@ -79,13 +79,19 @@ export function Gantt({
   const [faixaVisivel, setFaixaVisivel] = useState('')
   /** Largura útil da timeline (quadro − coluna de nomes) — estica o px/dia se a régua for curta. */
   const [larguraUtil, setLarguraUtil] = useState(0)
-  const panRef = useRef<{ x: number; left: number; top: number } | null>(null)
+  /** Zoom manual (roda do mouse) sobre o px/dia automático. */
+  const [zoom, setZoom] = useState(1)
+  const zoomRef = useRef(1)
+  const [ctrlDown, setCtrlDown] = useState(false)
+  const [panAtivo, setPanAtivo] = useState(false)
+  const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
 
   // Se o intervalo de datas é curto, a régua ficava “cortada” no meio da tela.
-  // Estica px/dia para a timeline ocupar a largura útil do quadro.
-  const pxPorDia = larguraUtil > 0 && base.totalDias > 0
+  // Estica px/dia para a timeline ocupar a largura útil do quadro; zoom multiplica.
+  const pxBase = larguraUtil > 0 && base.totalDias > 0
     ? Math.max(base.pxPorDia, larguraUtil / base.totalDias)
     : base.pxPorDia
+  const pxPorDia = Math.min(96, Math.max(2, pxBase * zoom))
   const g = useMemo(() => ({
     ...base,
     pxPorDia,
@@ -138,12 +144,11 @@ export function Gantt({
     window.setTimeout(atualizarFaixa, 350)
   }, [g.pxPorDia, atualizarFaixa])
 
-  // Ao abrir, a régua já chega no dia de hoje — sem isso um projeto que começou
-  // em maio abre mostrando maio, e ninguém quer saber de maio.
+  // Ao abrir / trocar escala: hoje no enquadramento e zoom neutro.
   useEffect(() => {
+    zoomRef.current = 1
+    setZoom(1)
     scrollParaHoje(false)
-    // Só na troca de escala: reposicionar a cada render brigaria com a rolagem
-    // de quem está olhando.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [escala])
 
@@ -161,16 +166,62 @@ export function Gantt({
     return () => ro.disconnect()
   }, [escala, base.totalDias])
 
-  // Roda do mouse → pan horizontal na timeline (Shift = vertical nativo).
+  // Ctrl → cursor mão; soltar Ctrl cancela o modo.
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.key === 'Control') setCtrlDown(true)
+    }
+    const up = (e: KeyboardEvent) => {
+      if (e.key === 'Control') setCtrlDown(false)
+    }
+    const blur = () => setCtrlDown(false)
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blur)
+    }
+  }, [])
+
+  // Roda do mouse → zoom (afasta/aproxima as datas); Shift = rolagem vertical nativa.
   useEffect(() => {
     const el = rolagem.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       if (e.shiftKey) return
-      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
+      if (Math.abs(e.deltaY) < 1 && Math.abs(e.deltaX) < 1) return
       e.preventDefault()
-      el.scrollLeft += e.deltaY
-      atualizarFaixa()
+
+      const nomesW = nomesCol.current?.offsetWidth ?? 0
+      const rect = el.getBoundingClientRect()
+      const V = e.clientX - rect.left
+      const oldPx = (() => {
+        const fill = larguraUtil > 0 && base.totalDias > 0
+          ? Math.max(base.pxPorDia, larguraUtil / base.totalDias)
+          : base.pxPorDia
+        return Math.min(96, Math.max(2, fill * zoomRef.current))
+      })()
+      // Dia (fracionário) sob o ponteiro — ancora o zoom.
+      const offsetAntes = el.scrollLeft + Math.max(0, V - nomesW)
+      const diaFrac = offsetAntes / Math.max(oldPx, 0.001)
+
+      const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+      // Rolar para baixo / afastando = datas menores (zoom out).
+      const fator = delta > 0 ? 1 / 1.12 : 1.12
+      const prox = Math.min(6, Math.max(0.25, zoomRef.current * fator))
+      if (prox === zoomRef.current) return
+      zoomRef.current = prox
+      setZoom(prox)
+
+      const fill = larguraUtil > 0 && base.totalDias > 0
+        ? Math.max(base.pxPorDia, larguraUtil / base.totalDias)
+        : base.pxPorDia
+      const newPx = Math.min(96, Math.max(2, fill * prox))
+      const offsetDepois = diaFrac * newPx
+      el.scrollLeft = Math.max(0, offsetDepois - Math.max(0, V - nomesW))
+      requestAnimationFrame(atualizarFaixa)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     el.addEventListener('scroll', atualizarFaixa, { passive: true })
@@ -179,16 +230,19 @@ export function Gantt({
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('scroll', atualizarFaixa)
     }
-  }, [atualizarFaixa, escala, g.larguraPx])
+  }, [atualizarFaixa, escala, base.pxPorDia, base.totalDias, larguraUtil])
 
-  // Botão do meio (ou Alt+arrastar) pan na timeline — sem brigar com pintar/arrastar barra.
+  // Ctrl+arrastar (mão), Alt+arrastar ou botão do meio = pan.
+  // Capture: ganha da barra/pintura quando Ctrl/Alt estão apertados.
   useEffect(() => {
     const el = rolagem.current
     if (!el) return
     const down = (e: PointerEvent) => {
-      if (e.button === 1 || (e.button === 0 && e.altKey)) {
+      if (e.button === 1 || (e.button === 0 && (e.ctrlKey || e.altKey || e.metaKey))) {
         e.preventDefault()
-        panRef.current = { x: e.clientX, left: el.scrollLeft, top: el.scrollTop }
+        e.stopPropagation()
+        panRef.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }
+        setPanAtivo(true)
         el.setPointerCapture(e.pointerId)
       }
     }
@@ -196,16 +250,19 @@ export function Gantt({
       const p = panRef.current
       if (!p) return
       el.scrollLeft = p.left - (e.clientX - p.x)
-      // só horizontal importa na régua; top fica se quiserem rolar cards
+      el.scrollTop = p.top - (e.clientY - p.y)
       atualizarFaixa()
     }
-    const up = () => { panRef.current = null }
-    el.addEventListener('pointerdown', down)
+    const up = () => {
+      panRef.current = null
+      setPanAtivo(false)
+    }
+    el.addEventListener('pointerdown', down, true)
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up)
     return () => {
-      el.removeEventListener('pointerdown', down)
+      el.removeEventListener('pointerdown', down, true)
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up)
@@ -291,8 +348,8 @@ export function Gantt({
   }, [])
 
   const iniciarPintura = useCallback((card: CardDoProjeto, e: React.PointerEvent) => {
-    // Alt+clique / botão do meio = pan da timeline, não pintura.
-    if (!podePlanejar || e.button !== 0 || e.altKey) return
+    // Ctrl/Alt/meta = pan (mão); botão do meio também.
+    if (!podePlanejar || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey) return
     // Barra/handles já dão stopPropagation — aqui só o vazio da linha chega.
     e.preventDefault()
     const dia = diaNoPonteiro(e.clientX)
@@ -502,8 +559,8 @@ export function Gantt({
         {salvando && <span className="text-xs text-muted-foreground">salvando…</span>}
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground ml-auto">
-          <span className="hidden sm:inline text-[10px] text-muted-foreground/80" title="Roda do mouse pan horizontal · Alt+arrastar ou botão do meio também">
-            roda = pan · Alt+arrastar
+          <span className="hidden sm:inline text-[10px] text-muted-foreground/80" title="Ctrl+arrastar = mão/pan · roda = zoom nas datas">
+            Ctrl+arrastar · roda = zoom
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-3 h-2 rounded-sm bg-indigo-500/70" /> no prazo
@@ -542,7 +599,13 @@ export function Gantt({
           `--gantt-nomes` alinha o sticky do rótulo do mês depois da coluna. */}
       <div
         ref={rolagem}
-        className="flex-1 min-h-0 min-w-0 w-full rounded-xl border border-border bg-background overflow-auto"
+        className={`flex-1 min-h-0 min-w-0 w-full rounded-xl border border-border bg-background overflow-auto ${
+          panAtivo
+            ? 'cursor-grabbing [&_*]:!cursor-grabbing'
+            : ctrlDown
+              ? 'cursor-grab [&_*]:!cursor-grab'
+              : ''
+        }`}
         style={{ ['--gantt-nomes' as string]: LARGURA_NOMES }}
       >
         <div
@@ -704,8 +767,8 @@ export function Gantt({
 
       <p className="shrink-0 text-[10px] text-muted-foreground">
         {podePlanejar
-          ? '← → ou roda do mouse navegam as datas · clique+arraste na linha pinta o span · datas à esquerda · Alt+arrastar = pan.'
-          : '← → ou roda do mouse navegam as datas · clique na barra abre o painel.'}
+          ? 'Ctrl+arrastar = mão · roda = zoom nas datas · clique+arraste pinta o span · ← → / Hoje navegam.'
+          : 'Ctrl+arrastar = mão · roda = zoom nas datas · clique na barra abre o painel.'}
       </p>
     </div>
   )
