@@ -32,8 +32,8 @@ import { ALTURA_LINHA, AvisoSemData, GanttNome, tituloDaBarra } from './gantt-li
 
 const ALTURA_CABECALHO = 52 // faixa de meses (24) + marcas (28)
 const ALTURA_MARCOS = 26
-/** Largura da coluna de nomes — também em `--gantt-nomes` no scroll, para a régua grudar depois dela. */
-const LARGURA_NOMES = '22rem'
+/** Largura da coluna de nomes (+ span de datas) — também em `--gantt-nomes` no scroll. */
+const LARGURA_NOMES = '28rem'
 
 type Arrasto = {
   ticketId: string
@@ -377,8 +377,9 @@ export function Gantt({
               className="sticky top-0 z-30 border-b border-border bg-background"
               style={{ height: ALTURA_CABECALHO }}
             >
-              <div className="h-full flex items-end px-3 pb-1.5">
+              <div className="h-full flex items-end justify-between gap-2 px-3 pb-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground">Fase / card</span>
+                <span className="text-[11px] font-medium text-muted-foreground">início → fim</span>
               </div>
             </div>
             {g.marcos.length > 0 && (
@@ -394,6 +395,11 @@ export function Gantt({
                 key={l.chave}
                 linha={l}
                 onAbrir={l.tipo === 'card' && podeMexerNoCard ? () => aoPlanejar(l.card) : undefined}
+                podeEditarDatas={podePlanejar}
+                onSalvarDatas={podePlanejar
+                  ? (card, inicio, fim) => { void gravarDatas(card, inicio, fim) }
+                  : undefined}
+                salvando={salvando}
               />
             ))}
           </div>
@@ -504,8 +510,8 @@ export function Gantt({
 
       <p className="shrink-0 text-[11px] text-muted-foreground">
         {podePlanejar
-          ? 'Arraste a barra · pontas esticam · ponto direito cria dependência · clique abre o painel.'
-          : 'Clique numa barra para ver e editar as datas pelo painel.'}
+          ? 'Datas na coluna esquerda (ou 7d) · arraste a barra · pontas esticam · ponto direito cria dependência.'
+          : 'Clique numa barra ou nas datas para abrir o painel.'}
       </p>
     </div>
   )
