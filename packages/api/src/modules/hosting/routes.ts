@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import fsp from 'node:fs/promises'
 import { request as undiciRequest } from 'undici'
-import { canAccessApp, forbidden, requireActor } from '../../lib/auth.js'
+import { canAccessApp, forbidden, podeAdministrarApp, RECUSA_ADMINISTRAR_APP, requireActor } from '../../lib/auth.js'
 import {
   artifactDirForSlug,
   extractArtifactZip,
@@ -14,8 +14,17 @@ async function loadApp(prisma: import('@prisma/client').PrismaClient, slug: stri
   return prisma.app.findUnique({ where: { slug }, include: { hosting: true } })
 }
 
+/**
+ * Hosting embutido desligado: `DISABLE_APP_HOSTING=1`, ou produção
+ * (`NODE_ENV=production`) sem `DISABLE_APP_HOSTING=0` explícito.
+ */
+export function hostingDesligado(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.DISABLE_APP_HOSTING === '1') return true
+  return env.NODE_ENV === 'production' && env.DISABLE_APP_HOSTING !== '0'
+}
+
 export const hostingRoutes: FastifyPluginAsync = async (app) => {
-  if (process.env.DISABLE_APP_HOSTING === '1') {
+  if (hostingDesligado()) {
     const gone = async (_request: FastifyRequest, reply: FastifyReply) =>
       reply.status(410).send({
         error: 'Embedded app hosting is disabled',
@@ -34,7 +43,7 @@ export const hostingRoutes: FastifyPluginAsync = async (app) => {
     const { slug } = request.params as { slug: string }
     const found = await loadApp(app.prisma, slug)
     if (!found) return reply.status(404).send({ error: 'App not found' })
-    if (!canAccessApp(actor, found)) return forbidden(reply)
+    if (!(await podeAdministrarApp(actor, found, app.prisma))) return forbidden(reply, RECUSA_ADMINISTRAR_APP)
 
     const file = await request.file()
     if (!file) {
@@ -118,7 +127,7 @@ export const hostingRoutes: FastifyPluginAsync = async (app) => {
     const { slug } = request.params as { slug: string }
     const found = await loadApp(app.prisma, slug)
     if (!found) return reply.status(404).send({ error: 'App not found' })
-    if (!canAccessApp(actor, found)) return forbidden(reply)
+    if (!(await podeAdministrarApp(actor, found, app.prisma))) return forbidden(reply, RECUSA_ADMINISTRAR_APP)
     if (!found.hosting) {
       return reply.status(404).send({ error: 'No hosting artifact for this app' })
     }
@@ -139,7 +148,7 @@ export const hostingRoutes: FastifyPluginAsync = async (app) => {
     const { slug } = request.params as { slug: string }
     const found = await loadApp(app.prisma, slug)
     if (!found) return reply.status(404).send({ error: 'App not found' })
-    if (!canAccessApp(actor, found)) return forbidden(reply)
+    if (!(await podeAdministrarApp(actor, found, app.prisma))) return forbidden(reply, RECUSA_ADMINISTRAR_APP)
     if (!found.hosting) {
       return reply.status(404).send({ error: 'No hosting artifact for this app' })
     }
@@ -157,7 +166,7 @@ export const hostingRoutes: FastifyPluginAsync = async (app) => {
     const { slug } = request.params as { slug: string }
     const found = await loadApp(app.prisma, slug)
     if (!found) return reply.status(404).send({ error: 'App not found' })
-    if (!canAccessApp(actor, found)) return forbidden(reply)
+    if (!(await podeAdministrarApp(actor, found, app.prisma))) return forbidden(reply, RECUSA_ADMINISTRAR_APP)
     if (!found.hosting) {
       return reply.status(404).send({ error: 'No hosting artifact for this app' })
     }
@@ -172,7 +181,7 @@ export const hostingRoutes: FastifyPluginAsync = async (app) => {
 
 /** Public proxy: /h/:slug/* → localhost:port (no auth — SPA assets). */
 export const hostingProxyRoutes: FastifyPluginAsync = async (app) => {
-  if (process.env.DISABLE_APP_HOSTING === '1') {
+  if (hostingDesligado()) {
     const gone = async (_request: FastifyRequest, reply: FastifyReply) =>
       reply.status(410).send({
         error: 'Embedded app hosting proxy is disabled',

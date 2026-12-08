@@ -15,7 +15,7 @@ import { moduleRoutes } from './modules/modules/routes.js'
 import { modelRoutes } from './modules/models/routes.js'
 import { runtimeRoutes } from './modules/runtime/routes.js'
 import { docsRoutes } from './modules/docs/routes.js'
-import { hostingProxyRoutes, hostingRoutes } from './modules/hosting/routes.js'
+import { hostingProxyRoutes, hostingRoutes, hostingDesligado } from './modules/hosting/routes.js'
 import { notificationRoutes } from './modules/notifications/routes.js'
 import { assertAppSecretsKeyConfigured } from './lib/app-secrets.js'
 import { assertJwtSecretConfigured } from './lib/jwt-secret.js'
@@ -110,8 +110,8 @@ async function main() {
   )
 
   try {
-    if (process.env.DISABLE_HOSTING_RESTORE === '1') {
-      app.log.info('Hosting restore skipped (DISABLE_HOSTING_RESTORE=1)')
+    if (process.env.DISABLE_HOSTING_RESTORE === '1' || hostingDesligado()) {
+      app.log.info('Hosting restore skipped (hosting desligado)')
     } else {
       await restoreAllHosts(app.prisma)
       app.log.info('Hosting restore complete')
