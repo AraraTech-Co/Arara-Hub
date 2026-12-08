@@ -7,7 +7,7 @@ services:
       database:
         condition: service_healthy
     ports:
-      - "${APP_PORT:-4100}:4100"
+      - "127.0.0.1:${APP_PORT:-4100}:4100"
       # Sticky hosting ports (1 host / app). Amplie se precisar de mais apps.
       - "10000-10050:10000-10050"
     volumes:

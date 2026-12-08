@@ -72,7 +72,7 @@ docker run -d \
   --name arara-platform-prd \
   --restart unless-stopped \
   --network arara_net \
-  -p 4100:4100 \
+  -p 127.0.0.1:4100:4100 \
   --env-file "${ENV_FILE}" \
   "${IMAGE}"
 
