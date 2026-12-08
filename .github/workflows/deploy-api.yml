@@ -73,7 +73,7 @@ jobs:
           # A CONFIGURACAO DO SERVIDOR E A FONTE.
           #
           # Antes, o env era extraido do container POR CIMA deste arquivo:
-          # `docker inspect ... > prd.env`. Redirecionamento trunca o destino
+          # 'docker inspect ... > prd.env'. Redirecionamento trunca o destino
           # antes de escrever, entao o arquivo ficava vazio no instante em que o
           # comando comecava — e qualquer interrupcao ali deixava a configuracao
           # em branco, com a API subindo sem segredo nenhum.
@@ -147,7 +147,7 @@ jobs:
           # da chave vai na mensagem; o valor, nunca.
           faltando=""
           for chave in DATABASE_URL JWT_SECRET APP_SECRETS_KEY; do
-            # `|| true` porque o script roda com `set -euo pipefail`: grep que nao
+            # '|| true' porque o script roda com 'set -euo pipefail': grep que nao
             # acha a chave sai 1, e isso mataria o deploy AQUI, antes de dizer
             # qual chave falta — o oposto do que esta trava existe para fazer.
             valor="\$(grep "^\${chave}=" "\$ENV_FILE" | head -1 | cut -d= -f2- || true)"
@@ -177,6 +177,17 @@ jobs:
               faltando="\$faltando JWT_SECRET(menos-de-32-caracteres)"
             fi
           fi
+          # A publicacao de controller pelo banco ligada faz o boot recusar
+          # (src/lib/publicacao-controller.ts, NODE_ENV=production no Dockerfile).
+          # O ensure_env acima so preenche a chave ausente ou vazia: um "1" escrito
+          # no arquivo fica. Conferir aqui mantem o container antigo de pe.
+          pub="\$(grep "^ALLOW_DB_CONTROLLER_PUBLISH=" "\$ENV_FILE" | head -1 | cut -d= -f2- || true)"
+          pub="\$(printf '%s' "\$pub" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*\$//')"
+          pub="\${pub%\"}"; pub="\${pub#\"}"
+          pub="\$(printf '%s' "\$pub" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*\$//')"
+          if [ "\$pub" = "1" ]; then
+            faltando="\$faltando ALLOW_DB_CONTROLLER_PUBLISH(publicacao-de-controller-ligada)"
+          fi
           if [ -n "\$faltando" ]; then
             echo "A configuracao de producao esta incompleta; o container antigo NAO foi removido." >&2
             echo "Falta(m) em \$DIR/\$ENV_FILE:\$faltando" >&2
@@ -194,7 +205,7 @@ jobs:
             "\$IMAGE"
 
           # Espera com tentativas, na mesma ordem de grandeza do healthcheck do
-          # compose. Um `sleep 3` com um curl so dava "falhou" sem dizer por que,
+          # compose. Um 'sleep 3' com um curl so dava "falhou" sem dizer por que,
           # e reprovava deploy que teria subido em 10 segundos.
           subiu=""
           for tentativa in \$(seq 1 20); do

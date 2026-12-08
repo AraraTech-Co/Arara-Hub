@@ -23,6 +23,8 @@ Nginx no host **não muda**. Mapeamento atual:
 
 Flags de produção na API: `DISABLE_HOSTING_RESTORE=1`, `DISABLE_APP_HOSTING=1`, `ALLOW_DB_CONTROLLER_PUBLISH=0`.
 
+`ALLOW_DB_CONTROLLER_PUBLISH=1` com `NODE_ENV=production` impede o boot da API. Fora de produção, a flag em `1` libera `PUT /v1/apps/:slug/modules/:name/routes` só para ferramenta legada; o runtime não executa esse código.
+
 ## Rebuild / restart API
 
 ```bash

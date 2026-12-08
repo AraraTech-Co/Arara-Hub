@@ -19,6 +19,7 @@ import { hostingProxyRoutes, hostingRoutes } from './modules/hosting/routes.js'
 import { notificationRoutes } from './modules/notifications/routes.js'
 import { assertAppSecretsKeyConfigured } from './lib/app-secrets.js'
 import { assertJwtSecretConfigured } from './lib/jwt-secret.js'
+import { assertPublicacaoDeControllerDesligadaEmProducao } from './lib/publicacao-controller.js'
 import { restoreAllHosts } from './lib/hosting.js'
 import { BODY_LIMIT_BYTES } from './plugins/raw-body.js'
 import { registerAllStaticApps } from './apps/register-all.js'
@@ -32,6 +33,7 @@ async function main() {
   try {
     assertJwtSecretConfigured()
     assertAppSecretsKeyConfigured()
+    assertPublicacaoDeControllerDesligadaEmProducao()
   } catch (err) {
     console.error(err instanceof Error ? err.message : err)
     process.exit(1)
