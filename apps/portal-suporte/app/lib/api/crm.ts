@@ -145,14 +145,23 @@ export const crmApi = {
   },
 
   /**
-   * Concede (ou atualiza) o acesso ao app `portal-crm` na plataforma.
+   * Concede o acesso ao app `portal-crm` na plataforma, sem nunca rebaixar.
+   *
+   * O POST da plataforma é upsert: troca o papel de quem já é membro. Por isso
+   * a lista é relida logo antes, e o POST só sai para quem não é membro ou tem
+   * papel menor que o pedido. Ainda sobra a janela entre esse GET e o POST: a
+   * plataforma não tem gravação condicional para fechá-la.
    *
    * Só JWT de pessoa administra membership — chave de app é recusada. Por isso
    * mora aqui, na tela, e não num controller.
+   *
+   * Desenho: docs/portal-suporte/2026-12-08-desenho-crm-vincular-sem-rebaixar.md
    */
   darAcesso: async (userId: string, papel: PapelPlataforma = 'user') => {
     const jwt = getJwt()
     if (!jwt) throw new Error('Sessão expirada — entre novamente.')
+    const atual = await crmApi.papelNoCrm(userId)
+    if (atual !== null && rankDoPapel(atual) >= rankDoPapel(papel)) return
     const r = await fetch(`${ARARA_URL}/v1/apps/portal-crm/members`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' },
@@ -163,6 +172,25 @@ export const crmApi = {
       const corpo = await r.json().catch(() => ({}))
       throw new Error((corpo as { error?: string }).error || `Falha ao dar acesso (HTTP ${r.status})`)
     }
+  },
+
+  /**
+   * O papel da pessoa na membership do CRM, relido agora. `null` = não é membro.
+   * Qualquer falha lança (403 vira `SemAcessoAoCrm`): sem leitura, não se grava.
+   */
+  papelNoCrm: async (userId: string): Promise<string | null> => {
+    const jwt = getJwt()
+    if (!jwt) throw new Error('Sessão expirada — entre novamente.')
+    const r = await fetch(`${ARARA_URL}/v1/apps/portal-crm/members`, {
+      headers: { Authorization: `Bearer ${jwt}` },
+    })
+    if (r.status === 403) throw new SemAcessoAoCrm()
+    if (!r.ok) throw new Error(`Não foi possível conferir o acesso ao CRM (HTTP ${r.status})`)
+    const corpo = await r.json().catch(() => ({}))
+    const linhas = (corpo as { members?: unknown }).members
+    if (!Array.isArray(linhas)) throw new Error('Não foi possível conferir o acesso ao CRM (lista inválida)')
+    const m = (linhas as Record<string, unknown>[]).find((x) => x && x.userId === userId)
+    return m ? String(m.role ?? '') : null
   },
 
   /** Quem tem acesso ao app hoje — para a tela mostrar quem está sem. */
@@ -241,4 +269,35 @@ export function gerarSenha(): string {
  */
 export function papelDePlataforma(papelCrm: string): PapelPlataforma {
   return String(papelCrm).toLowerCase() === 'admin' ? 'admin' : 'user'
+}
+
+/**
+ * Apelidos de papel → papel canônico. CÓPIA de
+ * packages/api/src/lib/canonical-roles.ts (ALIASES); o teste crm-acesso
+ * compara as duas, chave a chave. O normalizeRole do Suporte tem menos apelidos.
+ */
+export const APELIDOS_DE_PAPEL: Readonly<Record<string, PapelPlataforma>> = {
+  user: 'user',
+  usuario: 'user',
+  vendedor: 'user',
+  member: 'support',
+  support: 'support',
+  suporte: 'support',
+  agent: 'support',
+  agente: 'support',
+  developer: 'developer',
+  dev: 'developer',
+  admin: 'admin',
+  master: 'admin',
+  owner: 'admin',
+  gerente: 'admin',
+  manager: 'admin',
+}
+
+const RANK: Record<PapelPlataforma, number> = { user: 10, support: 20, developer: 30, admin: 40 }
+
+/** Rank do papel depois de normalizar. Papel desconhecido conta como o MAIOR: nunca é regravado. */
+export function rankDoPapel(papel: string): number {
+  const canonico = APELIDOS_DE_PAPEL[String(papel).trim().toLowerCase()]
+  return canonico ? RANK[canonico] : Number.POSITIVE_INFINITY
 }
