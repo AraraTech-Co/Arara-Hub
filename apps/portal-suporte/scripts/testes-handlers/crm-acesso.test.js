@@ -44,7 +44,6 @@ const URL_FICHA = 'https://api.teste/v1/r/portal-crm/equipe/membro'
 let membros = new Map()
 let fichas = []
 let enviados = []
-let registro = { status: 409, body: { error: 'Email already registered' } } // o 409 real da API (auth/routes.ts:40)
 let falhaNoGet = null // { status, body } para a próxima leitura da lista
 globalThis.fetch = async (url, init) => {
   const u = String(url), m = (init && init.method) || 'GET'
@@ -52,7 +51,6 @@ globalThis.fetch = async (url, init) => {
   enviados.push({ url: u, method: m, body: init && init.body })
   const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
   // O register é público: não leva o JWT.
-  if (m === 'POST' && u === 'https://api.teste/v1/auth/register') return resp(registro.status, registro.body)
   if (h.get('authorization') !== 'Bearer J1') return resp(401, { error: 'sem jwt' })
   if (m === 'GET' && u === URL_MEMBROS) {
     if (falhaNoGet) { const f = falhaNoGet; falhaNoGet = null; return resp(f.status, f.body) }
@@ -75,25 +73,19 @@ async function erroDe(p) { try { await p; return null } catch (e) { return e } }
   zerar({ outro: 'admin' })
   await crmApi.darAcesso('u1', 'user')
   ok('1 não membro + user: relê e faz o POST', metodos() === 'GET,POST' && membros.get('u1') === 'user', metodos())
-  zerar()
-  await crmApi.vincular({ id: 'u2', email: 'u2@x', nome: 'U2', role: 'admin' })
-  ok('1 não membro + Novo usuário admin: ficha gravada e POST admin', fichas.length === 1 && posts().length === 1 && membros.get('u2') === 'admin', JSON.stringify({ fichas, m: [...membros] }))
 
   // ── 2. Membro admin nunca é rebaixado ──
   zerar({ u3: 'admin' })
   await crmApi.darAcesso('u3', C.papelDePlataforma('vendedor'))
   ok('2 admin + Liberar como vendedor: nenhum POST, continua admin', posts().length === 0 && membros.get('u3') === 'admin' && metodos() === 'GET', metodos())
   zerar({ u3: 'admin' })
-  await crmApi.vincular({ id: 'u3', email: 'u3@x', nome: 'U3', role: 'vendedor' })
-  ok('2 admin + Novo usuário vendedor: ficha gravada, membership intacta', fichas.length === 1 && posts().length === 0 && membros.get('u3') === 'admin', JSON.stringify([...membros]))
-  zerar({ u3: 'admin' })
   await crmApi.darAcesso('u3', 'admin')
   ok('2 admin + pedido admin: nenhum POST (igual não regrava)', posts().length === 0 && membros.get('u3') === 'admin')
 
-  // ── 3. Membro user + Novo usuário admin sobe (decisão do Leonardo, 08/12) ──
+  // ── 3. Membro user + pedido admin sobe (decisão do Leonardo, 08/12) ──
   zerar({ u4: 'user' })
-  await crmApi.vincular({ id: 'u4', email: 'u4@x', nome: 'U4', role: 'admin' })
-  ok('3 user + Novo usuário admin: POST admin', posts().length === 1 && membros.get('u4') === 'admin', JSON.stringify([...membros]))
+  await crmApi.darAcesso('u4', 'admin')
+  ok('3 user + pedido admin: POST admin', posts().length === 1 && membros.get('u4') === 'admin', JSON.stringify([...membros]))
 
   // ── 4. Papel maior que o pedido ──
   zerar({ u5: 'support' })
@@ -143,8 +135,8 @@ async function erroDe(p) { try { await p; return null } catch (e) { return e } }
   zerar(); falhaNoGet = { status: 200, body: { members: 'x' } }
   ok('6 lista que não é array: lança e não grava', (await erroDe(crmApi.darAcesso('u8', 'user'))) !== null && posts().length === 0)
   zerar(); falhaNoGet = { status: 500, body: {} }
-  const eVinc = await erroDe(crmApi.vincular({ id: 'u8', email: 'u8@x', nome: 'U8', role: 'vendedor' }))
-  ok('6 vincular com releitura 500: ficha gravada, membership não, e lança', eVinc !== null && fichas.length === 1 && posts().length === 0)
+  const e500 = await erroDe(crmApi.darAcesso('u8', 'user'))
+  ok('6 releitura 500: lança e não grava', e500 !== null && posts().length === 0)
 
   // ── 7. O id procurado é o userId da linha ──
   zerar({ 'u9-outro': 'admin' })
@@ -168,27 +160,19 @@ async function erroDe(p) { try { await p; return null } catch (e) { return e } }
   ok('7b cópia = API, chave a chave', Object.keys(daApi).length >= 15 && diferentes.length === 0, JSON.stringify({ n: Object.keys(daApi).length, diferentes }))
   ok('7b ranks', C.rankDoPapel('user') < C.rankDoPapel('support') && C.rankDoPapel('support') < C.rankDoPapel('developer') && C.rankDoPapel('developer') < C.rankDoPapel('admin') && C.rankDoPapel('xyz') > C.rankDoPapel('admin'))
 
-  // ── 8. Novo usuário com e-mail que já tem conta (409 sem id) ──
-  zerar({ u10: 'admin' })
-  const e409 = await erroDe(crmApi.criar({ email: 'ja@x', nome: 'Já', senha: 'senha-123', role: 'vendedor' }))
-  const msg = e409 ? e409.message : ''
-  ok('8 409: lança sem gravar ficha nem membership', e409 !== null && fichas.length === 0 && posts().length === 0, JSON.stringify({ msg, enviados }))
-  ok('8 409: aponta o caminho que existe na tela', msg.includes('Equipe → Membros → Editar Membro → Permissões extras → Aplicativos → CRM') && !msg.includes('Vincular conta existente'), msg)
-  registro = { status: 201, body: {} }
-  zerar()
-  const eSemId = await erroDe(crmApi.criar({ email: 'n@x', nome: 'N', senha: 'senha-123', role: 'vendedor' }))
-  ok('8 201 sem id: outra mensagem, sem gravar', eSemId && !eSemId.message.includes('Aplicativos') && fichas.length === 0 && posts().length === 0, eSemId && eSemId.message)
-  registro = { status: 409, body: { error: 'Email already registered' } }
-
+  // ── 8. A tela de Usuários do CRM não cria conta: aponta o caminho de Membros ──
+  ok('8 crmApi sem criar nem vincular', !('criar' in crmApi) && !('vincular' in crmApi), Object.keys(crmApi).join())
   // Os rótulos do caminho existem na tela (fonte sem comentários).
   const sem = (f) => fs.readFileSync(path.join(APP, f), 'utf8').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
   const menu = sem('_components/admin/admin-sidebar.tsx')
   const tela = sem('_components/admin/users-manager.tsx')
   const sub = sem('_components/admin/aplicativos-do-membro.tsx')
+  const usuariosCrm = sem('_components/admin/crm-users-manager.tsx').replace(/\s+/g, ' ')
+  ok('8 a tela aponta o caminho que existe', usuariosCrm.includes('Equipe → Membros → Editar Membro → Permissões extras → Aplicativos → CRM'))
   ok('8 rótulos: menu Equipe → Membros', menu.includes("label: 'Equipe',") && menu.includes("{ href: '/admin/team-members',  label: 'Membros',"))
   ok('8 rótulos: Editar Membro e Permissões extras', tela.includes("<DialogTitle>Editar {isTeam ? 'Membro' : 'Usuário'}</DialogTitle>") && tela.includes('<Label>Permissões extras</Label>'))
   ok('8 rótulos: Aplicativos e a caixa CRM', /\n\s*Aplicativos\n/.test(sub) && (await import(pathToFileURL(path.join(APP, 'lib/acesso-app.ts')).href)).APLICATIVOS.some((a) => a.slug === 'portal-crm' && a.nome === 'CRM'))
 
-  ok('sentinela: total de casos', casos === 34, casos)
+  ok('sentinela: total de casos', casos === 31, casos)
   fim()
 })().catch((e) => { console.log('FALHA  erro fora de caso: ' + (e && e.stack || e)); process.exit(1) })
