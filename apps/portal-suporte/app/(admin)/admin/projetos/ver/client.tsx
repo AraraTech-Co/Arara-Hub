@@ -42,8 +42,9 @@ export default function ProjetoVerClient() {
   const [planejando, setPlanejando] = useState<CardDoProjeto | null>(null)
   /** Após pendurar: ids ainda sem início/fim — abre Planejar em sequência. */
   const [filaPlanejar, setFilaPlanejar] = useState<string[]>([])
-  // Kanban = atividades locais do dia; Roadmap = cards Dev pendurados no tempo.
-  const VISTA_PADRAO = 'kanban' as const
+  // Roadmap (Dev pendurados + datas) é a leitura principal ao abrir o projeto;
+  // Kanban = atividades locais do dia.
+  const VISTA_PADRAO = 'gantt' as const
   const [vista, setVista] = useState<'kanban' | 'lista' | 'gantt'>(VISTA_PADRAO)
 
   const carregar = useCallback(() => {
