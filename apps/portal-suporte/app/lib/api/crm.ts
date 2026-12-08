@@ -298,6 +298,8 @@ const RANK: Record<PapelPlataforma, number> = { user: 10, support: 20, developer
 
 /** Rank do papel depois de normalizar. Papel desconhecido conta como o MAIOR: nunca é regravado. */
 export function rankDoPapel(papel: string): number {
-  const canonico = APELIDOS_DE_PAPEL[String(papel).trim().toLowerCase()]
+  const chave = String(papel).trim().toLowerCase()
+  // Só chave própria: "constructor"/"toString" não podem achar a propriedade herdada.
+  const canonico = Object.prototype.hasOwnProperty.call(APELIDOS_DE_PAPEL, chave) ? APELIDOS_DE_PAPEL[chave] : undefined
   return canonico ? RANK[canonico] : Number.POSITIVE_INFINITY
 }

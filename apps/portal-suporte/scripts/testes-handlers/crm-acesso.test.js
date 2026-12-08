@@ -119,6 +119,11 @@ async function erroDe(p) { try { await p; return null } catch (e) { return e } }
   zerar({ u7: 'papel-estranho' })
   await crmApi.darAcesso('u7', 'admin')
   ok('5 papel desconhecido + pedido admin: nenhum POST', posts().length === 0 && membros.get('u7') === 'papel-estranho')
+  for (const herdado of ['constructor', 'toString', '__proto__']) {
+    zerar({ u7: herdado })
+    await crmApi.darAcesso('u7', 'admin')
+    ok(`5 papel "${herdado}" (propriedade herdada) conta como desconhecido: nenhum POST`, posts().length === 0 && membros.get('u7') === herdado)
+  }
   zerar({ u7: '' })
   await crmApi.darAcesso('u7', 'admin')
   ok('5 papel vazio conta como desconhecido: nenhum POST', posts().length === 0)
@@ -160,6 +165,6 @@ async function erroDe(p) { try { await p; return null } catch (e) { return e } }
   ok('7b cópia = API, chave a chave', Object.keys(daApi).length >= 15 && diferentes.length === 0, JSON.stringify({ n: Object.keys(daApi).length, diferentes }))
   ok('7b ranks', C.rankDoPapel('user') < C.rankDoPapel('support') && C.rankDoPapel('support') < C.rankDoPapel('developer') && C.rankDoPapel('developer') < C.rankDoPapel('admin') && C.rankDoPapel('xyz') > C.rankDoPapel('admin'))
 
-  ok('sentinela: total de casos', casos === 25, casos)
+  ok('sentinela: total de casos', casos === 28, casos)
   fim()
 })().catch((e) => { console.log('FALHA  erro fora de caso: ' + (e && e.stack || e)); process.exit(1) })
