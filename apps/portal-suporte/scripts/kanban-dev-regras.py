@@ -30,6 +30,13 @@
 #                                             github_issue_number. Não atualiza
 #                                             cards existentes. Sem webhook.
 #
+#   POST /dev/github/vincular-prs   developer+  PRs abertos/merged recentes →
+#                                             grava pull_request_url nos cards
+#                                             Dev sem link. Match: Issue
+#                                             (Fixes/Closes #N) ou DEV-#####.
+#                                             Não sobrescreve link manual; não
+#                                             move status. Sem webhook.
+#
 #   POST /dev/tickets/:id/reestimar developer+  card não-ASAP com previsão
 #                                             vencida: novo esforço (½/1/2
 #                                             sprints) + motivo do atraso.
@@ -1016,6 +1023,263 @@ async function handler(ctx) {
 module.exports = { handler };
 """ + GUARDA_SESSAO
 
+# ── Rota: vincular PRs → pull_request_url nos cards Dev ───────────────────────
+VINCULAR_PRS = ("""// %s — POST /dev/github/vincular-prs
+// PRs abertos (+ merged recentes) em SGC/PDV/SGI → pull_request_url no card Dev.
+// Match: Fixes/Closes/Resolves #N (Issue do card) ou DEV-#####. Não sobrescreve
+// link manual; não move status.
+""" % MARCA) + GITHUB_ESPELHO + GUARDA + """
+async function _ghListarPrs(ctx, token, repo) {
+  var out = [];
+  var page = 1;
+  while (page <= 20) {
+    var url = "https://api.github.com/repos/" + _GH_ORG + "/" + repo +
+      "/pulls?state=open&sort=updated&direction=desc&per_page=100&page=" + page;
+    var res = await _ghFetch(ctx, url, "GET", token);
+    if (res.status >= 300) {
+      throw new Error(repo + " listar PRs HTTP " + res.status + ": " +
+        String((res.body && (res.body.message || JSON.stringify(res.body))) || "").slice(0, 200));
+    }
+    var batch = Array.isArray(res.body) ? res.body : [];
+    if (!batch.length) break;
+    for (var i = 0; i < batch.length; i++) {
+      if (batch[i]) out.push(batch[i]);
+    }
+    if (batch.length < 100) break;
+    page++;
+  }
+  // Merged recentes (closed+merged): até 3 páginas — cobre Dev Finalizado sem
+  // varrer o histórico inteiro.
+  for (var cp = 1; cp <= 3; cp++) {
+    var curl = "https://api.github.com/repos/" + _GH_ORG + "/" + repo +
+      "/pulls?state=closed&sort=updated&direction=desc&per_page=50&page=" + cp;
+    var cres = await _ghFetch(ctx, curl, "GET", token);
+    if (cres.status >= 300) break;
+    var cbatch = Array.isArray(cres.body) ? cres.body : [];
+    if (!cbatch.length) break;
+    for (var j = 0; j < cbatch.length; j++) {
+      if (cbatch[j] && cbatch[j].merged_at) out.push(cbatch[j]);
+    }
+    if (cbatch.length < 50) break;
+  }
+  return out;
+}
+
+function _textoPr(pr) {
+  var head = pr && pr.head && pr.head.ref ? String(pr.head.ref) : "";
+  return [String(pr && pr.title || ""), String(pr && pr.body || ""), head].join("\\n");
+}
+
+function _issuesReferenciadas(texto) {
+  var nums = {};
+  var re = /(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s*:?\\s*#(\\d+)/gi;
+  var m;
+  while ((m = re.exec(texto))) {
+    var n = parseInt(m[1], 10);
+    if (n) nums[n] = 1;
+  }
+  return Object.keys(nums).map(function (k) { return parseInt(k, 10); });
+}
+
+function _devsReferenciados(texto) {
+  var nums = {};
+  var re = /\\bDEV-0*(\\d+)\\b/gi;
+  var m;
+  while ((m = re.exec(texto))) {
+    var n = parseInt(m[1], 10);
+    if (n) nums[n] = 1;
+  }
+  return Object.keys(nums).map(function (k) { return parseInt(k, 10); });
+}
+
+function _numDevDoCard(c) {
+  var raw = String(c.dev_ticket_number || c.devTicketNumber || c.ticket_number || "").trim();
+  var m = raw.match(/(\\d+)\\s*$/);
+  if (!m) return null;
+  var n = parseInt(m[1], 10);
+  return n && !isNaN(n) ? n : null;
+}
+
+function _repoCard(c) {
+  return String(c.github_repo || c.product || "").trim().toUpperCase();
+}
+
+function _chaveGh(repo, num) {
+  return String(repo || "").trim().toUpperCase() + "#" + String(num);
+}
+
+/** Maior = melhor candidato (open > draft > merged; empate = mais recente). */
+function _scorePr(pr) {
+  var draft = pr.draft === true ? 1 : 0;
+  var open = String(pr.state || "") === "open" ? 2 : 0;
+  var merged = pr.merged_at ? 1 : 0;
+  var base = open ? (10 - draft) : (merged ? 3 : 0);
+  var t = Date.parse(pr.updated_at || pr.merged_at || pr.created_at || "") || 0;
+  return base * 1e13 + t;
+}
+
+async function handler(ctx) {
+  var Ticket = ctx.models.Ticket;
+  var Log = ctx.models.ActivityLog;
+  if (!Ticket) return ctx.reply.status(500).send({ error: "Model Ticket missing" });
+
+  var eu = await _perfilDe(ctx);
+  if (!eu.servico && eu.nivel < _RANK.developer) {
+    return ctx.reply.status(403).send({ error: "Vincular PRs exige nível developer" });
+  }
+
+  var token = await _ghToken(ctx);
+  if (!token) {
+    return ctx.reply.status(500).send({
+      error: "AppSecret github_pat ausente — copie KEY_GITHUB da org",
+    });
+  }
+
+  var porIssue = {};
+  var porDev = {};
+  var candidatos = {};
+  try {
+    var todos = await Ticket.findMany({});
+    for (var ti = 0; ti < (todos || []).length; ti++) {
+      var t = todos[ti];
+      if (String(t.quadro || "") !== "dev") continue;
+      var ja = String(t.pull_request_url || "").trim();
+      if (ja) continue;
+      candidatos[t.id] = t;
+      var repoT = _repoCard(t);
+      var numT = t.github_issue_number;
+      if (repoT && _GH_REPOS[repoT] && numT != null && numT !== "") {
+        porIssue[_chaveGh(repoT, numT)] = t.id;
+      }
+      var dn = _numDevDoCard(t);
+      if (dn != null) {
+        if (!porDev[dn]) porDev[dn] = [];
+        porDev[dn].push(t.id);
+      }
+    }
+  } catch (eIdx) {
+    return ctx.reply.status(500).send({
+      error: "Falha ao indexar cards Dev: " + String(eIdx && eIdx.message || eIdx).slice(0, 200),
+    });
+  }
+
+  var repos = ["SGC", "PDV", "SGI"];
+  var melhor = {};
+  var scanned = 0;
+  var by_repo = {};
+  var errors = [];
+
+  for (var ri = 0; ri < repos.length; ri++) {
+    var repo = repos[ri];
+    by_repo[repo] = { linked: 0, skipped: 0, scanned: 0 };
+    var prs = [];
+    try {
+      prs = await _ghListarPrs(ctx, token, repo);
+    } catch (eList) {
+      errors.push({ repo: repo, error: String(eList && eList.message || eList).slice(0, 240) });
+      continue;
+    }
+
+    for (var pi = 0; pi < prs.length; pi++) {
+      var pr = prs[pi];
+      if (!pr || !pr.html_url) continue;
+      scanned++;
+      by_repo[repo].scanned++;
+      var texto = _textoPr(pr);
+      var ids = {};
+
+      var issues = _issuesReferenciadas(texto);
+      for (var ii = 0; ii < issues.length; ii++) {
+        var idIss = porIssue[_chaveGh(repo, issues[ii])];
+        if (idIss && candidatos[idIss]) ids[idIss] = 1;
+      }
+
+      var devs = _devsReferenciados(texto);
+      for (var di = 0; di < devs.length; di++) {
+        var lista = porDev[devs[di]] || [];
+        for (var li = 0; li < lista.length; li++) {
+          var idDev = lista[li];
+          var cardDev = candidatos[idDev];
+          if (!cardDev) continue;
+          var rCard = _repoCard(cardDev);
+          // Se o card já tem repo GitHub, só casa PR do mesmo repo.
+          if (rCard && _GH_REPOS[rCard] && rCard !== repo) continue;
+          ids[idDev] = 1;
+        }
+      }
+
+      var score = _scorePr(pr);
+      var idKeys = Object.keys(ids);
+      for (var ki = 0; ki < idKeys.length; ki++) {
+        var cid = idKeys[ki];
+        var prev = melhor[cid];
+        if (!prev || score > prev.score) {
+          melhor[cid] = { url: String(pr.html_url), score: score, repo: repo, number: pr.number };
+        }
+      }
+    }
+  }
+
+  var linked = 0;
+  var skipped = Object.keys(candidatos).length;
+  var now = new Date().toISOString();
+  var idsMelhor = Object.keys(melhor);
+
+  for (var ui = 0; ui < idsMelhor.length; ui++) {
+    var id = idsMelhor[ui];
+    var card = candidatos[id];
+    var hit = melhor[id];
+    if (!card || !hit || !hit.url) continue;
+    if (String(card.pull_request_url || "").trim()) continue;
+    try {
+      await Ticket.update(id, { pull_request_url: hit.url, updated_at: now });
+      linked++;
+      skipped--;
+      if (by_repo[hit.repo]) by_repo[hit.repo].linked++;
+      try {
+        if (Log) {
+          await Log.create({
+            ticket_id: id, user_id: eu.id,
+            action: "pull_request_linked",
+            details: {
+              from: null,
+              to: hit.url,
+              origem: "vincular_prs",
+              github_repo: hit.repo,
+              pull_request_number: hit.number || null,
+            },
+            created_at: now, visible_to_client: false,
+          });
+        }
+      } catch (eLog) {}
+    } catch (eUp) {
+      errors.push({
+        repo: hit.repo,
+        issue: hit.number,
+        error: String(eUp && eUp.message || eUp).slice(0, 240),
+      });
+    }
+  }
+
+  for (var rk = 0; rk < repos.length; rk++) {
+    var rr = repos[rk];
+    if (by_repo[rr]) by_repo[rr].skipped = Math.max(0, by_repo[rr].scanned - by_repo[rr].linked);
+  }
+
+  return ctx.reply.send({
+    success: true,
+    data: {
+      linked: linked,
+      skipped: skipped,
+      scanned: scanned,
+      by_repo: by_repo,
+      errors: errors.length ? errors : undefined,
+    },
+  });
+}
+module.exports = { handler };
+""" + GUARDA_SESSAO
+
 # ── Rota 3: a máquina de estados ─────────────────────────────────────────────
 MOVER = ("""// %s — POST /dev/tickets/:id/mover
 // Move soft (03/12/2026): status muda sem exigir campos; a UI lista pendências.
@@ -1474,6 +1738,7 @@ ROTAS = [
     ("POST", "/dev/tickets/:id/reestimar", REESTIMAR),
     ("POST", "/dev/tickets/:id/produto", PRODUTO),
     ("POST", "/dev/github/sincronizar", SINCRONIZAR),
+    ("POST", "/dev/github/vincular-prs", VINCULAR_PRS),
 ]
 
 

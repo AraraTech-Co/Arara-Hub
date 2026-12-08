@@ -10,10 +10,11 @@ Tracking mínimo Portal ↔ GitHub (sem espelhar colunas dos dois Kanbans):
 | Portal → GitHub | Card → **Aplicado no Cliente** | **Fecha** (`state_reason: completed`) + comentário |
 | Portal → GitHub | Card → **Descartado** | **Fecha** (`state_reason: not_planned`) + comentário com o motivo |
 | GitHub → Portal | Botão **Sincronização** (`POST /dev/github/sincronizar`) | Issues **abertas** → demandas internas no Kanban Dev |
+| GitHub → Portal | Botão **Vincular PRs** (`POST /dev/github/vincular-prs`) | PRs abertos/merged → `pull_request_url` nos cards **sem** link |
 
-Grava no card Dev: `github_repo`, `github_issue_*`, `github_sync_status`, e `product` (= repo).
+Grava no card Dev: `github_repo`, `github_issue_*`, `github_sync_status`, e `product` (= repo). Vincular PRs grava só `pull_request_url`.
 
-**Não** há Project do GitHub nem sync de colunas/status intermediários. **Não** há webhook — a sync inversa é sob demanda.
+**Não** há Project do GitHub nem sync de colunas/status intermediários. **Não** há webhook — a sync inversa é sob demanda. Vincular PRs **não** move o card de coluna.
 
 Se o GitHub falhar na escalação/fechamento, a ação no Portal **não** é revertida (card criado ou movido mesmo assim; `github_sync_status: "error"`).
 
@@ -21,7 +22,8 @@ Se o GitHub falhar na escalação/fechamento, a ação no Portal **não** é rev
 
 - **Kanban Dev / status (escalação, Nova demanda, sync):** só no Portal.
 - **Issue (escalação):** aberta na escalação; fechada em Aplicado no Cliente **ou** Descartado.
-- **Sync GitHub → Portal:** só Issues abertas; PRs ignorados; cards existentes não são atualizados.
+- **Sync GitHub → Portal (Issues):** só Issues abertas; PRs ignorados na sync de Issues; cards existentes não são atualizados.
+- **Vincular PRs:** só grava `pull_request_url`; não sobrescreve link manual; não altera status.
 
 ## Sync GitHub → Kanban Dev
 
@@ -35,6 +37,21 @@ Se o GitHub falhar na escalação/fechamento, a ação no Portal **não** é rev
 Idempotente: clicar de novo só cria o que faltava. Cards da escalação (já com vínculo) são `skipped`.
 
 UI: botão **Sincronização** no header do Kanban Dev (`kanbanDevApi.sincronizarGithub()`).
+
+## Vincular PRs → cards Dev
+
+`POST /dev/github/vincular-prs` (developer+):
+
+1. Lista PRs `state=open` (+ closed/merged recentes) em `AraraTech-Co/{SGC,PDV,SGI}`.
+2. Candidatos: cards `quadro=dev` **sem** `pull_request_url`.
+3. Match (nessa ordem de descoberta; um PR pode casar com um card):
+   - Body/título com `Fixes` / `Closes` / `Resolves #N` → card com a mesma Issue (`github_repo` + `github_issue_number`).
+   - Senão `DEV-#####` no título/corpo/branch → card com o mesmo número (`dev_ticket_number` / `ticket_number`); se o card já tem repo GitHub, só aceita PR desse repo.
+4. Vários PRs no mesmo card: prefere open (não-draft) > draft > merged; empate pelo mais recente.
+5. Grava só `pull_request_url` + ActivityLog `pull_request_linked`.
+6. Resposta: `{ linked, skipped, scanned, by_repo, errors? }`.
+
+UI: botão **Vincular PRs** no header (`kanbanDevApi.vincularPrs()`).
 
 ## Demandas internas / Projects (ex. 8PA)
 

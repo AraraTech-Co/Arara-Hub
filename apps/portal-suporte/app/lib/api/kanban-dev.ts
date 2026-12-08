@@ -89,6 +89,19 @@ export const kanbanDevApi = {
       errors?: { repo: string; issue?: number; error: string }[]
     }>>('/api/dev/github/sincronizar', {}),
 
+  /**
+   * PRs abertos/merged → `pull_request_url` nos cards Dev sem link (developer+).
+   * Match: Fixes/Closes #N na Issue do card, ou DEV-#####. Não sobrescreve manual.
+   */
+  vincularPrs: () =>
+    araraFetch.post<Ok<{
+      linked: number
+      skipped: number
+      scanned: number
+      by_repo: Record<string, { linked: number; skipped: number; scanned: number }>
+      errors?: { repo: string; issue?: number; error: string }[]
+    }>>('/api/dev/github/vincular-prs', {}),
+
   /** Atribui product + github_repo (SGC|PDV|SGI) no card Dev (developer+). */
   definirProduto: (id: string, product: DevProdutoAtribuivel) =>
     araraFetch.post<Ok<Record<string, unknown>>>(`/api/dev/tickets/${id}/produto`, { product }),

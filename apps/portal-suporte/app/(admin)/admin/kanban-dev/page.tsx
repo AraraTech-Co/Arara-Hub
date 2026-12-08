@@ -139,6 +139,7 @@ export default function KanbanDevPage() {
   const [pessoas, setPessoas] = useState<{ id: string; nome: string }[]>([])
   const [criando, setCriando] = useState(false)
   const [sincronizando, setSincronizando] = useState(false)
+  const [vinculandoPrs, setVinculandoPrs] = useState(false)
   const [arrastando, setArrastando] = useState<Card | null>(null)
   const [avisoDrag, setAvisoDrag] = useState('')
   // 6px de tolerância: sem isso todo clique nos botões do card vira arrasto.
@@ -197,6 +198,38 @@ export default function KanbanDevPage() {
       setSincronizando(false)
     }
   }, [sincronizando, carregar])
+
+  const vincularPrsGithub = useCallback(async () => {
+    if (vinculandoPrs) return
+    setVinculandoPrs(true)
+    setAvisoDrag('')
+    try {
+      const res = await kanbanDevApi.vincularPrs()
+      const data = res?.data
+      const linked = Number(data?.linked) || 0
+      const skipped = Number(data?.skipped) || 0
+      const scanned = Number(data?.scanned) || 0
+      const by = data?.by_repo || {}
+      const partesRepo = (['SGC', 'PDV', 'SGI'] as const)
+        .map((r) => {
+          const b = by[r]
+          if (!b) return null
+          return `${r}: +${b.linked || 0}/${b.scanned || 0}`
+        })
+        .filter(Boolean)
+      const errN = data?.errors?.length || 0
+      setAvisoDrag(
+        `PRs: ${linked} vinculados · ${skipped} sem match · ${scanned} PRs` +
+          (partesRepo.length ? ` (${partesRepo.join(', ')})` : '') +
+          (errN ? ` · ${errN} erro${errN > 1 ? 's' : ''}` : ''),
+      )
+      carregar()
+    } catch (err) {
+      setAvisoDrag(`Vincular PRs falhou: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setVinculandoPrs(false)
+    }
+  }, [vinculandoPrs, carregar])
   useEffect(() => {
     araraFetchIndicadores().then(setIndicadores).catch(() => {})
     arara.profiles()
@@ -493,11 +526,19 @@ export default function KanbanDevPage() {
               <>
                 <button
                   onClick={() => void sincronizarGithub()}
-                  disabled={sincronizando}
+                  disabled={sincronizando || vinculandoPrs}
                   title="Puxa Issues abertas de SGC/PDV/SGI e cria demandas internas faltantes"
                   className="rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted disabled:opacity-60"
                 >
                   {sincronizando ? 'Sincronizando…' : 'Sincronização'}
+                </button>
+                <button
+                  onClick={() => void vincularPrsGithub()}
+                  disabled={vinculandoPrs || sincronizando}
+                  title="Associa PRs abertos/merged aos cards sem link (via Issue ou DEV-#####)"
+                  className="rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted disabled:opacity-60"
+                >
+                  {vinculandoPrs ? 'Vinculando PRs…' : 'Vincular PRs'}
                 </button>
                 <button
                   onClick={() => setCriando(true)}
