@@ -1,12 +1,11 @@
 // =============================================================================
-// Cadastro de usuário do Gestão de Horas em três passos — espelha o
-// apps/portal-suporte/app/lib/api/membros.ts.
+// Cadastro de usuário do Gestão de Horas para quem JÁ tem login na Arara.
+// A conta nova nasce só no Portal de Suporte (Equipe → Membros); aqui não se cria conta.
 //
-//   1. conta na plataforma  — POST /v1/auth/register (201 = nova, 409 = já existe)
-//   2. perfil no Horas       — POST /v1/r/portal-horas/users (StaffProfile)
-//   3. acesso ao app         — POST /v1/apps/portal-horas/members (JWT do admin)
+//   1. perfil no Horas       — POST /v1/r/portal-horas/users (StaffProfile)
+//   2. acesso ao app         — POST /v1/apps/portal-horas/members (JWT do admin)
 //
-// Os três são idempotentes: se algo falhar no meio, clicar de novo completa.
+// Os dois são idempotentes: se algo falhar no meio, clicar de novo completa.
 // Usa só `fetch` + `localStorage` de propósito — assim a lib é testável com o
 // fetch interceptado, sem depender do bundler nem mudar o login (arara.ts).
 // =============================================================================
@@ -116,31 +115,11 @@ export async function cadastrarUsuario(dados, onStep) {
   const trocarSenha = !!dados.trocarSenha;
   const role = dados.role === 'admin' ? 'admin' : dados.role || 'user';
 
-  // ── passo 1: conta na plataforma (só quando o admin digitou uma senha) ──────
-  // Senha vazia = a tela não sabe se a conta existe; pula o registro e deixa o
-  // passo 2 responder sem_conta se precisar.
-  let contaCriada = false;
-  if (senha) {
-    onStep?.('Criando a conta…');
-    const reg = await fetch(`${ARARA_URL}/v1/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: senha, name: nome }),
-    }).catch(() => null);
-    if (!reg) throw new Error('Sem conexão com a plataforma ao criar a conta. Tente de novo.');
-    // A resposta traz o token da PESSOA NOVA — não é guardado (trocaria a sessão do admin).
-    contaCriada = reg.ok;
-    if (!reg.ok && reg.status !== 409) {
-      const b = await reg.json().catch(() => ({}));
-      throw new Error(`Não foi possível criar a conta: ${b.error || `HTTP ${reg.status}`}.`);
-    }
-  }
-
-  // ── passo 2: perfil no Horas ────────────────────────────────────────────────
+  // ── passo 1: perfil no Horas ────────────────────────────────────────────────
   onStep?.('Gravando o perfil…');
-  // A senha só vai ao servidor para REGRAVAR numa conta existente que o admin
-  // mandou trocar. Conta nova já teve a senha definida no registro.
-  const trocarNoServidor = !contaCriada && trocarSenha && !!senha;
+  // A senha só vai ao servidor para REGRAVAR a de uma conta existente, quando o
+  // admin marcou "trocar a senha".
+  const trocarNoServidor = trocarSenha && !!senha;
   const perfilBody = {
     email,
     fullName: nome,
@@ -183,7 +162,7 @@ export async function cadastrarUsuario(dados, onStep) {
     perfilExistia = true;
   } else if (resp.status === 409 && corpo.codigo === 'sem_conta') {
     const e = new Error(
-      'Essa pessoa ainda não tem login na Arara. Preencha a senha inicial (mín. 8) e clique de novo — nada foi gravado.',
+      'Essa pessoa ainda não tem login na Arara. Crie a conta no Portal de Suporte (Equipe → Membros) e depois clique de novo aqui — nada foi gravado.',
     );
     e.code = 'sem_conta';
     throw e;
@@ -197,7 +176,7 @@ export async function cadastrarUsuario(dados, onStep) {
   if (!userId)
     throw new Error('O servidor não devolveu o id da conta. Clique de novo — repetir é seguro.');
 
-  // ── passo 3: acesso ao app (só se ainda não for membro) ─────────────────────
+  // ── passo 2: acesso ao app (só se ainda não for membro) ─────────────────────
   onStep?.('Liberando o acesso…');
   const roleApp = role === 'admin' ? 'admin' : 'user';
   const jaMembro = await jaEhMembro(userId); // pode lançar MSG_403
@@ -234,21 +213,19 @@ export async function cadastrarUsuario(dados, onStep) {
     userId,
     email,
     role,
-    contaCriada,
     perfilExistia,
     jaEraMembro: jaMembro === true,
     acessoLiberado,
     // Senha de conta EXISTENTE aplicada por esta tela.
     senhaDefinida: trocarNoServidor,
     // Aviso obrigatório: senha digitada numa conta existente, mas caixa desmarcada.
-    senhaIgnorada: !contaCriada && !!senha && !trocarSenha,
+    senhaIgnorada: !!senha && !trocarSenha,
   };
 }
 
 /** Monta a mensagem de sucesso dizendo o que aconteceu em cada passo. */
 export function mensagemSucesso(r) {
   const partes = [
-    r.contaCriada ? 'Conta de login criada na Arara.' : 'A pessoa já tinha login na Arara.',
     r.perfilExistia
       ? 'Já havia perfil no Gestão de Horas (mantido como estava).'
       : 'Perfil criado no Gestão de Horas.',

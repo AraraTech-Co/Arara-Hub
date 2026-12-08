@@ -1,8 +1,11 @@
-// Testes da lib de cadastro em 3 passos — fetch interceptado, sem rede nem
+// Testes da lib de cadastro no Horas (perfil + acesso; conta nova só em Membros) — fetch interceptado, sem rede nem
 // bundler. node --test. ARARA_URL fica vazio fora do Vite, então as URLs são
 // relativas (/v1/...); o roteador do mock casa por substring.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cadastrarUsuario, mensagemSucesso } from './cadastro-usuario.js';
 
 function instalarLocalStorage(inicial = {}) {
@@ -40,32 +43,27 @@ const base = {
   canLogProject: true,
 };
 
-test('conta nova: cria conta, grava perfil, libera acesso (sem reenviar senha no passo 2)', async () => {
+const semCadastroNaPlataforma = (chamadas) =>
+  assert.equal(chamadas.filter((c) => c.url.includes('/v1/auth/register')).length, 0, 'não chama /v1/auth/register');
+
+test('senha preenchida + conta inexistente: não cria conta e aponta o Portal de Suporte', async () => {
   instalarLocalStorage({ token: 'JWT' });
   const chamadas = instalarFetch((req) => {
     if (req.url.includes('/v1/auth/register')) return resposta(201, { token: 'da-pessoa-nova' });
-    if (req.url.includes('/v1/r/portal-horas/users')) return resposta(201, { user_id: 'u1' });
-    if (req.url.includes('/members') && req.method === 'GET') return resposta(200, { members: [] });
-    if (req.url.includes('/members') && req.method === 'POST') return resposta(200, { ok: true });
+    if (req.url.includes('/v1/r/portal-horas/users')) return resposta(409, { codigo: 'sem_conta', error: 'x' });
     throw new Error('rota inesperada ' + req.method + ' ' + req.url);
   });
-  const r = await cadastrarUsuario({ ...base, email: 'novo@arara-tech.com', senha: 'segredo123' });
-  assert.equal(r.contaCriada, true);
-  assert.equal(r.perfilExistia, false);
-  assert.equal(r.acessoLiberado, true);
-  assert.equal(r.senhaDefinida, false);
-  assert.equal(r.senhaIgnorada, false);
-  // passo 2 não reenvia a senha de conta nova
-  const perfil = chamadas.find((c) => c.url.includes('/users'));
-  const corpo = JSON.parse(perfil.body);
-  assert.equal(corpo.trocar_senha, false);
-  assert.equal(corpo.password, undefined);
+  await assert.rejects(
+    cadastrarUsuario({ ...base, email: 'novo@arara-tech.com', senha: 'segredo123' }),
+    /Crie a conta no Portal de Suporte \(Equipe → Membros\)/,
+  );
+  semCadastroNaPlataforma(chamadas);
+  assert.equal(chamadas.filter((c) => c.method === 'POST' && c.url.includes('/members')).length, 0);
 });
 
 test('conta existente + senha + caixa DESMARCADA: senha não é aplicada e o aviso é obrigatório', async () => {
   instalarLocalStorage({ token: 'JWT' });
   const chamadas = instalarFetch((req) => {
-    if (req.url.includes('/v1/auth/register')) return resposta(409, { error: 'exists' });
     if (req.url.includes('/v1/r/portal-horas/users')) return resposta(201, { user_id: 'u2' });
     if (req.url.includes('/members') && req.method === 'GET') return resposta(200, { members: [] });
     if (req.url.includes('/members') && req.method === 'POST') return resposta(200, { ok: true });
@@ -77,7 +75,7 @@ test('conta existente + senha + caixa DESMARCADA: senha não é aplicada e o avi
     senha: 'digitada123',
     trocarSenha: false,
   });
-  assert.equal(r.contaCriada, false);
+  semCadastroNaPlataforma(chamadas);
   assert.equal(r.senhaDefinida, false);
   assert.equal(r.senhaIgnorada, true);
   const corpo = JSON.parse(chamadas.find((c) => c.url.includes('/users')).body);
@@ -89,7 +87,6 @@ test('conta existente + senha + caixa DESMARCADA: senha não é aplicada e o avi
 test('conta existente + caixa MARCADA: grava a nova senha no passo 2', async () => {
   instalarLocalStorage({ token: 'JWT' });
   const chamadas = instalarFetch((req) => {
-    if (req.url.includes('/v1/auth/register')) return resposta(409, { error: 'exists' });
     if (req.url.includes('/v1/r/portal-horas/users')) return resposta(201, { user_id: 'u2b' });
     if (req.url.includes('/members') && req.method === 'GET') return resposta(200, { members: [] });
     if (req.url.includes('/members') && req.method === 'POST') return resposta(200, { ok: true });
@@ -101,6 +98,7 @@ test('conta existente + caixa MARCADA: grava a nova senha no passo 2', async () 
     senha: 'novasenha123',
     trocarSenha: true,
   });
+  semCadastroNaPlataforma(chamadas);
   assert.equal(r.senhaDefinida, true);
   assert.equal(r.senhaIgnorada, false);
   const corpo = JSON.parse(chamadas.find((c) => c.url.includes('/users')).body);
@@ -123,7 +121,7 @@ test('já é membro: NÃO faz POST em /members', async () => {
   assert.equal(chamadas.filter((c) => c.url.includes('/members') && c.method === 'POST').length, 0);
 });
 
-test('senha vazia + conta inexistente → mensagem para preencher a senha (nada gravado)', async () => {
+test('senha vazia + conta inexistente → aponta o Portal de Suporte (nada gravado)', async () => {
   instalarLocalStorage({ token: 'JWT' });
   instalarFetch((req) => {
     if (req.url.includes('/v1/r/portal-horas/users')) return resposta(409, { codigo: 'sem_conta', error: 'x' });
@@ -131,7 +129,7 @@ test('senha vazia + conta inexistente → mensagem para preencher a senha (nada 
   });
   await assert.rejects(
     cadastrarUsuario({ ...base, email: 'ninguem@arara-tech.com', senha: '' }),
-    /Preencha a senha inicial/,
+    /Crie a conta no Portal de Suporte \(Equipe → Membros\)/,
   );
 });
 
@@ -179,4 +177,40 @@ test('GET /members falhou (500): não faz POST e para com aviso de que não deu 
     /não deu para conferir/,
   );
   assert.equal(chamadas.filter((c) => c.url.includes('/members') && c.method === 'POST').length, 0);
+});
+
+test('mensagem de sucesso não fala em conta criada', () => {
+  const m = mensagemSucesso({ perfilExistia: false, jaEraMembro: false, acessoLiberado: true, senhaDefinida: false, senhaIgnorada: false });
+  assert.doesNotMatch(m, /Conta de login criada/);
+  assert.match(m, /Perfil criado no Gestão de Horas\./);
+});
+
+// Leitura do código-fonte SEM comentários: o comentário que explica a mudança traz as palavras procuradas.
+const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const semComentarios = (t) =>
+  t.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+function arquivos(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) return arquivos(p);
+    return /\.(js|jsx|ts|tsx|mjs)$/.test(e.name) && !/\.test\./.test(e.name) ? [p] : [];
+  });
+}
+
+test('nenhum arquivo do Horas chama /v1/auth/register', () => {
+  const todos = arquivos(SRC);
+  assert.ok(todos.length > 20, `varreu ${todos.length} arquivos`);
+  const chamam = todos.filter((f) => semComentarios(fs.readFileSync(f, 'utf8')).includes('/v1/auth/register'));
+  assert.deepEqual(chamam.map((f) => path.relative(SRC, f)), []);
+});
+
+test('a tela de usuários continua cadastrando e aponta o Portal de Suporte', () => {
+  const tela = semComentarios(fs.readFileSync(path.join(SRC, 'pages/Users.jsx'), 'utf8'));
+  assert.ok(tela.includes('await cadastrarUsuario(dados)'), 'o botão continua chamando o cadastro');
+  assert.ok(tela.includes("t('users.newUserCta'"), 'o botão Novo usuário continua');
+  assert.ok(tela.includes('crie a pessoa no Portal de Suporte (Equipe → Membros)'), 'texto padrão aponta Membros');
+  for (const idioma of ['pt-BR', 'en']) {
+    const d = JSON.parse(fs.readFileSync(path.join(SRC, `i18n/locales/${idioma}.json`), 'utf8'));
+    assert.match(d.users.passwordHelp, /(Portal de Suporte \(Equipe → Membros\))|(Support Portal \(Team → Members\))/, `${idioma}: passwordHelp aponta Membros`);
+  }
 });
