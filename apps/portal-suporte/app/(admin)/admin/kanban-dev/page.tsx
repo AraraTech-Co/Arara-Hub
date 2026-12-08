@@ -58,6 +58,8 @@ type Card = {
   categorias?: string[] | null
   company_name?: string | null
   origem_ticket_id?: string | null
+  /** Número do chamado de suporte que gerou o card (escalação). */
+  origem_ticket_number?: string | null
   migrado?: boolean
   version?: string | null
   previsao_entrega?: string | null
@@ -78,6 +80,7 @@ type Card = {
   motivo_pausa?: string | null
   declaracoes?: { etapa: string; texto: string; autor?: string | null; em?: string }[]
   reprovacoes?: (Reprovacao & { autor?: string | null; em?: string })[]
+  /** @deprecated preferir origem_ticket_number */
   origem_numero?: string | null
   /** Chamado de origem, resolvido pelo servidor na leitura (onda 5). */
   origem?: {
@@ -122,6 +125,7 @@ export default function KanbanDevPage() {
   // developer+ porque é a lista de quem pode assumir o desenvolvimento.
   const [pessoas, setPessoas] = useState<{ id: string; nome: string }[]>([])
   const [criando, setCriando] = useState(false)
+  const [sincronizando, setSincronizando] = useState(false)
   const [arrastando, setArrastando] = useState<Card | null>(null)
   const [avisoDrag, setAvisoDrag] = useState('')
   // 6px de tolerância: sem isso todo clique nos botões do card vira arrasto.
@@ -148,6 +152,38 @@ export default function KanbanDevPage() {
       .finally(() => setCarregando(false))
   }, [verArquivados])
   useEffect(() => { carregar() }, [carregar])
+
+  const sincronizarGithub = useCallback(async () => {
+    if (sincronizando) return
+    setSincronizando(true)
+    setAvisoDrag('')
+    try {
+      const res = await kanbanDevApi.sincronizarGithub()
+      const data = res?.data
+      const created = Number(data?.created) || 0
+      const skipped = Number(data?.skipped) || 0
+      const scanned = Number(data?.scanned) || 0
+      const by = data?.by_repo || {}
+      const partesRepo = (['SGC', 'PDV', 'SGI'] as const)
+        .map((r) => {
+          const b = by[r]
+          if (!b) return null
+          return `${r}: +${b.created || 0}/${b.scanned || 0}`
+        })
+        .filter(Boolean)
+      const errN = data?.errors?.length || 0
+      setAvisoDrag(
+        `GitHub: ${created} criadas · ${skipped} já existiam · ${scanned} Issues` +
+          (partesRepo.length ? ` (${partesRepo.join(', ')})` : '') +
+          (errN ? ` · ${errN} erro${errN > 1 ? 's' : ''}` : ''),
+      )
+      carregar()
+    } catch (err) {
+      setAvisoDrag(`Sincronização GitHub falhou: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setSincronizando(false)
+    }
+  }, [sincronizando, carregar])
   useEffect(() => {
     araraFetchIndicadores().then(setIndicadores).catch(() => {})
     arara.profiles()
@@ -349,12 +385,22 @@ export default function KanbanDevPage() {
               </button>
             )}
             {podeMover && (
-              <button
-                onClick={() => setCriando(true)}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-              >
-                Nova demanda
-              </button>
+              <>
+                <button
+                  onClick={() => void sincronizarGithub()}
+                  disabled={sincronizando}
+                  title="Puxa Issues abertas de SGC/PDV/SGI e cria demandas internas faltantes"
+                  className="rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted disabled:opacity-60"
+                >
+                  {sincronizando ? 'Sincronizando…' : 'Sincronização'}
+                </button>
+                <button
+                  onClick={() => setCriando(true)}
+                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+                >
+                  Nova demanda
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -510,6 +556,7 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar }: {
   const reestimavel = !!onReestimar && podeReestimar(card)
   const pendencias = pendenciasDoCard(card)
   const avisoPendencias = pendencias.map((p) => p.label).join('\n')
+  const numeroOrigem = String(card.origem_ticket_number || card.origem_numero || '').trim()
   return (
     <div
       onClick={onAbrir ? () => onAbrir(card) : undefined}
@@ -517,6 +564,24 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar }: {
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5">
           <span className="font-mono text-xs font-semibold text-muted-foreground">{numeroDev(card.ticket_number, card.dev_ticket_number ?? card.devTicketNumber)}</span>
+          {numeroOrigem ? (
+            <>
+              <span className="text-muted-foreground/50" aria-hidden>·</span>
+              {card.origem_ticket_id ? (
+                <a
+                  href={`/admin/tickets/view/?id=${encodeURIComponent(card.origem_ticket_id)}`}
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="font-mono text-xs font-semibold text-muted-foreground hover:text-primary hover:underline"
+                  title={`Chamado de origem ${numeroOrigem}`}
+                >
+                  {numeroOrigem}
+                </a>
+              ) : (
+                <span className="font-mono text-xs font-semibold text-muted-foreground" title={`Chamado de origem ${numeroOrigem}`}>{numeroOrigem}</span>
+              )}
+            </>
+          ) : null}
           {pendencias.length > 0 && (
             <button
               type="button"
@@ -542,7 +607,7 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar }: {
         {marcador && <span className={`rounded px-1.5 py-0.5 font-medium ${marcador.classe}`}>{marcador.texto}</span>}
         {card.migrado && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-600 dark:text-amber-400">migrado</span>}
         {card.origem_ticket_id
-          ? <span>de chamado</span>
+          ? (numeroOrigem ? null : <span>de chamado</span>)
           : <span className="rounded bg-muted px-1.5 py-0.5">interna</span>}
         {card.github_issue_url && (
           <a href={card.github_issue_url} target="_blank" rel="noreferrer"
@@ -957,17 +1022,6 @@ function PainelDetalhe({ card: cardProp, devs, onFechar, onAtualizado, onReestim
     setLinkEdit(cardProp.pull_request_url || '')
     setLinkSalvo(cardProp.pull_request_url || '')
   }, [cardProp.id, cardProp.pull_request_url])
-  const salvarLink = async () => {
-    setSalvandoLink(true)
-    try {
-      await araraFetch.put(`/api/tickets/${card.id}`, { pull_request_url: linkEdit.trim() || null })
-      setLinkSalvo(linkEdit.trim())
-      setCard((c) => ({ ...c, pull_request_url: linkEdit.trim() || null }))
-      onAtualizado()
-    } finally {
-      setSalvandoLink(false)
-    }
-  }
 
   const [responsavelAtual, setResponsavelAtual] = useState(cardProp.assignee?.id || '')
   const [salvandoResp, setSalvandoResp] = useState(false)
@@ -1008,10 +1062,24 @@ function PainelDetalhe({ card: cardProp, devs, onFechar, onAtualizado, onReestim
       const data = (r.data || {}) as Partial<Card>
       setCard((c) => ({ ...c, ...patchLocal, ...data, status: c.status }))
       onAtualizado()
+      return true
     } catch (e) {
       setErroPend(e instanceof Error ? e.message : String(e))
+      return false
     } finally {
       setSalvandoPend(null)
+    }
+  }
+
+  // PUT /tickets/:id não aceita pull_request_url (allowlist). Via mover soft.
+  const salvarLink = async () => {
+    const url = linkEdit.trim()
+    setSalvandoLink(true)
+    try {
+      const ok = await completar({ pull_request_url: url || '' }, { pull_request_url: url || null })
+      if (ok) setLinkSalvo(url)
+    } finally {
+      setSalvandoLink(false)
     }
   }
 
@@ -1084,6 +1152,7 @@ function PainelDetalhe({ card: cardProp, devs, onFechar, onAtualizado, onReestim
   }, [card.id, card.description])
 
   const textoDescricao = descricaoCompleta ?? card.description ?? ''
+  const numeroOrigem = String(card.origem_ticket_number || card.origem_numero || '').trim()
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onFechar}>
@@ -1091,8 +1160,24 @@ function PainelDetalhe({ card: cardProp, devs, onFechar, onAtualizado, onReestim
         onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-sm font-semibold text-muted-foreground">{numeroDev(card.ticket_number, card.dev_ticket_number ?? card.devTicketNumber)}</span>
+              {numeroOrigem ? (
+                <>
+                  <span className="text-muted-foreground/50" aria-hidden>·</span>
+                  {card.origem_ticket_id ? (
+                    <a
+                      href={`/admin/tickets/view/?id=${encodeURIComponent(card.origem_ticket_id)}`}
+                      className="font-mono text-sm font-semibold text-muted-foreground hover:text-primary hover:underline"
+                      title="Chamado de origem"
+                    >
+                      {numeroOrigem}
+                    </a>
+                  ) : (
+                    <span className="font-mono text-sm font-semibold text-muted-foreground">{numeroOrigem}</span>
+                  )}
+                </>
+              ) : null}
               <span className="rounded bg-muted px-2 py-0.5 text-xs">{DEV_LABELS[card.status]}</span>
               {card.migrado && <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400">migrado</span>}
             </div>
@@ -1510,7 +1595,7 @@ function PainelDetalhe({ card: cardProp, devs, onFechar, onAtualizado, onReestim
             comments={comentariosCard}
             currentUserId={String(usuarioPainel?.id || '')}
             onChanged={carregarComentarios}
-            copiaOrigem={card.origem_ticket_id ? { numero: card.origem_numero || card.ticket_number || '' } : null}
+            copiaOrigem={card.origem_ticket_id ? { numero: card.origem_ticket_number || card.origem_numero || '' } : null}
           />
         </div>
 

@@ -24,6 +24,12 @@
 #                                             como interna e fora dos
 #                                             indicadores de atendimento.
 #
+#   POST /dev/github/sincronizar    developer+  puxa Issues abertas SGC/PDV/SGI
+#                                             e cria demandas internas faltantes.
+#                                             Idempotente: github_repo +
+#                                             github_issue_number. Não atualiza
+#                                             cards existentes. Sem webhook.
+#
 #   POST /dev/tickets/:id/reestimar developer+  card não-ASAP com previsão
 #                                             vencida: novo esforço (½/1/2
 #                                             sprints) + motivo do atraso.
@@ -832,6 +838,178 @@ async function handler(ctx) {
 module.exports = { handler };
 """
 
+# ── Rota: sync GitHub Issues → demandas internas ─────────────────────────────
+SINCRONIZAR = ("""// %s — POST /dev/github/sincronizar
+// Issues abertas em SGC/PDV/SGI → card Dev interno se ainda não houver vínculo.
+// Idempotente por github_repo + github_issue_number. Não atualiza existentes.
+""" % MARCA) + ALOCADOR_DEV + GITHUB_ESPELHO + GUARDA + """
+async function _ghListarIssuesAbertas(ctx, token, repo) {
+  var out = [];
+  var page = 1;
+  while (page <= 30) {
+    var url = "https://api.github.com/repos/" + _GH_ORG + "/" + repo +
+      "/issues?state=open&per_page=100&page=" + page;
+    var res = await _ghFetch(ctx, url, "GET", token);
+    if (res.status >= 300) {
+      throw new Error(repo + " listar Issues HTTP " + res.status + ": " +
+        String((res.body && (res.body.message || JSON.stringify(res.body))) || "").slice(0, 200));
+    }
+    var batch = Array.isArray(res.body) ? res.body : [];
+    if (!batch.length) break;
+    for (var i = 0; i < batch.length; i++) {
+      if (batch[i] && batch[i].pull_request) continue;
+      out.push(batch[i]);
+    }
+    if (batch.length < 100) break;
+    page++;
+  }
+  return out;
+}
+
+function _chaveGh(repo, num) {
+  return String(repo || "").trim().toUpperCase() + "#" + String(num);
+}
+
+async function handler(ctx) {
+  var Ticket = ctx.models.Ticket;
+  var Seq = ctx.models.TicketSequence;
+  var Log = ctx.models.ActivityLog;
+  if (!Ticket) return ctx.reply.status(500).send({ error: "Model Ticket missing" });
+
+  var eu = await _perfilDe(ctx);
+  if (!eu.servico && eu.nivel < _RANK.developer) {
+    return ctx.reply.status(403).send({ error: "Sincronizar Issues exige nível developer" });
+  }
+
+  var token = await _ghToken(ctx);
+  if (!token) {
+    return ctx.reply.status(500).send({
+      error: "AppSecret github_pat ausente — copie KEY_GITHUB da org",
+    });
+  }
+
+  var repos = ["SGC", "PDV", "SGI"];
+  var existentes = {};
+  try {
+    var todos = await Ticket.findMany({});
+    for (var ti = 0; ti < (todos || []).length; ti++) {
+      var t = todos[ti];
+      if (String(t.quadro || "") !== "dev") continue;
+      var repoT = String(t.github_repo || "").trim().toUpperCase();
+      var numT = t.github_issue_number;
+      if (!repoT || numT == null || numT === "") continue;
+      existentes[_chaveGh(repoT, numT)] = t.id;
+    }
+  } catch (eIdx) {
+    return ctx.reply.status(500).send({
+      error: "Falha ao indexar cards Dev: " + String(eIdx && eIdx.message || eIdx).slice(0, 200),
+    });
+  }
+
+  var created = 0;
+  var skipped = 0;
+  var scanned = 0;
+  var by_repo = {};
+  var errors = [];
+  var now = new Date().toISOString();
+
+  for (var ri = 0; ri < repos.length; ri++) {
+    var repo = repos[ri];
+    by_repo[repo] = { created: 0, skipped: 0, scanned: 0 };
+    var issues = [];
+    try {
+      issues = await _ghListarIssuesAbertas(ctx, token, repo);
+    } catch (eList) {
+      errors.push({ repo: repo, error: String(eList && eList.message || eList).slice(0, 240) });
+      continue;
+    }
+
+    for (var ii = 0; ii < issues.length; ii++) {
+      var issue = issues[ii];
+      var num = issue && issue.number;
+      if (num == null) continue;
+      scanned++;
+      by_repo[repo].scanned++;
+      var chave = _chaveGh(repo, num);
+      if (existentes[chave]) {
+        skipped++;
+        by_repo[repo].skipped++;
+        continue;
+      }
+
+      try {
+        var numeroDev = await alocarNumeroDev(Ticket, Seq);
+        var titulo = String(issue.title || ("Issue #" + num)).trim();
+        if (titulo.length > 240) titulo = titulo.slice(0, 237) + "...";
+        var corpo = issue.body != null ? String(issue.body) : "";
+        var card = await Ticket.create({
+          ticket_number: numeroDev,
+          dev_ticket_number: numeroDev,
+          quadro: "dev",
+          status: "no_status",
+          origem_ticket_id: null,
+          title: titulo,
+          description: corpo,
+          category: "desenvolvimento",
+          categorias: ["desenvolvimento"],
+          priority: "medium",
+          product: repo,
+          github_repo: repo,
+          github_issue_number: num,
+          github_issue_node_id: issue.node_id || null,
+          github_issue_url: issue.html_url || null,
+          github_sync_status: "ok",
+          github_sync_error: null,
+          source: "github_sync",
+          user_id: eu.id || null,
+          is_public: false,
+          position: 0,
+          created_at: now,
+          updated_at: now,
+        });
+        existentes[chave] = card.id;
+        created++;
+        by_repo[repo].created++;
+        try {
+          if (Log) {
+            await Log.create({
+              ticket_id: card.id, user_id: eu.id,
+              action: "ticket_created",
+              details: {
+                dev_ticket_number: numeroDev,
+                origem: "github_sync",
+                github_repo: repo,
+                github_issue_number: num,
+                github_issue_url: issue.html_url || null,
+              },
+              created_at: now, visible_to_client: false,
+            });
+          }
+        } catch (eLog) {}
+      } catch (eCreate) {
+        errors.push({
+          repo: repo,
+          issue: num,
+          error: String(eCreate && eCreate.message || eCreate).slice(0, 240),
+        });
+      }
+    }
+  }
+
+  return ctx.reply.send({
+    success: true,
+    data: {
+      created: created,
+      skipped: skipped,
+      scanned: scanned,
+      by_repo: by_repo,
+      errors: errors.length ? errors : undefined,
+    },
+  });
+}
+module.exports = { handler };
+""" + GUARDA_SESSAO
+
 # ── Rota 3: a máquina de estados ─────────────────────────────────────────────
 MOVER = ("""// %s — POST /dev/tickets/:id/mover
 // Move soft (03/12/2026): status muda sem exigir campos; a UI lista pendências.
@@ -1234,6 +1412,7 @@ ROTAS = [
     ("POST", "/dev/tickets", CRIAR),
     ("POST", "/dev/tickets/:id/mover", MOVER),
     ("POST", "/dev/tickets/:id/reestimar", REESTIMAR),
+    ("POST", "/dev/github/sincronizar", SINCRONIZAR),
 ]
 
 

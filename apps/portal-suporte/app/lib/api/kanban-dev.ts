@@ -76,6 +76,19 @@ export const kanbanDevApi = {
   }) => araraFetch.post<Ok<Record<string, unknown>>>('/api/dev/tickets', body),
 
   /**
+   * Issues abertas SGC/PDV/SGI → demandas internas faltantes (developer+).
+   * Idempotente por github_repo + github_issue_number; não atualiza existentes.
+   */
+  sincronizarGithub: () =>
+    araraFetch.post<Ok<{
+      created: number
+      skipped: number
+      scanned: number
+      by_repo: Record<string, { created: number; skipped: number; scanned: number }>
+      errors?: { repo: string; issue?: number; error: string }[]
+    }>>('/api/dev/github/sincronizar', {}),
+
+  /**
    * Máquina de estados (move soft): só `status` basta. Campos extras são
    * opcionais — gravam se vierem; faltantes viram "!" no card, não 400.
    * Com o mesmo status, aplica só os campos (completar pendências no painel).
