@@ -36,8 +36,10 @@
 #                                             Recalcula previsao_entrega (sexta
 #                                             12:00) sem mudar status.
 #
-#   POST /dev/tickets/:id/produto   developer+  atribui product + github_repo
-#                                             ∈ {SGC,PDV,SGI} (filtro / drop).
+#   POST /dev/tickets/:id/produto   developer+  atribui product ∈
+#                                             {SGC,PDV,SGI,Geral}. Em SGC/PDV/SGI
+#                                             também alinha github_repo; Geral
+#                                             só grava product (não é repo).
 #
 #   POST /dev/tickets/:id/mover     developer+  a máquina de estados do quadro
 #                                             Dev. Move é SOFT (03/12/2026):
@@ -791,6 +793,7 @@ async function handler(ctx) {
     categorias: tipos,
     priority: body.priority || "medium",
     module: body.module || null,
+    product: "Geral",
     source: "dev_interno",
     user_id: eu.id || null,
     assigned_to: body.assigned_to || null,
@@ -1410,11 +1413,12 @@ async function handler(ctx) {
 }
 """ + GUARDA_SESSAO
 
-# ── Rota: atribuir produto (SGC|PDV|SGI) ─────────────────────────────────────
+# ── Rota: atribuir produto (SGC|PDV|SGI|Geral) ───────────────────────────────
 PRODUTO = ("""// %s — POST /dev/tickets/:id/produto
-// Atribui product + github_repo (SGC|PDV|SGI). Usado pelo filtro / drop no quadro.
+// Atribui product (SGC|PDV|SGI|Geral). Repos reais também alinham github_repo.
 """ % MARCA) + GUARDA + """
-var _PRODUTOS = { SGC: 1, PDV: 1, SGI: 1 };
+var _PRODUTOS = { SGC: "SGC", PDV: "PDV", SGI: "SGI", GERAL: "Geral" };
+var _PRODUTOS_GH = { SGC: 1, PDV: 1, SGI: 1 };
 
 async function handler(ctx) {
   var Ticket = ctx.models.Ticket;
@@ -1434,18 +1438,18 @@ async function handler(ctx) {
   }
 
   var body = ctx.body || {};
-  var produto = String(body.product || body.produto || body.github_repo || "").trim().toUpperCase();
-  if (!_PRODUTOS[produto]) {
-    return ctx.reply.status(400).send({ error: "Escolha o produto: SGC, PDV ou SGI" });
+  var chave = String(body.product || body.produto || body.github_repo || "").trim().toUpperCase();
+  var produto = _PRODUTOS[chave];
+  if (!produto) {
+    return ctx.reply.status(400).send({ error: "Escolha o produto: SGC, PDV, SGI ou Geral" });
   }
 
   var now = new Date().toISOString();
-  var de = String(card.product || card.github_repo || "").trim().toUpperCase() || null;
-  var row = await Ticket.update(id, {
-    product: produto,
-    github_repo: produto,
-    updated_at: now,
-  });
+  var de = String(card.product || card.github_repo || "").trim() || null;
+  var patch = { product: produto, updated_at: now };
+  // Geral não é repo GitHub — não sobrescreve github_repo com um valor inválido.
+  if (_PRODUTOS_GH[produto]) patch.github_repo = produto;
+  var row = await Ticket.update(id, patch);
 
   try {
     if (Log) {

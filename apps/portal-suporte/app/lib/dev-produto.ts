@@ -1,5 +1,5 @@
 // =============================================================================
-// Produto do Kanban Dev — SGC / PDV / SGI (e NONE sem categoria).
+// Produto do Kanban Dev — SGC / PDV / SGI / Geral (e NONE sem categoria).
 // Constantes centralizadas para filtro, UI e atribuição por arraste.
 // =============================================================================
 
@@ -7,16 +7,26 @@ export const DevProduto = {
   SGC: 'SGC',
   PDV: 'PDV',
   SGI: 'SGI',
+  GERAL: 'Geral',
   NONE: 'NONE',
 } as const
 
 export type DevProdutoId = (typeof DevProduto)[keyof typeof DevProduto]
 
 /** Produtos atribuíveis (sem NONE). */
-export const DEV_PRODUTOS = [DevProduto.SGC, DevProduto.PDV, DevProduto.SGI] as const
+export const DEV_PRODUTOS = [
+  DevProduto.SGC,
+  DevProduto.PDV,
+  DevProduto.SGI,
+  DevProduto.GERAL,
+] as const
 export type DevProdutoAtribuivel = (typeof DEV_PRODUTOS)[number]
 
 export const DEV_PRODUTOS_PADRAO: DevProdutoAtribuivel[] = [...DEV_PRODUTOS]
+
+/** Repos GitHub reais — Geral não é repo. */
+export const DEV_PRODUTOS_GITHUB = [DevProduto.SGC, DevProduto.PDV, DevProduto.SGI] as const
+export type DevProdutoGithub = (typeof DEV_PRODUTOS_GITHUB)[number]
 
 /** Cores dos botões de filtro (Tailwind-friendly classes). */
 export const DEV_PRODUTO_COR: Record<
@@ -38,9 +48,20 @@ export const DEV_PRODUTO_COR: Record<
     desmarcado: 'bg-transparent text-green-600 border-green-600 hover:bg-green-600/10',
     dropAtivo: 'ring-2 ring-green-500 ring-offset-2',
   },
+  Geral: {
+    selecionado: 'bg-zinc-500 text-white border-zinc-500',
+    desmarcado: 'bg-transparent text-zinc-500 border-zinc-500 hover:bg-zinc-500/10',
+    dropAtivo: 'ring-2 ring-zinc-400 ring-offset-2',
+  },
 }
 
-const PRODUTOS_SET = new Set<string>(DEV_PRODUTOS)
+/** Uppercase → valor canônico. */
+const POR_CHAVE: Record<string, DevProdutoAtribuivel> = {
+  SGC: DevProduto.SGC,
+  PDV: DevProduto.PDV,
+  SGI: DevProduto.SGI,
+  GERAL: DevProduto.GERAL,
+}
 
 export type CardComProduto = {
   product?: string | null
@@ -50,8 +71,7 @@ export type CardComProduto = {
 /** Prefere `product`, cai em `github_repo`; inválido/vazio → NONE. */
 export function produtoDoCard(card: CardComProduto): DevProdutoId {
   const cru = String(card.product || card.github_repo || '').trim().toUpperCase()
-  if (PRODUTOS_SET.has(cru)) return cru as DevProdutoAtribuivel
-  return DevProduto.NONE
+  return POR_CHAVE[cru] || DevProduto.NONE
 }
 
 /**
@@ -68,7 +88,12 @@ export function cardPassaFiltroProduto(
 }
 
 export function isDevProdutoAtribuivel(v: string): v is DevProdutoAtribuivel {
-  return PRODUTOS_SET.has(String(v || '').trim().toUpperCase())
+  return !!POR_CHAVE[String(v || '').trim().toUpperCase()]
+}
+
+export function isDevProdutoGithub(v: string): v is DevProdutoGithub {
+  const u = String(v || '').trim().toUpperCase()
+  return u === 'SGC' || u === 'PDV' || u === 'SGI'
 }
 
 /** Id droppable dos botões de produto no DndContext. */
@@ -79,16 +104,16 @@ export function droppableProdutoId(p: DevProdutoAtribuivel): string {
 export function produtoDoDroppableId(overId: string): DevProdutoAtribuivel | null {
   if (!overId.startsWith('produto:')) return null
   const p = overId.slice('produto:'.length)
-  return isDevProdutoAtribuivel(p) ? (p as DevProdutoAtribuivel) : null
+  return isDevProdutoAtribuivel(p) ? POR_CHAVE[p.trim().toUpperCase()] : null
 }
 
 // ── URL ──────────────────────────────────────────────────────────────────────
 const CHAVE = 'produto'
 
 /**
- * Ausente → default (os 3).
+ * Ausente → default (todos).
  * `produto=NONE` (único) → seleção vazia (só sem categoria).
- * `produto=SGC&produto=PDV` → esses.
+ * `produto=SGC&produto=Geral` → esses.
  */
 export function produtosDaUrl(search: string): DevProdutoAtribuivel[] | null {
   const p = new URLSearchParams(search)
@@ -97,7 +122,8 @@ export function produtosDaUrl(search: string): DevProdutoAtribuivel[] | null {
   if (vals.length === 1 && vals[0] === DevProduto.NONE) return []
   const out: DevProdutoAtribuivel[] = []
   for (const v of vals) {
-    if (isDevProdutoAtribuivel(v) && !out.includes(v)) out.push(v)
+    const can = POR_CHAVE[v]
+    if (can && !out.includes(can)) out.push(can)
   }
   return out
 }

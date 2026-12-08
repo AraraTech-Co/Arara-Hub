@@ -26,7 +26,7 @@ import {
 import { aplicarFiltros, contarAtivos, FILTROS_VAZIOS, filtrosDaUrl, filtrosNaUrl, type FiltrosDev } from '@/lib/dev-filtros'
 import {
   cardPassaFiltroProduto, DEV_PRODUTO_COR, DEV_PRODUTOS, DEV_PRODUTOS_PADRAO, DevProduto,
-  droppableProdutoId, produtoDoCard, produtoDoDroppableId, produtosDaUrl, produtosNaUrl,
+  droppableProdutoId, isDevProdutoGithub, produtoDoCard, produtoDoDroppableId, produtosDaUrl, produtosNaUrl,
   type DevProdutoAtribuivel,
 } from '@/lib/dev-produto'
 import { DevFilterBar } from '@/components/kanban-dev/dev-filter-bar'
@@ -346,11 +346,12 @@ export default function KanbanDevPage() {
     }
     if (!podeMover) return
     const anterior = { product: card.product, github_repo: card.github_repo }
-    setCards((prev) => prev.map((c) => (
-      c.id === card.id ? { ...c, product: produto, github_repo: produto } : c
-    )))
+    const patchLocal = isDevProdutoGithub(produto)
+      ? { product: produto, github_repo: produto }
+      : { product: produto }
+    setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, ...patchLocal } : c)))
     if (detalhe?.id === card.id) {
-      setDetalhe((d) => (d ? { ...d, product: produto, github_repo: produto } : d))
+      setDetalhe((d) => (d ? { ...d, ...patchLocal } : d))
     }
     try {
       await kanbanDevApi.definirProduto(card.id, produto)
