@@ -7,7 +7,7 @@ import {
   userHasPermission,
 } from '../../lib/auth.js'
 import { modelsDoApp } from '../../lib/models-cache.js'
-import { requestHeadersForSandbox } from '../../plugins/raw-body.js'
+import { BODY_LIMIT_BYTES, requestHeadersForSandbox } from '../../plugins/raw-body.js'
 import { extractWebhookToken, verifyWebhookSecret } from '../../lib/webhook-auth.js'
 import { isMultipartRequest, parseRuntimeMultipart } from '../../lib/multipart-runtime.js'
 import { getAppRoutes } from '../../lib/static-registry.js'
@@ -20,7 +20,8 @@ import { resolveStorageSlug } from '../../lib/app-slugs.js'
  * Sandbox / DB controllerCode execution has been removed.
  */
 export const runtimeRoutes: FastifyPluginAsync = async (app) => {
-  app.all('/:appSlug/*', async (request, reply) => {
+  // Anexo em base64 no JSON: só aqui o corpo pode passar de 1 MiB.
+  app.all('/:appSlug/*', { bodyLimit: BODY_LIMIT_BYTES }, async (request, reply) => {
     const { appSlug: requestSlug } = request.params as { appSlug: string; '*': string }
     const restPath = '/' + ((request.params as { '*': string })['*'] ?? '').replace(/^\/+/, '')
     const storageSlug = resolveStorageSlug(requestSlug)

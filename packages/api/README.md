@@ -73,3 +73,13 @@ Alias Horas: URL `portal-horas` → storage `time-management` (`src/lib/app-slug
 | Container | `arara-platform-prd` |
 | Image | `arara-api:local` |
 | Prod | `DISABLE_APP_HOSTING=1`, `ALLOW_DB_CONTROLLER_PUBLISH=0` |
+
+## Limite do corpo da requisição
+
+| Rotas | Limite | Onde |
+|--|--|--|
+| Todas (login, cadastro, administração) | 1 MiB | `DEFAULT_BODY_LIMIT_BYTES` em `src/plugins/raw-body.ts` |
+| Apps (`/v1/r/...`), que recebem anexo em base64 | 150 MiB, ou `BODY_LIMIT_BYTES` do env | `bodyLimit` da rota em `src/modules/runtime/routes.ts` |
+| Multipart | 100 MB por arquivo | `limits.fileSize` do `@fastify/multipart` em `src/server.ts` |
+
+Acima do limite a resposta é 413, antes do handler. Rota nova que precise de mais declara `bodyLimit` na própria definição.

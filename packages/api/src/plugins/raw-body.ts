@@ -8,8 +8,23 @@ declare module 'fastify' {
   }
 }
 
-/** Must cover ~100MB file as base64 JSON (~133MB) + margin. */
+/**
+ * Limite das rotas dos apps (`/v1/r`), que recebem anexo em base64 no JSON.
+ * Must cover ~100MB file as base64 JSON (~133MB) + margin.
+ */
 export const BODY_LIMIT_BYTES = Number(process.env.BODY_LIMIT_BYTES || 150 * 1024 * 1024)
+
+/**
+ * Limite de todas as outras rotas (login, cadastro, administração): 1 MiB.
+ * Rota que precisa de mais declara `bodyLimit` na própria definição.
+ */
+export const DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024
+
+/** O limite da rota atendida (o `bodyLimit` dela, ou o do servidor). */
+function limiteDaRota(request: FastifyRequest): number {
+  const daRota = Number(request.routeOptions?.bodyLimit)
+  return Number.isFinite(daRota) && daRota > 0 ? daRota : DEFAULT_BODY_LIMIT_BYTES
+}
 
 function isMultipart(request: FastifyRequest): boolean {
   const ct = String(request.headers['content-type'] ?? '').toLowerCase()
@@ -28,17 +43,18 @@ const rawBodyPluginImpl: FastifyPluginAsync = async (app) => {
       return payload
     }
 
+    const limite = limiteDaRota(request)
     const chunks: Buffer[] = []
     let stored = 0
     for await (const chunk of payload) {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      if (stored + buf.length > BODY_LIMIT_BYTES) {
+      if (stored + buf.length > limite) {
         // Drain remainder so the socket does not hang, then reject.
         for await (const _ of payload) {
           /* drain */
         }
         const err = new Error(
-          `Request body too large (max ${Math.floor(BODY_LIMIT_BYTES / (1024 * 1024))}MB)`,
+          `Request body too large (max ${Math.max(1, Math.floor(limite / (1024 * 1024)))}MB)`,
         ) as Error & { statusCode: number }
         err.statusCode = 413
         throw err
