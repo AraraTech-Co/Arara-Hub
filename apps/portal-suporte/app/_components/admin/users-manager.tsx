@@ -42,7 +42,7 @@ import { avisoDaDesativacao } from '@/lib/membro-desativado'
 import { FEATURE_GRANTS } from '@/lib/auth/feature-grants'
 import { useAuth } from '@/lib/arara/AuthProvider'
 import { AdicionarMembroDialog } from './adicionar-membro-dialog'
-import { AcessoFaturamentoCampo } from './acesso-faturamento-campo'
+import { AplicativosDoMembro } from './aplicativos-do-membro'
 
 interface Company {
   id: string
@@ -1046,14 +1046,14 @@ export function UsersManager({ audience }: Props) {
                     </label>
                   )
                 })}
-                {/* Acesso ao app Faturamento na plataforma: grava na hora, fora
-                    do Salvar, e não entra em editGrants. Quem pode gravar é a
-                    plataforma (dono ou admin do app); estar aqui dentro do
-                    bloco de master só esconde a caixa na tela. */}
-                {isTeam && editUser && (
-                  <AcessoFaturamentoCampo membroId={editUser.id} ativo={editUser.active} />
-                )}
               </div>
+              {/* Entrada nos apps da plataforma: cada caixa grava na hora a
+                  membership, fora do Salvar, e não entra em editGrants. Quem
+                  pode gravar é a plataforma (dono ou admin do app); estar aqui
+                  dentro do bloco de master só esconde as caixas na tela. */}
+              {isTeam && editUser && (
+                <AplicativosDoMembro key={editUser.id} membroId={editUser.id} ativo={editUser.active} />
+              )}
             </div>
             )}
             {/* Campo de senha REMOVIDO em 17/08. A rota que ele usava era um
