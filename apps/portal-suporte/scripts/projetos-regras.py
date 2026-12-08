@@ -237,6 +237,9 @@ async function handler(ctx) {
   var marcos = ctx.models.ProjetoMarco ? ((await ctx.models.ProjetoMarco.findMany({ projeto_id: p.id })) || []) : [];
   var deps = ctx.models.CardDependencia ? ((await ctx.models.CardDependencia.findMany({ projeto_id: p.id })) || []) : [];
   var brutos = T ? ((await T.findMany({ projeto_id: p.id })) || []) : [];
+  // Descartado some do Roadmap/Lista/contagens — progresso já ignorava no
+  // denominador; mostrar a barra dava trabalho morto no calendário.
+  brutos = brutos.filter(function (t) { return String(t.status || "") !== "descartado"; });
   var cards = brutos.map(_card);
 
   fases.sort(function (a, b) { return Number(a.ordem || 0) - Number(b.ordem || 0); });

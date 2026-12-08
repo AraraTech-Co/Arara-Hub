@@ -38,7 +38,8 @@ export type GanttCalculado = {
 
 export function useGanttDatas(projeto: ProjetoDetalhe, escala: Escala): GanttCalculado {
   return useMemo(() => {
-    const cards = projeto.cards
+    // Descartado não entra no Roadmap (mesmo filtro do GET /projetos/:id).
+    const cards = projeto.cards.filter((c) => String(c.status || '') !== 'descartado')
     const pxPorDia = PX_POR_DIA[escala]
 
     // Card bloqueado = depende de outro que ainda não foi aplicado no cliente.
