@@ -9,7 +9,14 @@ import {
   signAccessToken,
   verifyPassword,
 } from '../../lib/crypto.js'
-import { loadUserPermissions, requireActor, unauthorized } from '../../lib/auth.js'
+import {
+  forbidden,
+  loadUserPermissions,
+  podeAdministrarApp,
+  RECUSA_ADMINISTRAR_APP,
+  requireActor,
+  unauthorized,
+} from '../../lib/auth.js'
 import { canonicalEmail } from '../../lib/email-aliases.js'
 import {
   LOGIN_POR_EMAIL,
@@ -19,11 +26,14 @@ import {
   enderecoDaChamada,
   muitasTentativas,
 } from '../../lib/limite-de-chamadas.js'
+import { resolveStorageSlug } from '../../lib/app-slugs.js'
 
 const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   name: z.string().min(1).optional(),
+  /** App em nome do qual um admin cria a conta (caminho com credencial). */
+  appSlug: z.string().min(1).optional(),
 })
 
 const loginSchema = z.object({
@@ -37,19 +47,37 @@ const refreshSchema = z.object({
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
   app.post('/register', async (request, reply) => {
-    // Sem credencial, o cadastro é limitado por endereço. Com credencial, quem decide é
-    // a conferência do ator (admin do app); credencial inválida não cria conta.
+    // Sem credencial, o cadastro é limitado por endereço. Com credencial, o cadastro é
+    // feito por quem administra o app. Vale a PRESENÇA da credencial, não a validade:
+    // credencial inválida ou vencida recusa aqui e nunca segue pelo caminho sem
+    // credencial, que devolve os tokens da conta nova.
     const comCredencial = Boolean(request.headers.authorization || request.headers['x-api-key'])
     if (!comCredencial) {
       const reserva = REGISTRO_POR_ENDERECO.reservar(enderecoDaChamada(request))
       if (!reserva.ok) return muitasTentativas(reply, reserva.esperarS)
     }
+    const actor = comCredencial ? await requireActor(request, reply, app.prisma) : null
+    if (comCredencial && !actor) return
+
     const parsed = registerSchema.safeParse(request.body)
     if (!parsed.success) {
       return reply.status(400).send({ error: 'Invalid body', details: parsed.error.flatten() })
     }
 
-    const { email, password, name } = parsed.data
+    const { email, password, name, appSlug } = parsed.data
+
+    if (actor) {
+      if (!appSlug) {
+        return reply.status(400).send({ error: 'appSlug é obrigatório para criar conta como admin do app' })
+      }
+      const alvo = await app.prisma.app.findUnique({ where: { slug: resolveStorageSlug(appSlug) } })
+      if (!alvo) {
+        return reply.status(404).send({ error: 'App not found' })
+      }
+      if (!(await podeAdministrarApp(actor, alvo, app.prisma))) {
+        return forbidden(reply, RECUSA_ADMINISTRAR_APP)
+      }
+    }
     const existing = await app.prisma.user.findUnique({ where: { email: email.toLowerCase() } })
     if (existing) {
       return reply.status(409).send({ error: 'Email already registered' })
@@ -70,6 +98,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         roles: { create: [{ roleId: papelInicial.id }] },
       },
     })
+
+    // Quem criou foi o admin: ele recebe só a conta, nunca os tokens dela.
+    if (actor) {
+      return reply.status(201).send({ user: { id: user.id, email: user.email, name: user.name } })
+    }
 
     const token = await signAccessToken({ sub: user.id, email: user.email, sv: seloDaSenha(user.passwordHash) })
     const refreshToken = await issueRefreshToken(app.prisma, user.id)
