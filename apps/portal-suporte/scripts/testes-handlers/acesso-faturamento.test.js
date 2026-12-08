@@ -13,7 +13,8 @@
 //    tirar um admin do app pede confirmação; tirar quem já saiu (404) não é erro;
 //    depois de gravar, o que vale é a releitura.
 // 5. (A2) Membro desativado com acesso → "Ainda tem acesso ao Faturamento".
-// 6. O Salvar do diálogo não leva o Faturamento.
+// 6. O Salvar do diálogo não leva o Faturamento. A caixa fica dentro da lista
+//    "Permissões extras" (v3), com o visual das caixas dos grants.
 //
 // client.ts, auth-storage.ts e acesso-faturamento.ts são carregados DE VERDADE;
 // só `fetch`, `window` e `localStorage` são falsos.
@@ -161,15 +162,36 @@ const gravou = () => enviados.some((e) => e.method === 'POST' || e.method === 'D
   const semComentario = (f) => fs.readFileSync(f, 'utf8').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
   const tela = semComentario(TELA)
   ok('tela: o campo recebe editUser.id e editUser.active', tela.split('<AcessoFaturamentoCampo membroId={editUser.id} ativo={editUser.active} />').length === 2)
-  ok('tela: o campo só aparece para membros da equipe', tela.split('{isTeam && editUser && (\n              <AcessoFaturamentoCampo').length === 2)
+  ok('tela: o campo só aparece para membros da equipe', tela.split('{isTeam && editUser && (\n                  <AcessoFaturamentoCampo').length === 2)
+  // Posição (v3): dentro do bloco de master de "Permissões extras", depois das
+  // caixas dos grants e antes do fim do bloco.
+  const iBloco = tela.indexOf('{isMaster && (\n            <div className="space-y-1.5">\n              <Label>Permissões extras</Label>')
+  const iMap = tela.indexOf('{FEATURE_GRANTS.map(', iBloco)
+  const iFimBloco = tela.indexOf('\n            )}', iMap)
+  const iCampo = tela.indexOf('<AcessoFaturamentoCampo')
+  ok('tela: o campo fica dentro da lista "Permissões extras", depois dos grants',
+    iBloco > 0 && iMap > iBloco && iFimBloco > iMap && iCampo > iMap && iCampo < iFimBloco,
+    JSON.stringify({ iBloco, iMap, iCampo, iFimBloco }))
   ok('tela: a senha usa o mesmo editUser.id', tela.split('arara.redefinirSenhaDoMembro(editUser.id, resetSenha)').length === 2)
   const salvar = tela.slice(tela.indexOf('async function handleEdit()'), tela.indexOf('async function handleDesativar()'))
   ok('tela: o Salvar não leva o Faturamento', salvar.length > 100 && !/faturamento|AcessoApp|membrosDoApp/i.test(salvar), salvar.length)
   const campo = semComentario(CAMPO)
+  // O cartão tem o mesmo visual das caixas dos grants: as classes saem da tela.
+  const classeDe = (txt, marca) => { const m = txt.match(new RegExp(marca + '[\\s\\S]*?className="([^"]+)"')); return m && m[1] }
+  const labelTela = classeDe(tela.slice(iMap), '<label'), labelCampo = classeDe(campo, '<label')
+  ok('campo: cartão com as classes das caixas dos grants', !!labelTela && labelTela === labelCampo, JSON.stringify({ labelTela, labelCampo }))
+  const inputTela = classeDe(tela.slice(iMap), '<input'), inputCampo = classeDe(campo, '<input')
+  ok('campo: caixa com as classes das caixas dos grants', !!inputTela && inputTela === inputCampo, JSON.stringify({ inputTela, inputCampo }))
   ok('campo: com leitura oculta não monta', campo.split("if (acesso.estado === 'oculto') return null").length === 2)
-  ok('campo: lê e troca pelo cliente real', campo.includes('lerAcesso(arara, membroId)') && campo.includes('trocarAcesso(arara, membroId, querAcesso, acesso)'))
+  ok('campo: lê e troca pelo cliente real', campo.includes('lerAcesso(arara, membroId)') && campo.includes('trocarAcesso(arara, membroId, querAcesso, acesso)') && campo.includes('onChange={(e) => trocar(e.target.checked)}'))
   ok('campo: confirma antes de tirar admin', campo.includes('pedeConfirmacao(acesso, querAcesso)') && campo.includes('window.confirm('))
+  ok('campo: é uma caixa de marcar', campo.split('type="checkbox"').length === 2 && !campo.includes('<Select'))
+  ok('campo: marcada só com acesso lido', campo.split('const marcado = pronto && papel !== null').length === 2 && campo.split('checked={marcado}').length === 2)
+  ok('campo: desabilitado sem leitura e enquanto grava', campo.split('disabled={!pronto || salvando}').length === 2)
+  const DESC = 'Dá acesso ao app de Faturamento pelo Hub, inclusive emitir nota fiscal em nome da empresa. Grava na hora, fora do Salvar.'
+  ok('campo: descrição do desenho', campo.split(`'${DESC}'`).length === 2 && campo.split('{DESCRICAO_FATURAMENTO}').length === 2)
+  ok('campo: mostra o estado da leitura', campo.includes("acesso.estado === 'conferindo' && (") && campo.includes('Conferindo…') && campo.includes("acesso.estado === 'erro' && (") && campo.includes('Não foi possível ler o acesso ao Faturamento.'))
 
-  ok('sentinela: total de casos', casos === 42, casos)
+  ok('sentinela: total de casos', casos === 50, casos)
   fim()
 })().catch((e) => { console.log('FALHA  erro fora de caso: ' + (e && e.stack || e)); process.exit(1) })
