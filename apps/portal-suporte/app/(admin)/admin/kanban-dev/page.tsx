@@ -340,11 +340,8 @@ export default function KanbanDevPage() {
   }, [cards])
 
   const atribuirProduto = useCallback(async (card: Card, produto: DevProdutoAtribuivel) => {
-    if (produtoDoCard(card) !== DevProduto.NONE) {
-      setAvisoDrag('Só cards sem produto podem ser categorizados assim — use o painel se precisar mudar.')
-      return
-    }
     if (!podeMover) return
+    if (produtoDoCard(card) === produto) return
     const anterior = { product: card.product, github_repo: card.github_repo }
     const patchLocal = isDevProdutoGithub(produto)
       ? { product: produto, github_repo: produto }
@@ -435,7 +432,7 @@ export default function KanbanDevPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5" title="Filtro por produto. Solte um card sem categoria aqui para atribuir.">
+            <div className="flex items-center gap-1.5" title="Filtro por produto. Solte um card aqui para (re)categorizar.">
               {DEV_PRODUTOS.map((p) => (
                 <BotaoProdutoFiltro
                   key={p}
@@ -1066,7 +1063,7 @@ function BotaoProdutoFiltro({
       onClick={onToggle}
       title={
         aceitaDrop
-          ? `${produto}: filtrar. Arraste um card sem produto para atribuir.`
+          ? `${produto}: filtrar. Arraste um card para (re)categorizar.`
           : `${produto}: filtrar`
       }
       className={`rounded-md border px-3 py-1.5 text-sm font-semibold transition-colors ${
