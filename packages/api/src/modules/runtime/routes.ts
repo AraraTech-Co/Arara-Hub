@@ -14,6 +14,7 @@ import { getAppRoutes } from '../../lib/static-registry.js'
 import { matchStaticRoute, type MatchedStatic } from '../../lib/route-matcher.js'
 import { buildHandlerCtx } from '../../lib/build-handler-ctx.js'
 import { resolveStorageSlug } from '../../lib/app-slugs.js'
+import { enderecoDaChamada, limiteDaRotaPublica, muitasTentativas } from '../../lib/limite-de-chamadas.js'
 
 /**
  * Code-first runtime: handlers live in packages/api/src/apps/<slug>.
@@ -48,6 +49,15 @@ export const runtimeRoutes: FastifyPluginAsync = async (app) => {
         path: restPath,
         hint: 'Add or regenerate handlers under packages/api/src/apps/:slug (npm run codegen:routes)',
       })
+    }
+
+    // Rotas abertas (webhook_secret): limite por endereço antes do corpo e do segredo.
+    if (matched.route.authMode === 'webhook_secret') {
+      const limite = limiteDaRotaPublica(found.slug, method, matched.route.path)
+      if (limite) {
+        const reserva = limite.reservar(enderecoDaChamada(request))
+        if (!reserva.ok) return muitasTentativas(reply, reserva.esperarS)
+      }
     }
 
     let body: unknown = request.body
