@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { fetchAdminIds } from '../lib/team.js';
 import FechamentoMes from '../components/FechamentoMes.jsx';
 import HistoricoExtras from '../components/HistoricoExtras.jsx';
+import { AVISO_CADASTRO_INCOMPLETO, cadastroIncompleto } from '../lib/cadastro-incompleto.js';
 
 function currentMonthYm() {
   return format(new Date(), 'yyyy-MM');
@@ -32,6 +33,7 @@ export default function Finance() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const semCadastro = cadastroIncompleto(user);
   const [month, setMonth] = useState(currentMonthYm);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -52,6 +54,14 @@ export default function Finance() {
 
   useEffect(() => {
     let cancelled = false;
+    if (semCadastro) {
+      setData(null);
+      setError('');
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
     (async () => {
       setLoading(true);
       setError('');
@@ -74,7 +84,7 @@ export default function Finance() {
     return () => {
       cancelled = true;
     };
-  }, [month, isAdmin, recarga]);
+  }, [month, isAdmin, recarga, semCadastro]);
 
   const rows = data?.rows ?? [];
   const totals = data?.totals;
@@ -146,7 +156,9 @@ export default function Finance() {
         </div>
       </div>
 
-      <FechamentoMes month={month} isAdmin={isAdmin} onMudou={() => setRecarga((n) => n + 1)} />
+      {!semCadastro && (
+        <FechamentoMes month={month} isAdmin={isAdmin} onMudou={() => setRecarga((n) => n + 1)} />
+      )}
 
       {data && !loading && (
         <div className="rounded-lg border border-gray-200 bg-gray-50/60 px-4 py-3 text-sm text-ink-muted">
@@ -166,6 +178,12 @@ export default function Finance() {
               })}
             </p>
           )}
+        </div>
+      )}
+
+      {semCadastro && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {t('finance.cadastroIncompleto', { defaultValue: AVISO_CADASTRO_INCOMPLETO })}
         </div>
       )}
 

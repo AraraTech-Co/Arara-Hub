@@ -355,6 +355,7 @@
     "pendingCostNote": "+ {{amount}} from hours not yet approved",
     "loading": "Loading...",
     "noRows": "Nothing to show.",
+    "cadastroIncompleto": "Your Time Management registration is not complete yet. Finance shows up once an administrator completes it in Users.",
     "rateWarning": "No hourly or monthly rate on file",
     "cct": {
       "title": "CLT: CCT SINDPD-SP 2026/2027 rule",

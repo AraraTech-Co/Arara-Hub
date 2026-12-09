@@ -355,6 +355,7 @@
     "pendingCostNote": "+ {{amount}} de custo das horas ainda nao aprovadas",
     "loading": "Carregando...",
     "noRows": "Nenhum dado para exibir.",
+    "cadastroIncompleto": "Seu cadastro no Gestão de Horas ainda não foi completado. O financeiro aparece quando um administrador completar o cadastro em Usuários.",
     "rateWarning": "Sem valor hora ou salario cadastrado",
     "cct": {
       "title": "CLT: regra da CCT SINDPD-SP 2026/2027",
