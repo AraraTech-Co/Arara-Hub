@@ -90,7 +90,7 @@ export function Gantt({
   /** Depois de arrastar/pintar/ligar, o click sintético não abre o menu. */
   const ignorarClickRef = useRef(false)
 
-  // Horizonte fixo: hoje → +6 meses. Sem pad infinito (era o salto pra 1980).
+  // Horizonte fixo ~6 meses (1 mês atrás + 5 à frente). Sem pad infinito.
   const span = useMemo(() => janelaRoadmap(base.hoje), [base.hoje])
   const spanDias = span.fim - span.inicio + 1
   const pxBase = larguraUtil > 0 && spanDias > 0
@@ -608,7 +608,7 @@ export function Gantt({
         {salvando && <span className="text-xs text-muted-foreground">salvando…</span>}
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground ml-auto">
-          <span className="hidden sm:inline text-[10px] text-muted-foreground/80" title="Linha do card: arraste grava datas · régua/Ctrl: navega dias · flecha liga dependência · roda = pan · Ctrl+roda = zoom · janela = 6 meses a partir de hoje">
+          <span className="hidden sm:inline text-[10px] text-muted-foreground/80" title="Linha do card: arraste grava datas · régua/Ctrl: navega dias · flecha liga dependência · roda = pan · Ctrl+roda = zoom · janela ~6 meses (1 atrás + 5 à frente)">
             arraste = datas · flecha = liga · 6 meses
           </span>
           <span className="inline-flex items-center gap-1">
@@ -823,8 +823,8 @@ export function Gantt({
 
       <p className="shrink-0 text-[10px] text-muted-foreground">
         {podePlanejar
-          ? 'Clique no card/barra abre o detalhe · arraste na linha grava datas · flecha liga dependência · régua/Ctrl navegam · roda = pan · Ctrl+roda = zoom · janela: 6 meses a partir de hoje.'
-          : 'Clique no card/barra abre o detalhe · régua/Ctrl navegam · roda = pan · Ctrl+roda = zoom · janela: 6 meses a partir de hoje.'}
+          ? 'Clique no card/barra abre o detalhe · arraste na linha grava datas · flecha liga dependência · régua/Ctrl navegam · roda = pan · Ctrl+roda = zoom · janela ~6 meses (1 atrás + 5 à frente).'
+          : 'Clique no card/barra abre o detalhe · régua/Ctrl navegam · roda = pan · Ctrl+roda = zoom · janela ~6 meses (1 atrás + 5 à frente).'}
       </p>
     </div>
   )

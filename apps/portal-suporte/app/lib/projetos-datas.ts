@@ -118,11 +118,25 @@ export function janela(datas: unknown[], folgaDias = 3): { inicio: number; fim: 
   return fim - inicio < 14 ? { inicio, fim: inicio + 14 } : { inicio, fim }
 }
 
-/** Horizonte fixo do Roadmap: hoje → +N meses (sem expansão infinita). */
+/**
+ * Horizonte fixo do Roadmap (~6 meses, sem expansão infinita).
+ * Inclui 1 mês para trás de hoje — senão não dá pra arrastar/pintar datas
+ * que começam antes do dia atual — e 5 meses à frente.
+ */
 export const SPAN_ROADMAP_MESES = 6
+export const SPAN_ROADMAP_MESES_PASSADO = 1
 
-export function janelaRoadmap(hoje = hojeDia(), meses = SPAN_ROADMAP_MESES): { inicio: number; fim: number } {
+export function janelaRoadmap(
+  hoje = hojeDia(),
+  mesesTotal = SPAN_ROADMAP_MESES,
+  mesesPassado = SPAN_ROADMAP_MESES_PASSADO,
+): { inicio: number; fim: number } {
   const d = new Date(hoje * MS_DIA)
-  const fim = Math.round(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + meses, d.getUTCDate()) / MS_DIA)
-  return { inicio: hoje, fim: Math.max(fim, hoje + 14) }
+  const y = d.getUTCFullYear()
+  const m = d.getUTCMonth()
+  const dia = d.getUTCDate()
+  const inicio = Math.round(Date.UTC(y, m - mesesPassado, dia) / MS_DIA)
+  const frente = Math.max(1, mesesTotal - mesesPassado)
+  const fim = Math.round(Date.UTC(y, m + frente, dia) / MS_DIA)
+  return { inicio, fim: Math.max(fim, inicio + 14) }
 }
