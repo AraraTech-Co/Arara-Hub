@@ -54,7 +54,7 @@ import { araraFetchIndicadores, kanbanDevApi } from '@/lib/api/kanban-dev'
 import { arara } from '@/lib/arara/client'
 import { projetosApi } from '@/lib/api/projetos'
 import { corDoProjeto, corDoProjetoId, hexComAlpha } from '@/lib/projetos-cores'
-import { PainelDetalhe, PrazoSelo, dataCurta, type CardKanbanDev } from '@/components/kanban-dev/painel-detalhe'
+import { PainelDetalhe, PrazoSelo, dataCurta, tiposDoCard, type CardKanbanDev } from '@/components/kanban-dev/painel-detalhe'
 
 type Card = CardKanbanDev
 

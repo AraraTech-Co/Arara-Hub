@@ -130,7 +130,7 @@ export async function carregarCardKanbanDev(
 
 
 /** Tipos do card: a lista nova, caindo para `category` nos cards antigos. */
-function tiposDoCard(card: CardKanbanDev): string[] {
+export function tiposDoCard(card: CardKanbanDev): string[] {
   if (card.categorias?.length) return card.categorias
   return card.category ? [card.category] : []
 }
