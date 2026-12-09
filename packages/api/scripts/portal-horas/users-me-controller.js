@@ -21,6 +21,13 @@ async function handler(ctx) {
       data: { id: String(requester.id), role: 'user', active: true, cadastro_incompleto: true },
     });
   }
+  // Desativado na tela Usuários: barra a entrada na hora (a tela também tira a membership).
+  if (self.active === false) {
+    return ctx.reply.status(403).send({
+      error: 'cadastro_desativado',
+      mensagem: 'Seu cadastro no Gestão de Horas está desativado. Fale com quem administra o Horas.',
+    });
+  }
   return ctx.reply.send({ data: self });
 }
 module.exports = { handler };
