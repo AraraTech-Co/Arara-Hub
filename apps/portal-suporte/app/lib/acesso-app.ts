@@ -38,15 +38,19 @@ export const APLICATIVOS: readonly Aplicativo[] = [
     descricao:
       'Dá acesso ao CRM pelo Hub. O papel lá dentro é o de Usuários do CRM; sem cadastro lá, entra como vendedor. Grava na hora, fora do Salvar.',
   },
+  {
+    slug: 'portal-horas',
+    nome: 'Gestão de Horas',
+    descricao:
+      'Dá acesso ao Gestão de Horas pelo Hub. Sem cadastro no Horas, entra no nível mais baixo e sem tarifa até alguém completar o cadastro em Usuários do Horas. Grava na hora, fora do Salvar.',
+  },
 ]
 
 /**
  * Os outros apps do Hub, que não têm caixa aqui, cada um com o motivo curto.
  * Desenho: docs/portal-suporte/2026-12-09-desenho-aplicativos-os-7-apps.md
- * O Gestão de Horas sai desta lista quando ganhar a caixa.
  */
 export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [
-  { nome: 'Gestão de Horas', motivo: 'em breve por aqui.' },
   { nome: 'Aprendizado', motivo: 'a entrada é o perfil de equipe na plataforma.' },
   { nome: 'Central de Gestão', motivo: 'a entrada é o cadastro na própria Central.' },
   { nome: 'Suporte', motivo: 'a entrada é este cadastro: o nível e o Desativar.' },
