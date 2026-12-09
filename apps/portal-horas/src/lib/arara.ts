@@ -126,6 +126,8 @@ export async function loadHorasAppUser(platformUser: {
     canLogBackup: flag('canLogBackup', 'can_log_backup', false),
     squadConfig: appUser?.squad_config || appUser?.squadConfig,
     screenPermissions: appUser?.screen_permissions || appUser?.screenPermissions,
+    // Perfil mínimo do /users/me: tem a entrada no app, mas ainda sem cadastro no Horas.
+    cadastroIncompleto: appUser?.cadastro_incompleto === true,
     horasProfileLoaded: true,
   }
 }
