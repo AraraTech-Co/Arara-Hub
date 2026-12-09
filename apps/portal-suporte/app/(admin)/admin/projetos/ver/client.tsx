@@ -29,6 +29,12 @@ import { MarcosDoProjeto } from '@/components/projetos/marcos-do-projeto'
 import { KanbanDeAtividades } from '@/components/projetos/kanban-de-atividades'
 import { MateriaisDoProjeto } from '@/components/projetos/materiais-do-projeto'
 import { corDoProjeto } from '@/lib/projetos-cores'
+import {
+  PainelDetalhe, carregarCardKanbanDev, type CardKanbanDev,
+} from '@/components/kanban-dev/painel-detalhe'
+import { arara } from '@/lib/arara/client'
+import { hasMinRole } from '@/lib/arara/auth-storage'
+import type { DevStatus } from '@/lib/kanban-dev'
 
 export default function ProjetoVerClient() {
   const params = useSearchParams()
@@ -45,10 +51,44 @@ export default function ProjetoVerClient() {
   const [planejando, setPlanejando] = useState<CardDoProjeto | null>(null)
   /** Após pendurar: ids ainda sem início/fim — abre Planejar em sequência. */
   const [filaPlanejar, setFilaPlanejar] = useState<string[]>([])
+  /** Painel lateral do card Dev (mesmo do Kanban Dev). */
+  const [detalhe, setDetalhe] = useState<CardKanbanDev | null>(null)
+  const [devs, setDevs] = useState<{ id: string; nome: string }[]>([])
   // Roadmap (Dev pendurados + datas) é a leitura principal ao abrir o projeto;
   // Kanban = atividades locais do dia.
   const VISTA_PADRAO = 'gantt' as const
   const [vista, setVista] = useState<'kanban' | 'lista' | 'gantt'>(VISTA_PADRAO)
+
+  const abrirCardDev = useCallback(async (card: CardDoProjeto) => {
+    const parcial: Partial<CardKanbanDev> = {
+      id: card.id,
+      ticket_number: card.ticket_number,
+      title: card.title,
+      status: (card.status || 'backlog') as DevStatus,
+      priority: card.priority,
+      company_name: card.company_name,
+      version: card.version,
+      previsao_entrega: card.previsao_entrega,
+      projeto_id: card.projeto_id,
+      assignee: card.assigned_to ? { id: card.assigned_to } : null,
+    }
+    try {
+      setDetalhe(await carregarCardKanbanDev(card.id, parcial))
+    } catch {
+      setDetalhe({
+        id: card.id,
+        title: card.title,
+        status: (card.status || 'backlog') as DevStatus,
+        ticket_number: card.ticket_number,
+        priority: card.priority,
+        company_name: card.company_name,
+        version: card.version,
+        previsao_entrega: card.previsao_entrega,
+        projeto_id: card.projeto_id,
+        assignee: card.assigned_to ? { id: card.assigned_to } : null,
+      })
+    }
+  }, [])
 
   const carregar = useCallback(() => {
     if (!id) { setCarregando(false); setErro('Projeto não informado.'); return }
@@ -82,6 +122,19 @@ export default function ProjetoVerClient() {
   }, [id])
 
   useEffect(() => { carregar() }, [carregar])
+
+  useEffect(() => {
+    arara.profiles()
+      .then((p) => setDevs(
+        ((p.data || []) as Record<string, unknown>[])
+          .filter((pr) => hasMinRole(pr.role, 'developer'))
+          .map((pr) => ({
+            id: String(pr.id),
+            nome: String(pr.full_name || pr.fullName || pr.name || pr.email || 'Dev'),
+          })),
+      ))
+      .catch(() => {})
+  }, [])
 
   // Com o painel aberto, um recarregamento precisa apontar para o card NOVO —
   // senão o painel segue mostrando a versão anterior e a próxima gravação vai
@@ -241,9 +294,8 @@ export default function ProjetoVerClient() {
           <div className="absolute inset-0">
             <Gantt
               projeto={projeto}
-              podeMexerNoCard={podeMexerNoCard}
               podePlanejar={acesso.podePlanejar}
-              aoPlanejar={setPlanejando}
+              aoAbrir={(c) => { void abrirCardDev(c) }}
               aoMudar={carregar}
             />
           </div>
@@ -265,6 +317,15 @@ export default function ProjetoVerClient() {
               carregar()
             }}
             aoAtualizar={carregar}
+          />
+        )}
+
+        {detalhe && (
+          <PainelDetalhe
+            card={detalhe}
+            devs={devs}
+            onFechar={() => setDetalhe(null)}
+            onAtualizado={carregar}
           />
         )}
 

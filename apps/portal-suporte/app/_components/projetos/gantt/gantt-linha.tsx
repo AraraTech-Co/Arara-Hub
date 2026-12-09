@@ -54,12 +54,18 @@ export function GanttNome({
           type="button"
           onClick={onAbrir}
           className="font-mono text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+          title="Abrir card"
         >
           {numeroDev(c.ticket_number)}
         </button>
-        <span className="text-xs text-foreground truncate flex-1 min-w-0" title={c.title || ''}>
+        <button
+          type="button"
+          onClick={onAbrir}
+          className="text-xs text-foreground truncate flex-1 min-w-0 text-left hover:underline"
+          title={c.title || 'Abrir card'}
+        >
           {c.title}
-        </span>
+        </button>
         {etapa && (
           <span
             className="max-w-[6.5rem] truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0"
@@ -152,7 +158,7 @@ function SpanDatas({
           sem ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground hover:text-foreground'
         }`}
       >
-        {sem ? 'sem data — abrir planejamento' : `${dataBR(inicio)} → ${dataBR(fim)}`}
+        {sem ? 'sem data — abrir card' : `${dataBR(inicio)} → ${dataBR(fim)}`}
       </button>
     )
   }

@@ -56,15 +56,14 @@ type Desfazer = { ticketId: string; inicio: string; fim: string; updated_at?: st
 
 export function Gantt({
   projeto,
-  podeMexerNoCard,
   podePlanejar,
-  aoPlanejar,
+  aoAbrir,
   aoMudar,
 }: {
   projeto: ProjetoDetalhe
-  podeMexerNoCard: boolean
   podePlanejar: boolean
-  aoPlanejar: (card: CardDoProjeto) => void
+  /** Clique no card/barra — abre o painel de detalhe (como no Kanban Dev). */
+  aoAbrir: (card: CardDoProjeto) => void
   aoMudar: () => void
 }) {
   const [escala, setEscala] = useState<Escala>('semana')
@@ -388,8 +387,8 @@ export function Gantt({
 
   const aoClicarBarra = useCallback((card: CardDoProjeto) => {
     if (ignorarClickRef.current) return
-    aoPlanejar(card)
-  }, [aoPlanejar])
+    aoAbrir(card)
+  }, [aoAbrir])
 
   const iniciarPintura = useCallback((card: CardDoProjeto, e: React.PointerEvent) => {
     // Arraste na linha do card pinta o span e grava ao soltar (sem abrir o menu).
@@ -692,7 +691,7 @@ export function Gantt({
               <GanttNome
                 key={l.chave}
                 linha={l}
-                onAbrir={l.tipo === 'card' && podeMexerNoCard ? () => aoPlanejar(l.card) : undefined}
+                onAbrir={l.tipo === 'card' ? () => aoAbrir(l.card) : undefined}
                 podeEditarDatas={podePlanejar}
                 onSalvarDatas={podePlanejar
                   ? (card, inicio, fim) => { void gravarDatas(card, inicio, fim) }
@@ -789,7 +788,7 @@ export function Gantt({
                         bloqueado={!pintando && l.tipo === 'card' && l.bloqueado}
                         tipo={l.tipo}
                         arrastando={emArrasto}
-                        onClick={l.tipo === 'card' && podeMexerNoCard && !arrasto && !pintura
+                        onClick={l.tipo === 'card' && !arrasto && !pintura
                           ? () => aoClicarBarra(l.card)
                           : undefined}
                         aoIniciarArrasto={l.tipo === 'card' && podePlanejar && !pintando
@@ -824,8 +823,8 @@ export function Gantt({
 
       <p className="shrink-0 text-[10px] text-muted-foreground">
         {podePlanejar
-          ? 'Arraste na linha do card para criar/remarcar datas (grava ao soltar, sem menu) · puxe a flecha de uma barra até outra para ligar · régua/Ctrl navegam os dias · roda = pan · Ctrl+roda = zoom · janela fixa: 6 meses a partir de hoje.'
-          : 'Arrastar a régua navega os dias · Ctrl = mão · roda = pan · Ctrl+roda = zoom · janela: 6 meses a partir de hoje.'}
+          ? 'Clique no card/barra abre o detalhe · arraste na linha grava datas · flecha liga dependência · régua/Ctrl navegam · roda = pan · Ctrl+roda = zoom · janela: 6 meses a partir de hoje.'
+          : 'Clique no card/barra abre o detalhe · régua/Ctrl navegam · roda = pan · Ctrl+roda = zoom · janela: 6 meses a partir de hoje.'}
       </p>
     </div>
   )
