@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Lock, LockOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { buscarFechamento, fecharMes, reabrirMes, mensagemFechamento } from '../lib/fechamento.js';
+import { mesTerminou, ultimoDiaDoMes } from '../lib/mes-aberto.js';
 
 function dataHora(iso, locale) {
   if (!iso) return '';
@@ -56,6 +57,8 @@ export default function FechamentoMes({ month, isAdmin, onMudou }) {
 
   if (!info && !erro) return null;
   const fechado = info?.status === 'fechado';
+  // Mês em curso fica aberto até o último dia; o servidor também recusa antes.
+  const emCurso = !fechado && !mesTerminou(month);
   const trilha = Array.isArray(info?.history) ? info.history : [];
 
   return (
@@ -77,7 +80,11 @@ export default function FechamentoMes({ month, isAdmin, onMudou }) {
               })}
             </span>
           ) : (
-            <span>{t('fechamento.aberto', { defaultValue: 'Mês aberto.' })}</span>
+            <span>
+              {emCurso
+                ? t('fechamento.abertoAte', { defaultValue: 'Mês aberto até {{fim}}.', fim: ultimoDiaDoMes(month) })
+                : t('fechamento.aberto', { defaultValue: 'Mês aberto.' })}
+            </span>
           )}
         </p>
         <div className="flex shrink-0 gap-2">
@@ -92,7 +99,7 @@ export default function FechamentoMes({ month, isAdmin, onMudou }) {
                 : t('fechamento.verTrilha', { defaultValue: 'Histórico ({{n}})', n: trilha.length })}
             </button>
           )}
-          {isAdmin && !modo && (
+          {isAdmin && !modo && !emCurso && (
             <button
               type="button"
               onClick={() => {

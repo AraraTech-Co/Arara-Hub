@@ -483,6 +483,7 @@
     "fechado": "Mes fechado",
     "fechadoPor": "em {{quando}} por {{quem}}. Lancamentos deste mes nao podem ser criados, editados, excluidos nem aprovados, e os valores do Financeiro ficaram congelados.",
     "aberto": "Mes aberto.",
+    "abertoAte": "Mes aberto ate {{fim}}.",
     "verTrilha": "Historico ({{n}})",
     "ocultarTrilha": "Ocultar historico",
     "fechar": "Fechar mes",

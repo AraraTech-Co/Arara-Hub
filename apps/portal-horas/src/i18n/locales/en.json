@@ -483,6 +483,7 @@
     "fechado": "Month closed",
     "fechadoPor": "on {{quando}} by {{quem}}. Entries in this month cannot be created, edited, deleted or approved, and the Finance values were frozen.",
     "aberto": "Month open.",
+    "abertoAte": "Month open until {{fim}}.",
     "verTrilha": "History ({{n}})",
     "ocultarTrilha": "Hide history",
     "fechar": "Close month",
