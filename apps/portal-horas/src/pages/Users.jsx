@@ -3,6 +3,8 @@ import { Pencil, Search, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, getErrorMessage } from '../api/client.js';
 import { cadastrarUsuario, mensagemSucesso } from '../lib/cadastro-usuario.js';
+import { apiDaPlataforma, desativarUsuario, reativarUsuario } from '../lib/desativar-usuario.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import {
   divisorDoContrato,
   editarValor,
@@ -78,6 +80,7 @@ function initials(name) {
 
 export default function Users() {
   const { t } = useTranslation();
+  const { user: me } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -236,14 +239,45 @@ export default function Users() {
     }
   }
 
+  // Desativar/Reativar mexem também na ENTRADA no app (membership na plataforma).
+  // A ordem e as mensagens estão em lib/desativar-usuario.js.
+  function apiEntrada() {
+    return apiDaPlataforma({
+      araraUrl: import.meta.env.VITE_ARARA_API_URL ?? '',
+      slugPublico: import.meta.env.VITE_ARARA_APP_SLUG || 'portal-horas',
+      slugArmazenado: 'time-management',
+      token: () => localStorage.getItem('token') || localStorage.getItem('arara_jwt') || '',
+      patchUsuario: (id, patch) => api.patch(`/api/users/${id}`, patch),
+    });
+  }
+
   async function toggleActive(u) {
     setError('');
+    setSuccess('');
+    let ok = '';
+    let falha = '';
     try {
-      await api.patch(`/api/users/${u.id}`, { active: !u.active });
-      await load();
+      if (u.active) {
+        let r = await desativarUsuario(apiEntrada(), u, { id: me?.id });
+        if (r.precisaConfirmar) {
+          const seguir = window.confirm(
+            `Esta pessoa tem o papel "${r.papel}" no app. Desativar tira também essa entrada. Continuar?`,
+          );
+          if (!seguir) return;
+          r = await desativarUsuario(apiEntrada(), u, { id: me?.id }, { confirmado: true });
+        }
+        ok = r.aviso ? `Desativado e sem entrada no app. ${r.aviso}` : 'Desativado e sem entrada no app.';
+      } else {
+        const r = await reativarUsuario(apiEntrada(), u);
+        ok = r.jaEraMembro ? 'Reativado. A entrada no app já estava liberada.' : 'Reativado, com a entrada no app devolvida.';
+      }
     } catch (err) {
-      setError(getErrorMessage(err));
+      falha = err instanceof Error ? err.message : getErrorMessage(err);
     }
+    // load() limpa a mensagem de erro: recarrega primeiro, mostra depois.
+    await load();
+    if (falha) setError(falha);
+    else if (ok) setSuccess(ok);
   }
 
   if (loading) {
