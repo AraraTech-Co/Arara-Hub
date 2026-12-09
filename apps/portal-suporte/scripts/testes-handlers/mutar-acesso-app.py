@@ -30,6 +30,13 @@ MUTANTES = [
     ("app de enfeite na lista", LIB, "export const APLICATIVOS: readonly Aplicativo[] = [\n", "export const APLICATIVOS: readonly Aplicativo[] = [\n  { slug: 'portal-cursos', nome: 'Cursos', descricao: 'x Grava na hora, fora do Salvar.' },\n", "lista: Faturamento primeiro"),
     ("descrição do Faturamento sem a nota fiscal", LIB, "inclusive emitir nota fiscal em nome da empresa. ", "", "descrição do Faturamento"),
     ("descrição sem o grava na hora", LIB, "sem cadastro lá, entra como vendedor. Grava na hora, fora do Salvar.'", "sem cadastro lá, entra como vendedor.'", "avisa que grava fora do Salvar"),
+    # Apps sem caixa (desenho dos 7 apps)
+    ("app sem caixa some da lista", LIB, "  { nome: 'AraraTech', motivo: 'é o site público, sem entrada por aqui.' },\n", "", "sem caixa: os 5 apps"),
+    ("CRM repetido sem caixa", LIB, "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n", "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n  { nome: 'CRM', motivo: 'repetido aqui por engano.' },\n", "nenhum app com caixa repetido"),
+    ("Suporte sem motivo", LIB, "motivo: 'a entrada é este cadastro: o nível e o Desativar.'", "motivo: ''", "todo app tem motivo"),
+    ("Horas sem o em breve", LIB, "motivo: 'em breve por aqui.'", "motivo: 'a entrada é o cadastro no Horas.'", "Horas avisa"),
+    ("linha sem o motivo", SUB, '<span className="font-medium text-foreground">{app.nome}</span>: {app.motivo}', "{app.nome}", "cada app sem caixa mostra nome e motivo"),
+    ("lista sem caixa fora da tela", SUB, "{APPS_SEM_CAIXA.map((app) => (", "{[].map((app: { nome: string; motivo: string }) => (", "os apps sem caixa aparecem"),
     # Leitura
     ("403 mostra a caixa", LIB, "return s === 403 || s === 404", "return s === 404", "GET 403 → oculto"),
     ("404 mostra a caixa", LIB, "return s === 403 || s === 404", "return s === 403", "GET 404 → oculto"),
