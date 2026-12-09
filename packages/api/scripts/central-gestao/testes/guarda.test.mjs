@@ -30,8 +30,10 @@ for (const r of ROTAS) {
     assert.equal(res.status, 401);
   });
 
-  test(`guarda ${nome}: pessoa sem Profile (mesmo admin global) → 403 e não grava`, async () => {
+  // Sem Profile a pessoa entra como `membro` (entrar-pela-membership.test.mjs).
+  test(`guarda ${nome}: Profile de outra pessoa (mesmo admin global) → 403 e não grava`, async () => {
     const w = mundo();
+    w.models.Profile.inserirCru(ESTRANHO, { id: 'outra-pessoa', name: 'Outra', role: 'admin', active: true });
     const res = await w.chamar(r.method, r.path, { ...entrada(r), user: { id: ESTRANHO, email: 'x@exemplo.test', roles: ['admin'] } });
     assert.equal(res.status, 403);
     assert.equal(res.body.erro, 'sem_acesso');

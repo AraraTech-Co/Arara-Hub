@@ -27,7 +27,13 @@ const ORIGINAL = fs.readFileSync(GEN, 'utf8');
 //   (corpo da fonte ausente, `mv`/`valores` nulos, ou indicador montado sem valor). Fica como defesa.
 const MUTANTES = [
   ['guarda: aceita chave sem pessoa', "if (!u || typeof u.id !== 'string' || !u.id) {", 'if (false) {'],
-  ['guarda: ignora Profile inativo', "if (!p || p.active !== true || String(p.id) !== u.id) {", 'if (!p || String(p.id) !== u.id) {'],
+  ['guarda: ignora Profile inativo', "if (p.active !== true || String(p.id) !== u.id) {\n    return { resposta: _erro(ctx, 403", "if (String(p.id) !== u.id) {\n    return { resposta: _erro(ctx, 403"],
+  ['membership: sem Profile volta a barrar', "  if (!p) {\n    return {\n      pessoa: {", "  if (!p) {\n    return { resposta: _erro(ctx, 403, 'sem_acesso', 'Você não tem acesso à Central de Gestão.') };\n    return {\n      pessoa: {"],
+  ['membership: sem Profile vira admin', "role: 'membro',\n      },\n    };\n  }\n  if (p.active", "role: 'admin',\n      },\n    };\n  }\n  if (p.active"],
+  ['membership: nome sem checar tipo', "name: typeof u.email === 'string' ? u.email : '',", 'name: String(u.email),'],
+  ['membership: nome sempre vazio', "name: typeof u.email === 'string' ? u.email : '',", "name: '',"],
+  ['membership: sem Profile cria Profile', "  if (!p) {\n    return {\n      pessoa: {", "  if (!p) {\n    await Profile.create({ id: u.id, name: '', role: 'membro', active: true });\n    return {\n      pessoa: {"],
+  ['membership: sem Profile altera Profile', "  if (!p) {\n    return {\n      pessoa: {", "  if (!p) {\n    await Profile.update(u.id, { id: u.id, active: true });\n    return {\n      pessoa: {"],
   ['guarda: aceita "true" texto', 'p.active !== true ||', '!p.active ||'],
   ['guarda: não confere o id do Profile', " || String(p.id) !== u.id) {\n    return { resposta: _erro(ctx, 403", ") {\n    return { resposta: _erro(ctx, 403"],
   ['guarda: falha de leitura vira 403', "return { resposta: _erro(ctx, 503, 'perfil_indisponivel'", "return { resposta: _erro(ctx, 403, 'perfil_indisponivel'"],
