@@ -72,7 +72,8 @@ var CAMPOS = ["id","title","status","priority","severity","category","ticket_num
   "categorias",
   "user_id","assigned_to","requester","pendency_reason","pendency_type",
   "follow_up_date","is_blocked","blocked_reason","column_entered_at",
-  "pull_request_url","quadro","origem_ticket_id","migrado","version","environment",
+  "pull_request_url","quadro","origem_ticket_id","origem_ticket_number","dev_ticket_number",
+  "migrado","version","environment",
   "previsao_entrega","esforco_entrega","declaracoes","unit_id","attachment_count","resolved_at",
   // Arquivo semanal Aplicado no Cliente (scripts/kanban-dev-arquivar-aplicados.py)
   "dev_arquivado_em",

@@ -155,6 +155,7 @@ export function FasesDoProjeto({
 
                   {podeMexerNoCard && (
                     <button
+                      data-foco-projeto={c.id}
                       onClick={() => aoPlanejar(c)}
                       className="inline-flex items-center gap-1 text-xs font-medium text-foreground/70 hover:text-foreground"
                     >

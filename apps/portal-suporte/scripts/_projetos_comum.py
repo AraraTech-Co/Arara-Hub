@@ -18,8 +18,11 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def env():
+    caminho = os.path.join(RAIZ, ".env.local")
+    if not os.path.isfile(caminho):
+        raise FileNotFoundError(caminho)
     vals = {}
-    for linha in open(os.path.join(RAIZ, ".env.local")):
+    for linha in open(caminho):
         linha = linha.strip()
         if linha and not linha.startswith("#") and "=" in linha:
             k, v = linha.split("=", 1)
@@ -27,11 +30,16 @@ def env():
     return vals["NEXT_PUBLIC_ARARA_API_URL"], vals["ARARA_API_KEY"]
 
 
-API, KEY = env()
-MOD = f"{API}/v1/apps/portal-suporte/modules/projetos"
+try:
+    API, KEY = env()
+except FileNotFoundError:
+    API, KEY = "", ""
+MOD = f"{API}/v1/apps/portal-suporte/modules/projetos" if API else ""
 
 
 def req(url, metodo="GET", dados=None):
+    if not KEY:
+        raise RuntimeError("apps/portal-suporte/.env.local ausente — use --sync-routes no monorepo")
     corpo = json.dumps(dados).encode() if dados is not None else None
     cab = {"x-api-key": KEY}
     if corpo:
@@ -220,11 +228,11 @@ function _conflito(row, body) {
   return !!atual && atual !== visto;
 }
 
-// Pastéis do Projeto — espelho de app/lib/projetos-cores.ts. Cards Dev usam a
-// mesma cor; a tela deriva do id se `cor` ainda estiver vazia.
+// Pastéis suaves do Projeto — espelho de app/lib/projetos-cores.ts.
+// Sem lima/âmbar neon: wash no card Dev não pode lavar o texto.
 var _CORES_PASTEL = [
-  "#FECACA","#FED7AA","#FDE68A","#D9F99D","#BBF7D0","#A7F3D0","#99F6E4","#A5F3FC",
-  "#BAE6FD","#BFDBFE","#C7D2FE","#DDD6FE","#E9D5FF","#F5D0FE","#FBCFE8","#FECDD3"
+  "#E8C5C5","#E8D2B8","#E2D9A8","#D2DEC4","#C5D9CF","#C2D6D4","#C2D2DC","#C5CCE0",
+  "#CFC8E0","#DAC5DC","#E0C5D0","#DCC8C8","#D4D0C8","#CCD2CE","#D0CCD4","#C8D0D8"
 ];
 function _corPastelDeId(id) {
   var s = String(id || "");
@@ -234,6 +242,14 @@ function _corPastelDeId(id) {
     h = Math.imul(h, 16777619);
   }
   return _CORES_PASTEL[(h >>> 0) % _CORES_PASTEL.length];
+}
+function _corNaPaleta(cor) {
+  var c = String(cor || "").trim().toUpperCase();
+  if (!c) return false;
+  for (var i = 0; i < _CORES_PASTEL.length; i++) {
+    if (_CORES_PASTEL[i].toUpperCase() === c) return true;
+  }
+  return false;
 }
 function _proximaCorLivre(usadas, paraId) {
   var ocup = {};
@@ -249,7 +265,7 @@ function _proximaCorLivre(usadas, paraId) {
   return _corPastelDeId(paraId || String((usadas && usadas.length) || 0));
 }
 function _corValida(cor) {
-  return /^#[0-9A-Fa-f]{6}$/.test(String(cor || "").trim());
+  return _corNaPaleta(cor);
 }
 """
 

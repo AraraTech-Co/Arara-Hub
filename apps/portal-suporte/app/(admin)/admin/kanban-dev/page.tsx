@@ -771,7 +771,7 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar, onChutarFundo
   return (
     <div
       onClick={onAbrir ? () => onAbrir(card) : undefined}
-      style={corProjeto && !urgente ? { backgroundColor: hexComAlpha(corProjeto, 0.22) } : undefined}
+      style={corProjeto && !urgente ? { backgroundColor: hexComAlpha(corProjeto, 0.08) } : undefined}
       className={`relative rounded-md border border-l-4 bg-background p-3 shadow-sm ${onAbrir ? 'cursor-pointer hover:border-primary/50' : ''} ${getPriorityBorder(card.priority || 'medium')} ${urgente ? 'ring-2 ring-red-500/50 bg-red-500/[0.06]' : ''}`}>
       {corProjeto && (
         <span

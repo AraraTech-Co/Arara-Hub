@@ -10,6 +10,7 @@
 #   POST   /projetos                            planejamento
 #   GET    /projetos/:id                        leitura (fases, membros, cards)
 #   PATCH  /projetos/:id                        planejamento (exige updated_at)
+#   DELETE /projetos/:id                        planejamento (apaga projeto; solta cards)
 #   POST   /projetos/:id/fases                  planejamento
 #   PATCH  /projetos/:id/fases/:fid             planejamento
 #   DELETE /projetos/:id/fases/:fid             planejamento
@@ -33,12 +34,14 @@
 #   python3 scripts/projetos-regras.py --aplicar
 # =============================================================================
 
+import json
+import os
 import subprocess
 import sys
 
 # O bloco de identidade/permissão/datas mora num arquivo só — duas cópias da
 # mesma guarda é como uma delas fica para trás numa correção.
-from _projetos_comum import COMUM, MOD, req  # noqa: E402
+from _projetos_comum import COMUM, MOD, RAIZ, req  # noqa: E402
 
 MARCA = "scripts/projetos-regras.py"
 
@@ -82,20 +85,24 @@ async function handler(ctx) {
     });
   }
 
+  // Uma cor por projeto: sem cor, fora da paleta suave, ou duplicada → reatribui.
   var usadas = [];
-  for (var u = 0; u < linhas.length; u++) {
-    if (_corValida(linhas[u].cor)) usadas.push(String(linhas[u].cor));
-  }
   var saida = [];
   for (var i = 0; i < linhas.length; i++) {
     var p = linhas[i];
-    // Projetos antigos sem cor: atribui pastel livre e grava (uma vez).
-    if (!_corValida(p.cor)) {
+    var corAtual = String(p.cor || "").trim().toUpperCase();
+    var ocupada = false;
+    for (var u = 0; u < usadas.length; u++) {
+      if (String(usadas[u]).toUpperCase() === corAtual) { ocupada = true; break; }
+    }
+    if (!_corValida(p.cor) || ocupada) {
       var corNova = _proximaCorLivre(usadas, String(p.id || ""));
+      try { await P.update(p.id, { cor: corNova }); p = Object.assign({}, p, { cor: corNova }); }
+      catch (e) { p = Object.assign({}, p, { cor: corNova }); }
       usadas.push(corNova);
-      try { await P.update(p.id, { cor: corNova }); p = Object.assign({}, p, { cor: corNova }); } catch (e) {
-        p = Object.assign({}, p, { cor: _corPastelDeId(String(p.id || "")) });
-      }
+    } else {
+      usadas.push(corAtual);
+      if (String(p.cor || "") !== corAtual) p = Object.assign({}, p, { cor: corAtual });
     }
     var cards = T ? ((await T.findMany({ projeto_id: String(p.id) })) || []) : [];
     var atrasados = 0;
@@ -188,8 +195,14 @@ async function handler(ctx) {
     var ja = (await P.findMany({})) || [];
     for (var uc = 0; uc < ja.length; uc++) if (_corValida(ja[uc].cor)) usadasCor.push(String(ja[uc].cor));
   } catch (e) {}
-  var corPedida = String(b.cor || "").trim();
-  var cor = _corValida(corPedida) ? corPedida : _proximaCorLivre(usadasCor, idNovo);
+  var corPedida = String(b.cor || "").trim().toUpperCase();
+  var pedidaLivre = _corValida(corPedida);
+  if (pedidaLivre) {
+    for (var pc = 0; pc < usadasCor.length; pc++) {
+      if (String(usadasCor[pc]).toUpperCase() === corPedida) { pedidaLivre = false; break; }
+    }
+  }
+  var cor = pedidaLivre ? corPedida : _proximaCorLivre(usadasCor, idNovo);
   var row = await P.create({
     id: idNovo,
     codigo: codigo,
@@ -252,16 +265,24 @@ async function handler(ctx) {
 
   var p = await P.findById(String(ctx.params.id));
   if (!p) return ctx.reply.status(404).send({ error: "Projeto não encontrado" });
-  if (!_corValida(p.cor)) {
-    var usadasD = [];
-    try {
-      var todosD = (await P.findMany({})) || [];
-      for (var ud = 0; ud < todosD.length; ud++) if (_corValida(todosD[ud].cor)) usadasD.push(String(todosD[ud].cor));
-    } catch (e) {}
-    var corD = _proximaCorLivre(usadasD, String(p.id || ""));
-    try { await P.update(p.id, { cor: corD }); p = Object.assign({}, p, { cor: corD }); } catch (e) {
-      p = Object.assign({}, p, { cor: _corPastelDeId(String(p.id || "")) });
+  // Fora da paleta suave ou cor já usada por outro projeto → reatribui.
+  var usadasD = [];
+  try {
+    var todosD = (await P.findMany({})) || [];
+    for (var ud = 0; ud < todosD.length; ud++) {
+      if (String(todosD[ud].id) === String(p.id)) continue;
+      if (_corValida(todosD[ud].cor)) usadasD.push(String(todosD[ud].cor).toUpperCase());
     }
+  } catch (e) {}
+  var corAgora = String(p.cor || "").trim().toUpperCase();
+  var corDuplicada = false;
+  for (var xd = 0; xd < usadasD.length; xd++) if (usadasD[xd] === corAgora) { corDuplicada = true; break; }
+  if (!_corValida(p.cor) || corDuplicada) {
+    var corD = _proximaCorLivre(usadasD, String(p.id || ""));
+    try { await P.update(p.id, { cor: corD }); p = Object.assign({}, p, { cor: corD }); }
+    catch (e) { p = Object.assign({}, p, { cor: corD }); }
+  } else if (String(p.cor || "") !== corAgora) {
+    p = Object.assign({}, p, { cor: corAgora });
   }
 
   var fases = ctx.models.ProjetoFase ? ((await ctx.models.ProjetoFase.findMany({ projeto_id: p.id })) || []) : [];
@@ -319,7 +340,7 @@ module.exports = { handler };
 
 # ── PATCH /projetos/:id ──────────────────────────────────────────────────────
 EDITAR = ("""// %s — PATCH /projetos/:id
-// Arquivar é `arquivado_em`; nada aqui apaga projeto.
+// Arquivar é `arquivado_em`; apagar de verdade é DELETE /projetos/:id.
 """ % MARCA) + COMUM + """
 async function handler(ctx) {
   var P = ctx.models.Projeto;
@@ -355,11 +376,102 @@ async function handler(ctx) {
   if (b.arquivar === true) mudou.arquivado_em = _agora();
   if (b.arquivar === false) mudou.arquivado_em = "";
 
+  if (b.cor !== undefined) {
+    var corPed = String(b.cor || "").trim().toUpperCase();
+    if (!_corValida(corPed)) return ctx.reply.status(400).send({ error: "Cor fora da paleta pastel do projeto" });
+    var outras = (await P.findMany({})) || [];
+    for (var oc = 0; oc < outras.length; oc++) {
+      if (String(outras[oc].id) === String(p.id)) continue;
+      if (String(outras[oc].cor || "").trim().toUpperCase() === corPed) {
+        return ctx.reply.status(409).send({ error: "Outro projeto já usa esta cor" });
+      }
+    }
+    antes.cor = p.cor; mudou.cor = corPed;
+  }
+
   if (!Object.keys(mudou).length) return ctx.reply.send({ success: true, data: p });
   mudou.updated_at = _agora();
   var row = await P.update(p.id, mudou);
   await _log(ctx, eu, "projeto_alterado", p.id, "", { antes: antes, depois: mudou });
   return ctx.reply.send({ success: true, data: row });
+}
+module.exports = { handler };
+"""
+
+# ── DELETE /projetos/:id ─────────────────────────────────────────────────────
+APAGAR = ("""// %s — DELETE /projetos/:id
+// Apaga o projeto e o que é dele (fases, membros, marcos, deps, atividades,
+// materiais). Cards Dev só são SOLTOS (projeto_id/fase_id limpos) — não
+// somem do quadro.
+""" % MARCA) + COMUM + """
+async function _apagaPorProjeto(model, projetoId) {
+  if (!model) return 0;
+  var linhas = (await model.findMany({ projeto_id: String(projetoId) })) || [];
+  var n = 0;
+  for (var i = 0; i < linhas.length; i++) {
+    try { await model.delete(linhas[i].id); n++; } catch (e) {}
+  }
+  return n;
+}
+
+async function handler(ctx) {
+  var P = ctx.models.Projeto;
+  if (!P) return ctx.reply.status(500).send({ error: "Model Projeto missing" });
+  var eu = await _perfilDe(ctx);
+  if (!_podePlanejar(eu)) return ctx.reply.status(403).send({ error: "Apagar projeto exige admin ou o acesso de planejamento" });
+
+  var id = String(ctx.params.id || "");
+  var p = await P.findById(id);
+  if (!p) return ctx.reply.status(404).send({ error: "Projeto não encontrado" });
+
+  var cardsSoltos = 0;
+  var T = ctx.models.Ticket;
+  if (T) {
+    var tickets = (await T.findMany({ projeto_id: id })) || [];
+    for (var i = 0; i < tickets.length; i++) {
+      try {
+        await T.update(tickets[i].id, { projeto_id: "", fase_id: "", updated_at: _agora() });
+        cardsSoltos++;
+      } catch (e) {}
+    }
+  }
+
+  var deps = await _apagaPorProjeto(ctx.models.CardDependencia, id);
+  var fases = await _apagaPorProjeto(ctx.models.ProjetoFase, id);
+  var membros = await _apagaPorProjeto(ctx.models.ProjetoMembro, id);
+  var marcos = await _apagaPorProjeto(ctx.models.ProjetoMarco, id);
+  var materiais = await _apagaPorProjeto(ctx.models.ProjetoMaterial, id);
+  var eventos = 0;
+  var A = ctx.models.ProjetoAtividade;
+  if (A) {
+    var ats = (await A.findMany({ projeto_id: id })) || [];
+    var E = ctx.models.ProjetoAtividadeEvento;
+    for (var a = 0; a < ats.length; a++) {
+      if (E) {
+        var evs = (await E.findMany({ atividade_id: String(ats[a].id) })) || [];
+        for (var e = 0; e < evs.length; e++) {
+          try { await E.delete(evs[e].id); eventos++; } catch (err) {}
+        }
+      }
+      try { await A.delete(ats[a].id); } catch (err) {}
+    }
+  }
+
+  await P.delete(p.id);
+  await _log(ctx, eu, "projeto_apagado", id, "", {
+    codigo: p.codigo, nome: p.nome,
+    cards_soltos: cardsSoltos, deps: deps, fases: fases, membros: membros,
+    marcos: marcos, materiais: materiais, eventos_atividade: eventos,
+  });
+  return ctx.reply.send({
+    success: true,
+    data: {
+      apagado: true,
+      cards_soltos: cardsSoltos,
+      dependencias_apagadas: deps,
+      fases_apagadas: fases,
+    },
+  });
 }
 module.exports = { handler };
 """
@@ -653,6 +765,7 @@ ROTAS = [
     ("POST", "/projetos", CRIAR),
     ("GET", "/projetos/:id", DETALHE),
     ("PATCH", "/projetos/:id", EDITAR),
+    ("DELETE", "/projetos/:id", APAGAR),
     ("POST", "/projetos/:id/fases", FASE_CRIAR),
     ("PATCH", "/projetos/:id/fases/:fid", FASE_EDITAR),
     ("DELETE", "/projetos/:id/fases/:fid", FASE_APAGAR),
@@ -664,7 +777,128 @@ ROTAS = [
 ]
 
 
+GERADO = os.path.join(
+    os.path.dirname(os.path.dirname(RAIZ)),
+    "packages", "api", "src", "apps", "portal-suporte", "routes.generated.ts",
+)
+# Só as rotas cujo corpo mudou nesta leva (cor única + DELETE).
+SYNC_ROTA = {
+    ("GET", "/projetos"),
+    ("POST", "/projetos"),
+    ("GET", "/projetos/:id"),
+    ("PATCH", "/projetos/:id"),
+    ("DELETE", "/projetos/:id"),
+}
+
+
+def _guarda_de_producao():
+    """Trecho `_gs*` que o routes.generated anexa a cada handler de projetos."""
+    texto = open(GERADO, encoding="utf-8").read()
+    marca = texto.find('path: "/projetos"')
+    if marca < 0:
+        raise RuntimeError("rota GET /projetos não encontrada em routes.generated.ts")
+    corte = texto.index("compileController(", marca)
+    fim = texto.index('")', corte)
+    while texto[fim - 1] == "\\":
+        fim = texto.index('")', fim + 1)
+    esc = texto[corte + len("compileController("): fim + 1]
+    codigo = json.loads(esc)
+    i = codigo.find("// ── Guarda de sessão")
+    if i < 0:
+        i = codigo.find("// \u2500\u2500 Guarda de sess")
+    if i < 0:
+        raise RuntimeError("guarda de sessão não encontrada no handler GET /projetos")
+    return codigo[i:]
+
+
+def _com_guarda(codigo):
+    guarda = _guarda_de_producao()
+    base = codigo.rstrip()
+    if "module.exports = { handler };" in base:
+        base = base.replace("module.exports = { handler };", "", 1).rstrip() + "\n\n"
+    elif base.endswith("module.exports = { handler };"):
+        base = base[: -len("module.exports = { handler };")].rstrip() + "\n\n"
+    return base + guarda
+
+
+def _substituir_handler(texto, metodo, caminho, codigo_novo):
+    import re
+    for m in re.finditer(r'method:\s*"(\w+)",\s*\n\s*path:\s*"([^"]+)"', texto):
+        if m.group(1) != metodo or m.group(2) != caminho:
+            continue
+        corte = texto.index("compileController(", m.end())
+        fim = texto.index('")', corte)
+        while texto[fim - 1] == "\\":
+            fim = texto.index('")', fim + 1)
+        esc = json.dumps(codigo_novo)
+        return texto[: corte + len("compileController(")] + esc + texto[fim + 1 :]
+    return None
+
+
+def _inserir_apos(texto, metodo, caminho, codigo_novo, apos_metodo, apos_caminho):
+    import re
+    for m in re.finditer(r'method:\s*"(\w+)",\s*\n\s*path:\s*"([^"]+)"', texto):
+        if m.group(1) != apos_metodo or m.group(2) != apos_caminho:
+            continue
+        corte = texto.index("compileController(", m.end())
+        fim = texto.index('")', corte)
+        while texto[fim - 1] == "\\":
+            fim = texto.index('")', fim + 1)
+        fecha = texto.find("\n  },", fim)
+        if fecha < 0:
+            return None
+        fim_bloco = fecha + len("\n  },")
+        esc = json.dumps(codigo_novo)
+        insert = (
+            f'\n  // projetos {metodo} {caminho} ({MARCA})\n'
+            f'  {{\n'
+            f'    module: "projetos",\n'
+            f'    method: "{metodo}",\n'
+            f'    path: "{caminho}",\n'
+            f'    authMode: "actor",\n'
+            f'    webhookSecretName: null,\n'
+            f'    requiredPermissions: [],\n'
+            f'    source: "local-{MARCA}",\n'
+            f'    handler: compileController({esc}),\n'
+            f'  }},'
+        )
+        return texto[:fim_bloco] + insert + texto[fim_bloco:]
+    return None
+
+
+def sync_routes_local():
+    if not os.path.isfile(GERADO):
+        print(f"❌ {GERADO} não encontrado")
+        sys.exit(1)
+    texto = open(GERADO, encoding="utf-8").read()
+    for metodo, caminho, codigo in ROTAS:
+        if (metodo, caminho) not in SYNC_ROTA:
+            continue
+        wrapped = _com_guarda(codigo)
+        arq = f"/tmp/prj_sync_{metodo.lower()}_{caminho.strip('/').replace('/', '_').replace(':', '')}.js"
+        open(arq, "w").write(wrapped)
+        if subprocess.run(["node", "--check", arq]).returncode != 0:
+            print(f"❌ sintaxe: {arq}")
+            sys.exit(1)
+        novo = _substituir_handler(texto, metodo, caminho, wrapped)
+        if novo is None:
+            novo = _inserir_apos(texto, metodo, caminho, wrapped, "PATCH", "/projetos/:id")
+            if novo is None:
+                print(f"❌ rota não encontrada nem inserível: {metodo} {caminho}")
+                sys.exit(1)
+            print(f"→ insert {metodo} {caminho} ({len(wrapped)} chars)")
+        else:
+            print(f"→ sync {metodo} {caminho} ({len(wrapped)} chars)")
+        texto = novo
+    open(GERADO, "w", encoding="utf-8").write(texto)
+    print(f"✓ {GERADO}")
+
+
 def main():
+    if "--sync-routes" in sys.argv:
+        sync_routes_local()
+        return
+
     aplicar = "--aplicar" in sys.argv
     c, d = req(f"{MOD}/routes")
     if c >= 300:
@@ -697,7 +931,7 @@ def main():
 
     if not aplicar:
         print("\n   sintaxe conferida em todos (/tmp/prj_*.js)")
-        print("   (simulação — use --aplicar)")
+        print("   (simulação — use --aplicar ou --sync-routes)")
         return
     c, r = req(MOD, "PATCH", {"status": "published"})
     print(f"→ publicar projetos: HTTP {c} {'' if c < 300 else r}")

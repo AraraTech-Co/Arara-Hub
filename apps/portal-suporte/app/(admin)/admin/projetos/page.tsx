@@ -161,7 +161,7 @@ export default function ProjetosPage() {
               key={p.id}
               href={`/admin/projetos/ver?id=${encodeURIComponent(p.id)}`}
               className="relative overflow-hidden rounded-xl bg-card p-4 transition-shadow shadow-[var(--shadow-media)] hover:shadow-[var(--shadow-alta)]"
-              style={{ backgroundColor: hexComAlpha(corDoProjeto(p), 0.18) }}
+              style={{ backgroundColor: hexComAlpha(corDoProjeto(p), 0.08) }}
             >
               <span
                 aria-hidden

@@ -33,7 +33,8 @@ export function EditarAtividade({
   pessoas: { id: string; nome: string }[]
   podePlanejar: boolean
   onFechar: () => void
-  onSalvo: () => void
+  /** Recebe a atividade gravada — o quadro atualiza local, sem recarregar. */
+  onSalvo: (atividade: Atividade) => void
 }) {
   const original = {
     titulo: String(atividade.titulo || ''),
@@ -59,12 +60,12 @@ export function EditarAtividade({
     setGravando(true)
     setErro('')
     try {
-      await projetosApi.atividades.editar(projetoId, atividade.id, {
+      const resp = await projetosApi.atividades.editar(projetoId, atividade.id, {
         ...mudou,
         status: mudou.status as AtividadeStatus | undefined,
         updated_at: atividade.updated_at,
       })
-      onSalvo()
+      onSalvo(resp.data)
     } catch (e) {
       // O rascunho continua na tela: fechar aqui apagaria o que a pessoa
       // escreveu por causa de uma falha que pode ser de rede.

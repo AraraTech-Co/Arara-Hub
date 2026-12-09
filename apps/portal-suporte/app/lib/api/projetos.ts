@@ -190,6 +190,10 @@ export const projetosApi = {
   editar: (id: string, body: Partial<Projeto> & { arquivar?: boolean; updated_at?: string }) =>
     araraFetch.patch<Ok<Projeto>>(`/api/projetos/${id}`, body),
 
+  /** Apaga o projeto; cards Dev só são soltos (continuam no quadro). */
+  apagar: (id: string) =>
+    araraFetch.delete<Ok<{ apagado: boolean; cards_soltos: number }>>(`/api/projetos/${id}`),
+
   fases: {
     criar: (projetoId: string, body: { nome: string; ordem?: number; cor?: string }) =>
       araraFetch.post<Ok<ProjetoFase>>(`/api/projetos/${projetoId}/fases`, body),

@@ -12,6 +12,8 @@
 #
 #   Ticket.quadro            "suporte" | "dev"      — de que quadro é o card
 #   Ticket.origem_ticket_id  id do chamado que gerou o card Dev (nulo se interno)
+#   Ticket.origem_ticket_number  número do chamado de suporte (exibição no card)
+#   Ticket.dev_ticket_number DEV-##### no card Dev
 #   Ticket.migrado           marca da virada (isento das regras na etapa atual)
 #   Ticket.previsao_entrega  data opcional, INTERNA — não é SLA, não alerta
 #   Ticket.esforco_entrega   asap | meio_sprint | um_sprint | dois_sprints |
@@ -66,6 +68,8 @@ MODELS = f"{API}/v1/apps/portal-suporte/models"
 CAMPOS_TICKET = {
     "quadro": {"type": "string"},
     "origem_ticket_id": {"type": "string"},
+    "origem_ticket_number": {"type": "string"},
+    "dev_ticket_number": {"type": "string"},
     "migrado": {"type": "boolean"},
     "previsao_entrega": {"type": "string"},
     "esforco_entrega": {"type": "string"},

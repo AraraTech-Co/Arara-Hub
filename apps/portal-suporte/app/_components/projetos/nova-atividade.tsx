@@ -17,7 +17,8 @@ import { useState } from 'react'
 import { Loader2, Plus, X } from 'lucide-react'
 import { projetosApi } from '@/lib/api/projetos'
 import {
-  CAMPOS_OBRIGATORIOS, RASCUNHO_VAZIO, ROTULOS, faltando, mensagemDeErro, type Rascunho,
+  CAMPOS_OBRIGATORIOS, RASCUNHO_VAZIO, ROTULOS, faltando, mensagemDeErro,
+  type Atividade, type Rascunho,
 } from '@/lib/projetos-atividades'
 
 export function NovaAtividade({
@@ -29,7 +30,8 @@ export function NovaAtividade({
   projetoId: string
   fases: { id: string; nome: string }[]
   pessoas: { id: string; nome: string }[]
-  aoCriar: () => void
+  /** Recebe a atividade criada — o quadro atualiza local, sem recarregar. */
+  aoCriar: (atividade: Atividade) => void
 }) {
   const [aberto, setAberto] = useState(false)
   const [r, setR] = useState<Rascunho>(RASCUNHO_VAZIO)
@@ -51,7 +53,7 @@ export function NovaAtividade({
     setGravando(true)
     setErro('')
     try {
-      await projetosApi.atividades.criar(projetoId, {
+      const resp = await projetosApi.atividades.criar(projetoId, {
         titulo: r.titulo.trim(),
         descricao: r.descricao.trim(),
         fase_id: r.fase_id,
@@ -60,7 +62,7 @@ export function NovaAtividade({
         previsao_entrega: r.previsao_entrega,
       })
       fechar()
-      aoCriar()
+      aoCriar(resp.data)
     } catch (e) {
       // O erro fica NA TELA e o rascunho continua: fechar aqui apagaria o que
       // a pessoa escreveu por causa de uma falha que pode ser de rede.

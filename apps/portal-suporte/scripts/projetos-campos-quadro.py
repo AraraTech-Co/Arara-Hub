@@ -43,14 +43,16 @@ MOD = f"{API}/v1/apps/portal-suporte/modules/tickets"
 VELHO = '"previsao_entrega","esforco_entrega","declaracoes","unit_id","attachment_count","resolved_at"];'
 # Aceita também a âncora com environment (HML) já na lista do performance script.
 VELHO_COM_ENV = (
-    '"pull_request_url","quadro","origem_ticket_id","migrado","version","environment",\n'
+    '"pull_request_url","quadro","origem_ticket_id","origem_ticket_number","dev_ticket_number",\n'
+    '  "migrado","version","environment",\n'
     '  "previsao_entrega","esforco_entrega","declaracoes","unit_id","attachment_count","resolved_at"];'
 )
 NOVO = ('"previsao_entrega","esforco_entrega","declaracoes","unit_id","attachment_count","resolved_at",\n'
         '  // Planejamento (%s): `previsao_entrega`, logo acima, JÁ é o fim planejado.\n'
         '  "projeto_id","fase_id","inicio_planejado","estimativa_min","progresso"];' % MARCA)
 NOVO_COM_ENV = (
-    '"pull_request_url","quadro","origem_ticket_id","migrado","version","environment",\n'
+    '"pull_request_url","quadro","origem_ticket_id","origem_ticket_number","dev_ticket_number",\n'
+    '  "migrado","version","environment",\n'
     '  "previsao_entrega","esforco_entrega","declaracoes","unit_id","attachment_count","resolved_at",\n'
     '  // Planejamento (%s): `previsao_entrega`, logo acima, JÁ é o fim planejado.\n'
     '  "projeto_id","fase_id","inicio_planejado","estimativa_min","progresso"];' % MARCA

@@ -25,7 +25,7 @@
 // sem explicação.
 // =============================================================================
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   DndContext, PointerSensor, useSensor, useSensors, useDraggable, useDroppable,
   type DragEndEvent,
@@ -78,6 +78,7 @@ function Cartao({
           pode rolar a página. */}
       <div
         {...listeners} {...attributes}
+        data-foco-projeto={a.id}
         onClick={() => aoAbrir(a)}
         onKeyDown={(e) => {
           if (e.key === ' ') e.preventDefault()
@@ -175,13 +176,22 @@ export function KanbanDeAtividades({
   const [editando, setEditando] = useState<Atividade | null>(null)
   const [vendo, setVendo] = useState<Atividade | null>(null)
   const hoje = useMemo(() => new Date().toISOString().slice(0, 10), [])
+  // Depois da 1ª pintura do quadro, refresh silenciosa: trocar por "Carregando…"
+  // encolhe a página e o browser joga o scroll pro topo.
+  const jaTemQuadro = useRef(false)
 
   // Arraste só com uma distância mínima: sem isso, um toque para ler o cartão
   // no celular começa um arraste e a pessoa move sem querer.
   const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
 
   const carregar = useCallback(() => {
-    setCarregando(true)
+    const y = typeof window !== 'undefined' ? window.scrollY : 0
+    const ativo = typeof document !== 'undefined' ? document.activeElement as HTMLElement | null : null
+    const focoAttr = ativo?.getAttribute('data-foco-projeto')
+    const focoSel = ativo?.id
+      ? `#${CSS.escape(ativo.id)}`
+      : (focoAttr ? `[data-foco-projeto="${CSS.escape(focoAttr)}"]` : null)
+    if (!jaTemQuadro.current) setCarregando(true)
     projetosApi.atividades
       .listar(projetoId)
       .then((r) => {
@@ -193,13 +203,23 @@ export function KanbanDeAtividades({
         setAtividades(lista)
         setResumoDoServidor(doServidor)
         setErro(erroDeForma)
+        jaTemQuadro.current = true
+        // Dois frames: o 1º ainda é o commit; o 2º é depois do layout.
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            window.scrollTo(0, y)
+            if (focoSel) {
+              const el = document.querySelector(focoSel) as HTMLElement | null
+              el?.focus?.({ preventScroll: true })
+            }
+          })
+        })
       })
       .catch((e) => setErro(mensagemDeErro(e, 'ler')))
       .finally(() => setCarregando(false))
   }, [projetoId])
 
   useEffect(() => { carregar() }, [carregar])
-
   // A lista de pessoas é só para MOSTRAR nome e escolher responsável. Falhar
   // aqui não pode derrubar o quadro: sem ela, o cartão mostra o resto.
   useEffect(() => {
@@ -220,7 +240,9 @@ export function KanbanDeAtividades({
     if (destino === a.status || salvando) return
     if (!podeMover(a, { podePlanejar, meuId })) return
     const antes = atividades || []
-    setAtividades(antes.map((x) => (x.id === a.id ? { ...x, status: destino } : x)))
+    const otimista = antes.map((x) => (x.id === a.id ? { ...x, status: destino } : x))
+    setAtividades(otimista)
+    setResumoDoServidor(resumo(otimista))
     setSalvando(a.id)
     setErroDeMover('')
     try {
@@ -230,9 +252,14 @@ export function KanbanDeAtividades({
       // A resposta é a verdade: o servidor carimba a conclusão e mexe no
       // `updated_at`, e seguir com o objeto local deixaria o próximo PATCH com
       // um carimbo velho, levando um 409 que ninguém entenderia.
-      setAtividades((atual) => (atual || []).map((x) => (x.id === a.id ? r.data : x)))
+      setAtividades((atual) => {
+        const lista = (atual || []).map((x) => (x.id === a.id ? r.data : x))
+        setResumoDoServidor(resumo(lista))
+        return lista
+      })
     } catch (e) {
       setAtividades(antes)
+      setResumoDoServidor(resumo(antes))
       setErroDeMover(mensagemDeErro(e, 'gravar'))
     } finally {
       setSalvando(null)
@@ -285,7 +312,19 @@ export function KanbanDeAtividades({
         </p>
         {/* Criar é só de quem planeja (D6c): o botão não aparece para o resto. */}
         {podePlanejar && (
-          <NovaAtividade projetoId={projetoId} fases={fases} pessoas={pessoas} aoCriar={carregar} />
+          <NovaAtividade
+            projetoId={projetoId}
+            fases={fases}
+            pessoas={pessoas}
+            aoCriar={(nova) => {
+              setAtividades((atual) => {
+                const lista = [...(atual || []), nova]
+                setResumoDoServidor(resumo(lista))
+                return lista
+              })
+              setErro('')
+            }}
+          />
         )}
       </div>
 
@@ -381,7 +420,14 @@ export function KanbanDeAtividades({
           pessoas={pessoas}
           podePlanejar={podePlanejar}
           onFechar={() => setEditando(null)}
-          onSalvo={() => { setEditando(null); carregar() }}
+          onSalvo={(atualizada) => {
+            setEditando(null)
+            setAtividades((atual) => {
+              const lista = (atual || []).map((x) => (x.id === atualizada.id ? atualizada : x))
+              setResumoDoServidor(resumo(lista))
+              return lista
+            })
+          }}
         />
       )}
     </div>

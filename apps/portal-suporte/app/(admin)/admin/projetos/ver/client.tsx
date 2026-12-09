@@ -13,8 +13,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
-import { ArrowLeft, TriangleAlert, Plus, Archive, List, GanttChartSquare, LayoutGrid } from 'lucide-react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { ArrowLeft, TriangleAlert, Plus, Archive, List, GanttChartSquare, LayoutGrid, Trash2 } from 'lucide-react'
 import { projetosApi, type CardDoProjeto, type ProjetoDetalhe } from '@/lib/api/projetos'
 import {
   PROJETO_STATUS_CLASSES, PROJETO_STATUS_LABELS, PROJETO_TIPO_LABELS,
@@ -32,11 +32,13 @@ import { corDoProjeto } from '@/lib/projetos-cores'
 
 export default function ProjetoVerClient() {
   const params = useSearchParams()
+  const router = useRouter()
   const id = params?.get('id') || ''
   const acesso = useMeuAcesso()
   const [projeto, setProjeto] = useState<ProjetoDetalhe | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
+  const [apagando, setApagando] = useState(false)
   const [vinculando, setVinculando] = useState(false)
   // O diálogo de planejamento vive AQUI: a lista e o Roadmap abrem o mesmo, e
   // duas cópias do mesmo diálogo é como as duas telas começam a divergir.
@@ -199,13 +201,38 @@ export default function ProjetoVerClient() {
             </div>
           </details>
           {acesso.podePlanejar && (
-            <button
-              onClick={() => setVinculando(true)}
-              className="ml-auto inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Pendurar
-            </button>
+            <>
+              <button
+                onClick={() => setVinculando(true)}
+                className="ml-auto inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Pendurar
+              </button>
+              <button
+                type="button"
+                disabled={apagando}
+                onClick={async () => {
+                  const ok = window.confirm(
+                    `Apagar o projeto ${projeto.codigo} — ${projeto.nome}?\n\nCards Dev só saem do projeto (continuam no quadro).`,
+                  )
+                  if (!ok) return
+                  setApagando(true)
+                  try {
+                    await projetosApi.apagar(projeto.id)
+                    router.push('/admin/projetos')
+                  } catch (e) {
+                    setErro(e instanceof Error ? e.message : 'Não foi possível apagar o projeto.')
+                    setApagando(false)
+                  }
+                }}
+                className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-red-500/40 text-[11px] font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400 shrink-0"
+                title="Apagar projeto"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {apagando ? '…' : 'Apagar'}
+              </button>
+            </>
           )}
         </div>
 
@@ -287,13 +314,39 @@ export default function ProjetoVerClient() {
             )}
           </div>
           {acesso.podePlanejar && (
-            <button
-              onClick={() => setVinculando(true)}
-              className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-lg"
-            >
-              <Plus className="w-4 h-4" />
-              Pendurar cards
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setVinculando(true)}
+                className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-lg"
+              >
+                <Plus className="w-4 h-4" />
+                Pendurar cards
+              </button>
+              <button
+                type="button"
+                disabled={apagando}
+                onClick={async () => {
+                  const ok = window.confirm(
+                    `Apagar o projeto ${projeto.codigo} — ${projeto.nome}?\n\nCards Dev só saem do projeto (continuam no quadro). Fases, marcos, dependências e atividades locais são apagados.`,
+                  )
+                  if (!ok) return
+                  setApagando(true)
+                  setErro('')
+                  try {
+                    await projetosApi.apagar(projeto.id)
+                    router.push('/admin/projetos')
+                  } catch (e) {
+                    setErro(e instanceof Error ? e.message : 'Não foi possível apagar o projeto.')
+                    setApagando(false)
+                  }
+                }}
+                className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-red-500/40 text-sm font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400"
+                title="Apagar projeto"
+              >
+                <Trash2 className="w-4 h-4" />
+                {apagando ? 'Apagando…' : 'Apagar'}
+              </button>
+            </div>
           )}
         </div>
 
