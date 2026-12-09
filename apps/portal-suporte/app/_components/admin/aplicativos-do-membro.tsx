@@ -7,7 +7,7 @@
 
 import { useCallback, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { APLICATIVOS, type AcessoAoApp } from '@/lib/acesso-app'
+import { APLICATIVOS, APPS_SEM_CAIXA, type AcessoAoApp } from '@/lib/acesso-app'
 import { AcessoAppCampo } from './acesso-app-campo'
 
 export function AplicativosDoMembro({ membroId, ativo }: { membroId: string; ativo?: boolean }) {
@@ -44,6 +44,13 @@ export function AplicativosDoMembro({ membroId, ativo }: { membroId: string; ati
           {APLICATIVOS.map((app) => (
             <AcessoAppCampo key={app.slug} app={app} membroId={membroId} ativo={ativo} aoLer={aoLer} />
           ))}
+          <ul className="space-y-0.5 pt-1 text-xs text-muted-foreground">
+            {APPS_SEM_CAIXA.map((app) => (
+              <li key={app.nome}>
+                <span className="font-medium text-foreground">{app.nome}</span>: {app.motivo}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

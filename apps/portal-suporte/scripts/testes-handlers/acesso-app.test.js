@@ -90,6 +90,11 @@ const SLUGS = ['faturamento', 'portal-crm']
   ok('lista: descrição do Faturamento do desenho', fat && fat.nome === 'Faturamento' && fat.descricao === 'Dá acesso ao app de Faturamento pelo Hub, inclusive emitir nota fiscal em nome da empresa. Grava na hora, fora do Salvar.')
   ok('lista: toda descrição avisa que grava fora do Salvar', A.APLICATIVOS.every((a) => a.descricao.endsWith('Grava na hora, fora do Salvar.')))
   ok('papel de entrada é user', A.PAPEL_DE_ENTRADA === 'user')
+  const SEM_CAIXA = ['Gestão de Horas', 'Aprendizado', 'Central de Gestão', 'Suporte', 'AraraTech']
+  ok('sem caixa: os 5 apps do Hub, na ordem', Array.isArray(A.APPS_SEM_CAIXA) && JSON.stringify(A.APPS_SEM_CAIXA.map((a) => a.nome)) === JSON.stringify(SEM_CAIXA), JSON.stringify((A.APPS_SEM_CAIXA || []).map((a) => a.nome)))
+  ok('sem caixa: nenhum app com caixa repetido aqui', (A.APPS_SEM_CAIXA || []).every((x) => !A.APLICATIVOS.some((c) => c.nome === x.nome || x.nome === 'CRM')))
+  ok('sem caixa: todo app tem motivo', (A.APPS_SEM_CAIXA || []).every((x) => typeof x.motivo === 'string' && x.motivo.length > 10 && x.motivo.endsWith('.')))
+  ok('sem caixa: Horas avisa que vem por aqui', ((A.APPS_SEM_CAIXA || []).find((x) => x.nome === 'Gestão de Horas') || {}).motivo === 'em breve por aqui.')
 
   // ── 1. A1: o membro vem da listagem real ──
   const h278 = carregarHandler('278 profiles GET /profiles (')
@@ -251,6 +256,9 @@ const SLUGS = ['faturamento', 'portal-crm']
   ok('subseção: começa fechada', sub.split('const [aberto, setAberto] = useState(false)').length === 2)
   ok('subseção: as caixas só montam aberta', sub.split('{aberto && (').length === 2 && sub.indexOf('{aberto && (') < sub.indexOf('<AcessoAppCampo'))
   ok('subseção: uma caixa por app da lista', sub.includes('APLICATIVOS.map((app) => (') && sub.split('<AcessoAppCampo key={app.slug} app={app} membroId={membroId} ativo={ativo} aoLer={aoLer} />').length === 2)
+  const iAberto = sub.indexOf('{aberto && ('), iCaixas = sub.indexOf('<AcessoAppCampo'), iSem = sub.indexOf('APPS_SEM_CAIXA.map((app) => (')
+  ok('subseção: os apps sem caixa aparecem, abertos e depois das caixas', sub.split('APPS_SEM_CAIXA.map((app) => (').length === 2 && iAberto > 0 && iCaixas > iAberto && iSem > iCaixas, JSON.stringify({ iAberto, iCaixas, iSem }))
+  ok('subseção: cada app sem caixa mostra nome e motivo', sub.split('{app.nome}</span>: {app.motivo}').length === 2)
   ok('subseção: seta que abre e fecha', sub.includes('onClick={() => setAberto((v) => !v)}') && sub.includes('aria-expanded={aberto}') && sub.includes('ChevronDown') && sub.includes('ChevronRight'))
 
   const campo = semComentario(CAMPO)
@@ -268,6 +276,6 @@ const SLUGS = ['faturamento', 'portal-crm']
   ok('campo: título e descrição do app', campo.includes('{tituloDaCaixa(app.nome, papel)}') && campo.split('{app.descricao}').length === 2)
   ok('campo: mostra o estado da leitura', campo.includes("acesso.estado === 'conferindo' && (") && campo.includes('Conferindo…') && campo.includes("acesso.estado === 'erro' && ("))
 
-  ok('sentinela: total de casos', casos === 95, casos)
+  ok('sentinela: total de casos', casos === 101, casos)
   fim()
 })().catch((e) => { console.log('FALHA  erro fora de caso: ' + (e && e.stack || e)); process.exit(1) })

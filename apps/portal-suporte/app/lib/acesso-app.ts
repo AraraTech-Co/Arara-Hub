@@ -40,6 +40,19 @@ export const APLICATIVOS: readonly Aplicativo[] = [
   },
 ]
 
+/**
+ * Os outros apps do Hub, que não têm caixa aqui, cada um com o motivo curto.
+ * Desenho: docs/portal-suporte/2026-12-09-desenho-aplicativos-os-7-apps.md
+ * O Gestão de Horas sai desta lista quando ganhar a caixa.
+ */
+export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [
+  { nome: 'Gestão de Horas', motivo: 'em breve por aqui.' },
+  { nome: 'Aprendizado', motivo: 'a entrada é o perfil de equipe na plataforma.' },
+  { nome: 'Central de Gestão', motivo: 'a entrada é o cadastro na própria Central.' },
+  { nome: 'Suporte', motivo: 'a entrada é este cadastro: o nível e o Desativar.' },
+  { nome: 'AraraTech', motivo: 'é o site público, sem entrada por aqui.' },
+]
+
 export type MembroDoApp = { userId: string; role: string }
 
 /** O que a caixa mostra. `papel: null` = sem acesso. */
