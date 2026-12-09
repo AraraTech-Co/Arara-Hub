@@ -103,9 +103,14 @@ export function GanttBarra({
           {/* Ponto de ligação: puxe daqui até outra barra para dizer que ela só
               começa depois desta. */}
           <span
-            onPointerDown={(e) => aoIniciarArrasto('ligar', e)}
-            className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border border-indigo-500 bg-background opacity-0 group-hover:opacity-100 cursor-crosshair"
-            title="Arraste deste card até outro: o destino só começa depois deste (fim → início)"
+            data-gantt-no-pan
+            onPointerDown={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              aoIniciarArrasto('ligar', e)
+            }}
+            className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full border-2 border-indigo-500 bg-background shadow-sm opacity-70 group-hover:opacity-100 cursor-crosshair"
+            title="Arraste a flecha até outro card: o destino só começa depois deste"
           />
         </>
       )}

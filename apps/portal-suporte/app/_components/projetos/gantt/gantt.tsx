@@ -92,6 +92,8 @@ export function Gantt({
   const [ctrlDown, setCtrlDown] = useState(false)
   const [panAtivo, setPanAtivo] = useState(false)
   const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  /** Depois de arrastar/pintar/ligar, o click sintético não abre o menu. */
+  const ignorarClickRef = useRef(false)
 
   // Densidade: o miolo do projeto enche a largura útil; pad de ~1 tela de cada lado
   // deixa sempre overflow horizontal — sem isso o pan só sobe/desce (nada pra rolar).
@@ -291,14 +293,16 @@ export function Gantt({
     }
   }, [atualizarFaixa, expandirSeNaBorda, escala, base.pxPorDia, base.totalDias, larguraUtil, g.pxPorDia])
 
-  // Arrastar o fundo navega os dias (Agenda). Ctrl/Alt/meio = mão explícita.
-  // Shift+arrastar no vazio = pintar span (não pan).
+  // Arrastar o fundo/régua navega os dias (Agenda). Linha do card = pintar datas.
+  // Ctrl/Alt/meio = mão explícita em qualquer lugar.
   useEffect(() => {
     const el = rolagem.current
     if (!el) return
     const alvoBloqueiaPan = (t: EventTarget | null) => {
       if (!(t instanceof Element)) return false
-      return !!t.closest('[data-gantt-barra], input, textarea, select, a, button, [data-gantt-no-pan]')
+      return !!t.closest(
+        '[data-gantt-barra], [data-gantt-linha-card], input, textarea, select, a, button, [data-gantt-no-pan]',
+      )
     }
     const down = (e: PointerEvent) => {
       if (e.button === 1) {
@@ -309,8 +313,6 @@ export function Gantt({
         return
       }
       if (e.button !== 0) return
-      // Shift reserva o gesto para pintar o span.
-      if (e.shiftKey) return
       const forcarMao = e.ctrlKey || e.altKey || e.metaKey
       if (!forcarMao && alvoBloqueiaPan(e.target)) return
       e.preventDefault()
@@ -421,10 +423,22 @@ export function Gantt({
     })
   }, [])
 
+  const engolirProximoClick = useCallback(() => {
+    ignorarClickRef.current = true
+    window.setTimeout(() => { ignorarClickRef.current = false }, 400)
+  }, [])
+
+  const aoClicarBarra = useCallback((card: CardDoProjeto) => {
+    if (ignorarClickRef.current) return
+    aoPlanejar(card)
+  }, [aoPlanejar])
+
   const iniciarPintura = useCallback((card: CardDoProjeto, e: React.PointerEvent) => {
-    // Shift+arraste pinta o span; sem Shift o fundo é pan (navegar dias).
-    if (!podePlanejar || e.button !== 0 || !e.shiftKey) return
+    // Arraste na linha do card pinta o span e grava ao soltar (sem abrir o menu).
+    if (!podePlanejar || e.button !== 0) return
     if (e.altKey || e.ctrlKey || e.metaKey) return
+    // Barra/handles já têm o próprio gesto.
+    if ((e.target as Element | null)?.closest?.('[data-gantt-barra]')) return
     e.preventDefault()
     e.stopPropagation()
     const dia = diaNoPonteiro(e.clientX)
@@ -460,6 +474,7 @@ export function Gantt({
         const atual = arrasto
         setArrasto(null)
         if (!atual.delta) return
+        engolirProximoClick()
         const card = projeto.cards.find((c) => c.id === atual.ticketId)
         if (!card) return
         const { inicio, fim } = aplicarDelta(atual)
@@ -470,6 +485,7 @@ export function Gantt({
       if (pintura) {
         const atual = pintura
         setPintura(null)
+        engolirProximoClick()
         const card = projeto.cards.find((c) => c.id === atual.ticketId)
         if (!card) return
         const ini = Math.min(atual.diaA, atual.diaB)
@@ -480,6 +496,7 @@ export function Gantt({
       if (ligacao) {
         const atual = ligacao
         setLigacao(null)
+        engolirProximoClick()
         const r = corpo.current?.getBoundingClientRect()
         if (!r) return
         const indice = Math.floor((e.clientY - r.top) / ALTURA_LINHA)
@@ -504,7 +521,7 @@ export function Gantt({
       window.removeEventListener('pointermove', mover)
       window.removeEventListener('pointerup', soltar)
     }
-  }, [arrasto, pintura, ligacao, g, projeto.cards, projeto.id, gravarDatas, aoMudar, diaNoPonteiro])
+  }, [arrasto, pintura, ligacao, g, projeto.cards, projeto.id, gravarDatas, aoMudar, diaNoPonteiro, engolirProximoClick])
 
   const removerDependencia = useCallback(async (id: string) => {
     setSalvando(true)
@@ -634,8 +651,8 @@ export function Gantt({
         {salvando && <span className="text-xs text-muted-foreground">salvando…</span>}
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground ml-auto">
-          <span className="hidden sm:inline text-[10px] text-muted-foreground/80" title="Arrastar navega os dias · Ctrl = mão · roda = zoom · Shift+arrastar pinta o span">
-            arrastar = dias · roda = zoom
+          <span className="hidden sm:inline text-[10px] text-muted-foreground/80" title="Linha do card: arraste grava datas · régua/Ctrl: navega dias · flecha liga dependência · roda = zoom">
+            arraste = datas · flecha = liga
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-3 h-2 rounded-sm bg-indigo-500/70" /> no prazo
@@ -786,15 +803,18 @@ export function Gantt({
                 return (
                   <div
                     key={l.chave}
+                    {...(l.tipo === 'card' ? { 'data-gantt-linha-card': '' } : {})}
                     onPointerDown={l.tipo === 'card' && podePlanejar
                       ? (e) => iniciarPintura(l.card, e)
                       : undefined}
                     className={`absolute left-0 right-0 border-b border-border ${
-                      l.tipo === 'fase' ? 'bg-muted/40' : ''
+                      l.tipo === 'fase' ? 'bg-muted/40' : podePlanejar ? 'cursor-crosshair' : ''
                     }`}
                     style={{ top: i * ALTURA_LINHA, height: ALTURA_LINHA }}
-                    title={l.tipo === 'card' && podePlanejar && inicio === null
-                      ? 'Shift+arraste para marcar início → fim · arrastar navega os dias'
+                    title={l.tipo === 'card' && podePlanejar
+                      ? (inicio === null
+                        ? 'Arraste para marcar início → fim (grava ao soltar)'
+                        : 'Arraste no vazio para remarcar datas · puxe a flecha para ligar')
                       : undefined}
                   >
                     {inicio !== null && fim !== null && (
@@ -812,7 +832,7 @@ export function Gantt({
                         tipo={l.tipo}
                         arrastando={emArrasto}
                         onClick={l.tipo === 'card' && podeMexerNoCard && !arrasto && !pintura
-                          ? () => aoPlanejar(l.card)
+                          ? () => aoClicarBarra(l.card)
                           : undefined}
                         aoIniciarArrasto={l.tipo === 'card' && podePlanejar && !pintando
                           ? (modo, e) => iniciarArrasto(l.card, modo, e)
@@ -846,8 +866,8 @@ export function Gantt({
 
       <p className="shrink-0 text-[10px] text-muted-foreground">
         {podePlanejar
-          ? 'Arrastar navega os dias (Agenda) · Ctrl = mão · roda = zoom · Shift+arraste pinta o span · ← → / Hoje.'
-          : 'Arrastar navega os dias · Ctrl = mão · roda = zoom · clique na barra abre o painel.'}
+          ? 'Arraste na linha do card para criar/remarcar datas (grava ao soltar, sem menu) · puxe a flecha de uma barra até outra para ligar · régua/Ctrl navegam os dias · roda = zoom.'
+          : 'Arrastar a régua navega os dias · Ctrl = mão · roda = zoom · clique na barra abre o painel.'}
       </p>
     </div>
   )
