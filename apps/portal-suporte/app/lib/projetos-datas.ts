@@ -117,3 +117,12 @@ export function janela(datas: unknown[], folgaDias = 3): { inicio: number; fim: 
   // Uma janela curta demais espreme tudo num canto; 14 dias é o mínimo legível.
   return fim - inicio < 14 ? { inicio, fim: inicio + 14 } : { inicio, fim }
 }
+
+/** Horizonte fixo do Roadmap: hoje → +N meses (sem expansão infinita). */
+export const SPAN_ROADMAP_MESES = 6
+
+export function janelaRoadmap(hoje = hojeDia(), meses = SPAN_ROADMAP_MESES): { inicio: number; fim: number } {
+  const d = new Date(hoje * MS_DIA)
+  const fim = Math.round(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + meses, d.getUTCDate()) / MS_DIA)
+  return { inicio: hoje, fim: Math.max(fim, hoje + 14) }
+}

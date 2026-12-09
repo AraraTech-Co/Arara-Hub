@@ -22,7 +22,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Flag, Lock, TriangleAlert, Undo2 } from 'lucide-react'
 import { projetosApi, type CardDoProjeto, type ProjetoDetalhe } from '@/lib/api/projetos'
 import {
-  ESCALA_LABELS, dataDoDia, diaDe, faixasDeMes, fimDeSemana, marcasDaRegua, type Escala,
+  ESCALA_LABELS, dataDoDia, diaDe, faixasDeMes, fimDeSemana, janelaRoadmap,
+  marcasDaRegua, type Escala,
 } from '@/lib/projetos-datas'
 import { useGanttDatas } from '@/hooks/use-gantt-datas'
 import { dataBR } from '@/lib/projetos'
@@ -84,27 +85,22 @@ export function Gantt({
   /** Zoom manual (roda do mouse) sobre o px/dia automático. */
   const [zoom, setZoom] = useState(1)
   const zoomRef = useRef(1)
-  /** Folga extra além do pad mínimo — cresce ao chegar na borda (calendário infinito). */
-  const [extraEsq, setExtraEsq] = useState(0)
-  const [extraDir, setExtraDir] = useState(0)
-  const extraEsqRef = useRef(0)
-  const pendingScrollFix = useRef(0)
   const [ctrlDown, setCtrlDown] = useState(false)
   const [panAtivo, setPanAtivo] = useState(false)
   const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   /** Depois de arrastar/pintar/ligar, o click sintético não abre o menu. */
   const ignorarClickRef = useRef(false)
 
-  // Densidade: o miolo do projeto enche a largura útil; pad de ~1 tela de cada lado
-  // deixa sempre overflow horizontal — sem isso o pan só sobe/desce (nada pra rolar).
-  const pxBase = larguraUtil > 0 && base.totalDias > 0
-    ? Math.max(base.pxPorDia, larguraUtil / base.totalDias)
+  // Horizonte fixo: hoje → +6 meses. Sem pad infinito (era o salto pra 1980).
+  const span = useMemo(() => janelaRoadmap(base.hoje), [base.hoje])
+  const spanDias = span.fim - span.inicio + 1
+  const pxBase = larguraUtil > 0 && spanDias > 0
+    ? Math.max(base.pxPorDia, larguraUtil / spanDias)
     : base.pxPorDia
-  const pxPorDia = Math.min(96, Math.max(2, pxBase * zoom))
+  // Zoom mínimo = 1 (os 6 meses cabem na tela); zoom in só aperta os dias.
+  const pxPorDia = Math.min(96, Math.max(2, pxBase * Math.max(1, zoom)))
   const g = useMemo(() => {
-    const pad = Math.max(21, larguraUtil > 0 ? Math.ceil((larguraUtil * 1.15) / Math.max(pxPorDia, 1)) : 28)
-    const inicio = base.inicio - pad - extraEsq
-    const fim = base.fim + pad + extraDir
+    const { inicio, fim } = span
     const totalDias = fim - inicio + 1
     return {
       ...base,
@@ -117,7 +113,7 @@ export function Gantt({
       marcas: marcasDaRegua(inicio, fim, escala),
       meses: faixasDeMes(inicio, fim),
     }
-  }, [base, pxPorDia, larguraUtil, extraEsq, extraDir, escala])
+  }, [base, pxPorDia, span, escala])
 
   const diaNoPonteiro = useCallback((clientX: number) => {
     const r = corpo.current?.getBoundingClientRect()
@@ -164,14 +160,10 @@ export function Gantt({
     window.setTimeout(atualizarFaixa, 350)
   }, [g.pxPorDia, atualizarFaixa])
 
-  // Ao abrir / trocar escala: hoje no enquadramento e zoom/pad neutros.
+  // Ao abrir / trocar escala: hoje no enquadramento e zoom neutro.
   useEffect(() => {
     zoomRef.current = 1
     setZoom(1)
-    extraEsqRef.current = 0
-    setExtraEsq(0)
-    setExtraDir(0)
-    pendingScrollFix.current = 0
     scrollParaHoje(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [escala])
@@ -188,16 +180,7 @@ export function Gantt({
     const ro = new ResizeObserver(medir)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [escala, base.totalDias])
-
-  // Depois de prepender dias à esquerda, corrige o scroll para não “pular”.
-  useEffect(() => {
-    const el = rolagem.current
-    if (!el || !pendingScrollFix.current) return
-    el.scrollLeft += pendingScrollFix.current
-    pendingScrollFix.current = 0
-    atualizarFaixa()
-  }, [extraEsq, g.pxPorDia, atualizarFaixa])
+  }, [escala, spanDias])
 
   // Ctrl → cursor mão; soltar Ctrl cancela o modo.
   useEffect(() => {
@@ -218,72 +201,48 @@ export function Gantt({
     }
   }, [])
 
-  // Chegando na borda: abre mais dias (estilo Agenda — sempre dá pra navegar).
-  const expandindoRef = useRef(false)
-  const expandirSeNaBorda = useCallback(() => {
-    const el = rolagem.current
-    if (!el || g.pxPorDia <= 0 || expandindoRef.current) return
-    const nomesW = nomesCol.current?.offsetWidth ?? 0
-    const util = Math.max(g.pxPorDia * 7, el.clientWidth - nomesW)
-    const margem = util * 0.4
-    const add = Math.max(14, Math.ceil(util / g.pxPorDia))
-
-    if (el.scrollLeft < margem) {
-      expandindoRef.current = true
-      pendingScrollFix.current += add * g.pxPorDia
-      extraEsqRef.current += add
-      setExtraEsq(extraEsqRef.current)
-      requestAnimationFrame(() => { expandindoRef.current = false })
-      return
-    }
-    const max = el.scrollWidth - el.clientWidth
-    if (max > 0 && el.scrollLeft > max - margem) {
-      expandindoRef.current = true
-      setExtraDir((n) => n + add)
-      requestAnimationFrame(() => { expandindoRef.current = false })
-    }
-  }, [g.pxPorDia])
-
-  // Roda do mouse → zoom (afasta/aproxima as datas); Shift = rolagem vertical nativa.
+  // Roda: pan horizontal suave nos 6 meses; Ctrl+roda = zoom (sem sair do span).
   useEffect(() => {
     const el = rolagem.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       if (e.shiftKey) return
       if (Math.abs(e.deltaY) < 1 && Math.abs(e.deltaX) < 1) return
-      e.preventDefault()
 
+      // Sem Ctrl: rolar = navegar dias (trackpad/roda), sem expandir a régua.
+      if (!e.ctrlKey && !e.metaKey) {
+        e.preventDefault()
+        const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+        el.scrollLeft += delta
+        atualizarFaixa()
+        return
+      }
+
+      e.preventDefault()
       const nomesW = nomesCol.current?.offsetWidth ?? 0
       const rect = el.getBoundingClientRect()
       const V = e.clientX - rect.left
       const oldPx = g.pxPorDia
-      // Dia (fracionário) sob o ponteiro — ancora o zoom.
       const offsetAntes = el.scrollLeft + Math.max(0, V - nomesW)
       const diaFrac = offsetAntes / Math.max(oldPx, 0.001)
 
       const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
-      // Rolar para baixo / afastando = datas menores (zoom out).
-      const fator = delta > 0 ? 1 / 1.12 : 1.12
-      const prox = Math.min(6, Math.max(0.25, zoomRef.current * fator))
+      const fator = delta > 0 ? 1 / 1.08 : 1.08
+      // Mínimo 1 = os 6 meses cabem na tela; sem zoom-out infinito.
+      const prox = Math.min(6, Math.max(1, zoomRef.current * fator))
       if (prox === zoomRef.current) return
       zoomRef.current = prox
       setZoom(prox)
 
-      const fill = larguraUtil > 0 && base.totalDias > 0
-        ? Math.max(base.pxPorDia, larguraUtil / base.totalDias)
+      const fill = larguraUtil > 0 && spanDias > 0
+        ? Math.max(base.pxPorDia, larguraUtil / spanDias)
         : base.pxPorDia
-      const newPx = Math.min(96, Math.max(2, fill * prox))
+      const newPx = Math.min(96, Math.max(2, fill * Math.max(1, prox)))
       const offsetDepois = diaFrac * newPx
       el.scrollLeft = Math.max(0, offsetDepois - Math.max(0, V - nomesW))
-      requestAnimationFrame(() => {
-        atualizarFaixa()
-        expandirSeNaBorda()
-      })
+      requestAnimationFrame(atualizarFaixa)
     }
-    const onScroll = () => {
-      atualizarFaixa()
-      expandirSeNaBorda()
-    }
+    const onScroll = () => atualizarFaixa()
     el.addEventListener('wheel', onWheel, { passive: false })
     el.addEventListener('scroll', onScroll, { passive: true })
     atualizarFaixa()
@@ -291,7 +250,7 @@ export function Gantt({
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('scroll', onScroll)
     }
-  }, [atualizarFaixa, expandirSeNaBorda, escala, base.pxPorDia, base.totalDias, larguraUtil, g.pxPorDia])
+  }, [atualizarFaixa, escala, base.pxPorDia, spanDias, larguraUtil, g.pxPorDia])
 
   // Arrastar o fundo/régua navega os dias (Agenda). Linha do card = pintar datas.
   // Ctrl/Alt/meio = mão explícita em qualquer lugar.
@@ -327,7 +286,6 @@ export function Gantt({
       el.scrollLeft = p.left - (e.clientX - p.x)
       el.scrollTop = p.top - (e.clientY - p.y)
       atualizarFaixa()
-      expandirSeNaBorda()
     }
     const up = () => {
       panRef.current = null
@@ -343,7 +301,7 @@ export function Gantt({
       window.removeEventListener('pointerup', up, true)
       window.removeEventListener('pointercancel', up, true)
     }
-  }, [atualizarFaixa, expandirSeNaBorda])
+  }, [atualizarFaixa])
 
   // ── Gravação ───────────────────────────────────────────────────────────────
   const gravarDatas = useCallback(async (
@@ -651,8 +609,8 @@ export function Gantt({
         {salvando && <span className="text-xs text-muted-foreground">salvando…</span>}
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground ml-auto">
-          <span className="hidden sm:inline text-[10px] text-muted-foreground/80" title="Linha do card: arraste grava datas · régua/Ctrl: navega dias · flecha liga dependência · roda = zoom">
-            arraste = datas · flecha = liga
+          <span className="hidden sm:inline text-[10px] text-muted-foreground/80" title="Linha do card: arraste grava datas · régua/Ctrl: navega dias · flecha liga dependência · roda = pan · Ctrl+roda = zoom · janela = 6 meses a partir de hoje">
+            arraste = datas · flecha = liga · 6 meses
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-3 h-2 rounded-sm bg-indigo-500/70" /> no prazo
@@ -866,8 +824,8 @@ export function Gantt({
 
       <p className="shrink-0 text-[10px] text-muted-foreground">
         {podePlanejar
-          ? 'Arraste na linha do card para criar/remarcar datas (grava ao soltar, sem menu) · puxe a flecha de uma barra até outra para ligar · régua/Ctrl navegam os dias · roda = zoom.'
-          : 'Arrastar a régua navega os dias · Ctrl = mão · roda = zoom · clique na barra abre o painel.'}
+          ? 'Arraste na linha do card para criar/remarcar datas (grava ao soltar, sem menu) · puxe a flecha de uma barra até outra para ligar · régua/Ctrl navegam os dias · roda = pan · Ctrl+roda = zoom · janela fixa: 6 meses a partir de hoje.'
+          : 'Arrastar a régua navega os dias · Ctrl = mão · roda = pan · Ctrl+roda = zoom · janela: 6 meses a partir de hoje.'}
       </p>
     </div>
   )
