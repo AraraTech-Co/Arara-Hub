@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, dataBr, ErroApi, instanteBr, type Membro, novaChave, type RegistroMkt, STATUS_MKT } from './lib/api'
+import { api, dataBr, ErroApi, hojeSP, instanteBr, type Membro, novaChave, type RegistroMkt, STATUS_MKT } from './lib/api'
 
 type Props = { membros: Membro[]; nomeDe: (id: string | null) => string; onSessaoPerdida: () => void }
 
@@ -117,7 +117,7 @@ const doReg = (r: RegistroMkt): Form => ({
 
 function MktPainel({ registro, membros, onFechar, onSalvo }: { registro: RegistroMkt | null; membros: Membro[]; onFechar: () => void; onSalvo: () => void }) {
   const [base, setBase] = useState(registro)
-  const [form, setForm] = useState<Form>(registro ? doReg(registro) : { titulo: '', descricao: '', status: 'planejado', responsavel_id: '', data_referencia: '' })
+  const [form, setForm] = useState<Form>(registro ? doReg(registro) : { titulo: '', descricao: '', status: 'planejado', responsavel_id: '', data_referencia: hojeSP() })
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<{ msg: string; campo?: string } | null>(null)
   const [conflito, setConflito] = useState<RegistroMkt | null>(null)

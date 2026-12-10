@@ -40,6 +40,8 @@ export type HandlerCtx = {
     podeGravarTelefone: (alvoId: string) => Promise<boolean>
     /** A pessoa (id da plataforma) é admin global? Não-string conta como sim; erro de leitura lança. */
     ehAdminGlobal: (userId: string) => Promise<boolean>
+    /** Pessoas ativas com acesso a ESTE app (membership e dono): `{ id, name }`. Só com pessoa; lança com chave de API. */
+    membrosDoApp: () => Promise<{ id: string; name: string }[]>
     /** Troca a senha do PRÓPRIO usuário: confere a atual, limita tentativas, grava e encerra os tokens de renovação. */
     changeOwnPassword: (input: {
       userId: string

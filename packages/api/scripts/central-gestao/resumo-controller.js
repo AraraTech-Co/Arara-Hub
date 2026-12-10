@@ -235,11 +235,15 @@ async function _rota(ctx) {
           var reg = rm.itens[x];
           if (typeof reg.titulo !== 'string') continue;
           if (reg.status === 'planejado' || reg.status === 'em_andamento') mv.abertos += 1;
-          var dc = new Date(reg.criado_em);
-          if (!isNaN(dc.getTime())) {
-            var diaC = _dataSP(dc);
-            if (diaC >= inicio && diaC < fim) mv.criados += 1;
+          // Mês a que o registro se refere; registro antigo sem a data usa o dia da criação (SP).
+          var diaR = null;
+          if (typeof reg.data_referencia === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(reg.data_referencia)) {
+            diaR = reg.data_referencia;
+          } else {
+            var dc = new Date(reg.criado_em);
+            if (!isNaN(dc.getTime())) diaR = _dataSP(dc);
           }
+          if (diaR && diaR >= inicio && diaR < fim) mv.criados += 1;
         }
       }
     } catch (e) {
@@ -251,9 +255,9 @@ async function _rota(ctx) {
     areaMkt = {
       area_key: 'marketing', label: 'Marketing', state: mEstado, reason_code: mMotivo,
       indicadores: [
-        ind({ key: 'marketing.criados_periodo', label: 'Registros criados no período', tipo: 'periodo', unit: mFonte.unit,
+        ind({ key: 'marketing.criados_periodo', label: 'Registros de referência no período', tipo: 'periodo', unit: mFonte.unit,
           source_key: mFonte.source_key, source_label: mFonte.source_label, state: mEstado, reason: mMotivo, valor: mv && mv.criados,
-          universo: 'Registros de marketing da Central com data de criação (fuso de São Paulo) no período, em qualquer status' }, agora),
+          universo: 'Registros de marketing da Central com data de referência no período, em qualquer status; sem data de referência, vale o dia da criação (fuso de São Paulo)' }, agora),
         ind({ key: 'marketing.nao_concluidos', label: 'Não concluídos', tipo: 'agora', unit: mFonte.unit,
           source_key: mFonte.source_key, source_label: mFonte.source_label, state: mEstado, reason: mMotivo, valor: mv && mv.abertos,
           universo: 'Registros de marketing da Central com status Planejado ou Em andamento' }, agora),

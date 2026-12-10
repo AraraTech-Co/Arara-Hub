@@ -147,14 +147,54 @@ function _opcao(v, lista, campo) {
   return { valor: v };
 }
 
-// Responsável: vazio, ou um Profile ativo da Central.
+// Quem a plataforma dá como membro deste app (membership e dono). Sem a função, ninguém.
+async function _membrosDaPlataforma(ctx) {
+  if (!ctx.users || typeof ctx.users.membrosDoApp !== 'function') return [];
+  var r = await ctx.users.membrosDoApp();
+  return Array.isArray(r) ? r : [];
+}
+
+// Pessoas da Central: Profile ativo, mais quem entra pela membership sem Profile.
+// Profile inativo fica fora mesmo com membership: foi desativado na Central.
+async function _pessoasDaCentral(ctx) {
+  var r = await _lerTodos(ctx.models.Profile, {});
+  var temProfile = {};
+  var lista = [];
+  for (var i = 0; i < r.itens.length; i++) {
+    var p = r.itens[i];
+    temProfile[String(p.id)] = true;
+    if (p.active === true) lista.push({ id: String(p.id), name: typeof p.name === 'string' ? p.name : '' });
+  }
+  var plat = await _membrosDaPlataforma(ctx);
+  for (var j = 0; j < plat.length; j++) {
+    var m = plat[j];
+    if (!m || typeof m.id !== 'string' || temProfile[m.id]) continue;
+    lista.push({ id: m.id, name: typeof m.name === 'string' ? m.name : '' });
+  }
+  lista.sort(function (a, b) { return a.name.localeCompare(b.name, 'pt-BR'); });
+  return { lista: lista, completo: r.completo };
+}
+
+// Responsável: vazio, um Profile ativo da Central, ou membro da Central sem Profile.
 async function _responsavel(ctx, v) {
   if (v === undefined) return { valor: undefined };
   if (v === null || v === '') return { valor: null };
   if (typeof v !== 'string' || v.length > 100) return { erro: 'Responsável inválido.' };
   var p = await ctx.models.Profile.findById(v);
-  if (!p || p.active !== true || String(p.id) !== v) return { erro: 'Responsável não é membro ativo da Central.' };
-  return { valor: v };
+  if (p) {
+    if (p.active !== true || String(p.id) !== v) return { erro: 'Responsável não é membro ativo da Central.' };
+    return { valor: v };
+  }
+  var plat;
+  try {
+    plat = await _membrosDaPlataforma(ctx);
+  } catch (e) {
+    return { falha: true };
+  }
+  for (var i = 0; i < plat.length; i++) {
+    if (plat[i] && plat[i].id === v) return { valor: v };
+  }
+  return { erro: 'Responsável não é membro ativo da Central.' };
 }
 
 // Lê TODAS as linhas do filtro, de 500 em 500. `completo: false` se bater no teto de lotes.

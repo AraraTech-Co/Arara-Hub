@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type Cartao, dataBr, ErroApi, type Eu, type Filtros, HUB_URL, type Membro, sair, STATUS, type Status, token } from './lib/api'
+import { aplicarSalvo } from './lib/quadro'
 import { CartaoPainel } from './CartaoPainel'
 import { Resumo } from './Resumo'
 import { Marketing } from './Marketing'
@@ -132,6 +133,7 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
   const [dados, setDados] = useState<{ itens: Cartao[]; total: number; incompleto: boolean } | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
+  const [oculto, setOculto] = useState<string | null>(null)
   const [aberto, setAberto] = useState<Cartao | 'novo' | null>(null)
   const [arrastando, setArrastando] = useState<string | null>(null)
   const [alvo, setAlvo] = useState<Status | null>(null)
@@ -153,6 +155,7 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
     api.membros().then(setMembros).catch(() => setMembros([]))
   }, [])
   useEffect(carregar, [carregar])
+  useEffect(() => setOculto(null), [filtros])
   useEffect(() => {
     const t = setTimeout(() => setFiltros((f) => (f.q === busca ? f : { ...f, q: busca })), 300)
     return () => clearTimeout(t)
@@ -185,11 +188,14 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
     }
   }
 
+  // O cartão devolvido pelo servidor entra no quadro já; a recarga só confirma depois.
   function salvo(c: Cartao, msg?: string) {
     setAberto(null)
+    const r = aplicarSalvo(dados, c, filtros)
+    setDados(r.dados)
+    setOculto(r.visivel ? null : c.titulo)
     setAviso(msg ?? 'Cartão salvo.')
     carregar()
-    void c
   }
 
   const colunas = filtros.arquivados ? null : STATUS
@@ -249,6 +255,14 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
         {erro && (
           <p className="aviso aviso-erro" role="alert">
             {erro} <button type="button" className="link" onClick={carregar}>Tentar de novo</button>
+          </p>
+        )}
+        {oculto && (
+          <p className="aviso" role="status">
+            “{oculto}” foi salvo, mas os filtros atuais o escondem.{' '}
+            <button type="button" className="link" onClick={() => { setOculto(null); setBusca(''); setFiltros(FILTRO_VAZIO) }}>
+              Limpar filtros
+            </button>
           </p>
         )}
         <div aria-live="polite" className="sr">{aviso}</div>

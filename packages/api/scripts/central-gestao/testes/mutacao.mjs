@@ -14,9 +14,10 @@ const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const ORIGINAL = fs.readFileSync(GEN, 'utf8');
 
 // Equivalentes, provados pela lógica e por isso fora da lista:
-// - GET /cartoes `if ((c.arquivado === true) !== arquivados) continue;` e GET /membros
-//   `if (p.active !== true) continue;`: a leitura já filtra por igualdade EXATA
-//   (`{ arquivado: <bool> }`, `{ active: true }`), então a condição é sempre falsa.
+// - GET /cartoes `if ((c.arquivado === true) !== arquivados) continue;`: a leitura já filtra por
+//   igualdade EXATA (`{ arquivado: <bool> }`), então a condição é sempre falsa.
+// - `_membrosDaPlataforma`: `typeof ctx.users.membrosDoApp !== 'function'` só difere de `!ctx.users`
+//   quando `users` existe sem a função, o que a plataforma não entrega. Fica como defesa.
 //   Ficam como defesa caso a leitura mude.
 // - GET /resumo: a leitura `{ arquivado: false }` e o `if (c.arquivado === true) continue;`
 //   são o mesmo recorte duas vezes; tirar um só não muda nenhuma contagem (o outro garante).
@@ -56,6 +57,24 @@ const MUTANTES = [
   ['resumo: aceita mês 13', 'mm < 1 || mm > 12', 'mm < 1'],
   ['resumo: falha vira zero', "    estado = 'erro';\n    motivo = 'falha_leitura';\n    valores = null;\n  }\n  var indicadores", "    valores = { 'kanban.para_decidir': 0, 'kanban.em_andamento': 0, 'kanban.aguardando': 0, 'kanban.concluidos_periodo': 0, 'kanban.vencidos': 0 };\n  }\n  var indicadores"],
   ['resumo: snapshot no período', 'snapshot_at: !per && ok ? agora : null,', 'snapshot_at: agora,'],
+  // ── onda 1 · M1: pessoas da Central pela membership ──
+  ['M1: lista ignora a plataforma', 'var plat = await _membrosDaPlataforma(ctx);\n  for (var j', 'var plat = [];\n  for (var j'],
+  ['M1: lista inclui Profile inativo', 'if (p.active === true) lista.push(', 'lista.push('],
+  ['M1: lista repete quem tem Profile', "if (!m || typeof m.id !== 'string' || temProfile[m.id]) continue;", "if (!m || typeof m.id !== 'string') continue;"],
+  ['M1: lista sem ordem', "lista.sort(function (a, b) { return a.name.localeCompare(b.name, 'pt-BR'); });", ''],
+  ['M1: lista falha vira vazia', "    return _erro(ctx, 503, 'falha_leitura', 'Não foi possível carregar as pessoas da Central agora.');", '    return ctx.reply.status(200).send([]);'],
+  ['M1: responsável Profile inativo cai na plataforma', 'if (p) {\n    if (p.active !== true', 'if (p && p.active === true) {\n    if (p.active !== true'],
+  ['M1: responsável Profile ativo consulta a plataforma', '    return { valor: v };\n  }\n  var plat;', '  }\n  var plat;'],
+  ['M1: responsável não aceita membro da plataforma', 'if (plat[i] && plat[i].id === v) return { valor: v };', ''],
+  ['M1: responsável falha vira recusa', 'return { falha: true };', 'plat = [];'],
+  ['M1: cartão ignora a falha', "  if (resp.falha) return _erro(ctx, 503, 'falha_leitura'", "  if (false) return _erro(ctx, 503, 'falha_leitura'"],
+  ['M1: edição ignora a falha', "  if (t.falha) return _erro(ctx, 503, 'falha_leitura'", "  if (false) return _erro(ctx, 503, 'falha_leitura'"],
+  // ── onda 1 · M8: marketing pelo mês de referência ──
+  ['M8: conta pela criação', "if (typeof reg.data_referencia === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(reg.data_referencia)) {", 'if (false) {'],
+  ['M8: aceita referência fora do formato', " && /^\\d{4}-\\d{2}-\\d{2}$/.test(reg.data_referencia)) {", ') {'],
+  ['M8: período inclui o fim', 'diaR && diaR >= inicio && diaR < fim', 'diaR && diaR >= inicio && diaR <= fim'],
+  ['M8: sem referência não conta', 'if (!isNaN(dc.getTime())) diaR = _dataSP(dc);', ''],
+  ['M8: criação em UTC', 'if (!isNaN(dc.getTime())) diaR = _dataSP(dc);', 'if (!isNaN(dc.getTime())) diaR = dc.toISOString().slice(0, 10);'],
   // ── resumo: leitura das fontes (fatias 4–6) ──
   ['fontes: 403 vira erro', 'if (res.status === 401 || res.status === 403) return', 'if (res.status === 401) return'],
   ['fontes: 404 vira erro', "if (res.status === 404) return { motivo: 'fonte_nao_configurada' };", ''],
@@ -94,7 +113,7 @@ const MUTANTES = [
   ['vencido: conta arquivado', " && c.arquivado !== true;\n}", ";\n}"],
   ['reabrir: mantém concluido_em', "} else if (antes.status === 'concluido') {", '} else if (false) {'],
   ['concluir: não grava concluido_em', "if (depois.status === 'concluido') {", 'if (false) {'],
-  ['responsável: aceita inativo', "if (!p || p.active !== true || String(p.id) !== v) return", 'if (!p) return'],
+  ['responsável: aceita inativo', "    if (p.active !== true || String(p.id) !== v) return { erro:", "    if (String(p.id) !== v) return { erro:"],
   ['lista: filtro da camada invertido', "_lerTodos(ctx.models.Cartao, { arquivado: arquivados })", "_lerTodos(ctx.models.Cartao, { arquivado: !arquivados })"],
   ['lista: lê só um lote', 'if (linhas.length < LOTE) return { itens: itens, completo: true };', 'return { itens: itens, completo: true };'],
   ['lista: página de 500', 'var PAGINA = 200;', 'var PAGINA = 500;'],
