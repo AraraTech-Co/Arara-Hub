@@ -78,25 +78,27 @@ const soJwt = () => enviados.every((e) => e.auth === 'Bearer J1' && e.chave === 
 const gravou = () => enviados.some((e) => e.method === 'POST' || e.method === 'DELETE')
 
 
-const SLUGS = ['faturamento', 'portal-crm', 'portal-horas', 'central-gestao']
+const SLUGS = ['faturamento', 'portal-crm', 'portal-horas', 'central-gestao', 'portal-cursos']
 
 ;(async () => {
   const { arara } = await import(pathToFileURL(CLIENT).href)
   const A = await import(pathToFileURL(ACESSO).href)
 
   // ── 0. A lista de apps ──
-  ok('lista: Faturamento, CRM, Gestão de Horas e Central, nessa ordem, e nada mais', JSON.stringify(A.APLICATIVOS.map((a) => a.slug)) === JSON.stringify(SLUGS), JSON.stringify(A.APLICATIVOS.map((a) => a.slug)))
+  ok('lista: Faturamento, CRM, Horas, Central e Aprendizado, nessa ordem, e nada mais', JSON.stringify(A.APLICATIVOS.map((a) => a.slug)) === JSON.stringify(SLUGS), JSON.stringify(A.APLICATIVOS.map((a) => a.slug)))
   const fat = A.APLICATIVOS.find((a) => a.slug === 'faturamento')
   ok('lista: descrição do Faturamento do desenho', fat && fat.nome === 'Faturamento' && fat.descricao === 'Dá acesso ao app de Faturamento pelo Hub, inclusive emitir nota fiscal em nome da empresa. Grava na hora, fora do Salvar.')
   ok('lista: toda descrição avisa que grava fora do Salvar', A.APLICATIVOS.every((a) => a.descricao.endsWith('Grava na hora, fora do Salvar.')))
   ok('papel de entrada é user', A.PAPEL_DE_ENTRADA === 'user')
-  const SEM_CAIXA = ['Aprendizado', 'Suporte', 'AraraTech']
-  ok('sem caixa: os 3 apps do Hub, na ordem', Array.isArray(A.APPS_SEM_CAIXA) && JSON.stringify(A.APPS_SEM_CAIXA.map((a) => a.nome)) === JSON.stringify(SEM_CAIXA), JSON.stringify((A.APPS_SEM_CAIXA || []).map((a) => a.nome)))
+  const SEM_CAIXA = ['Suporte', 'AraraTech']
+  ok('sem caixa: os 2 apps do Hub, na ordem', Array.isArray(A.APPS_SEM_CAIXA) && JSON.stringify(A.APPS_SEM_CAIXA.map((a) => a.nome)) === JSON.stringify(SEM_CAIXA), JSON.stringify((A.APPS_SEM_CAIXA || []).map((a) => a.nome)))
   ok('sem caixa: nenhum app com caixa repetido aqui', (A.APPS_SEM_CAIXA || []).every((x) => !A.APLICATIVOS.some((c) => c.nome === x.nome || x.nome === 'CRM')))
   ok('sem caixa: todo app tem motivo', (A.APPS_SEM_CAIXA || []).every((x) => typeof x.motivo === 'string' && x.motivo.length > 10 && x.motivo.endsWith('.')))
   const horas = A.APLICATIVOS.find((a) => a.slug === 'portal-horas')
   const central = A.APLICATIVOS.find((a) => a.slug === 'central-gestao')
   ok('lista: Central com o nome do Hub, o nível membro e o que dá para mexer', !!central && central.nome === 'Central de Gestão' && /entra como membro/.test(central.descricao) && /quadro de decisões, no resumo e no marketing/.test(central.descricao))
+  const cursos = A.APLICATIVOS.find((a) => a.slug === 'portal-cursos')
+  ok('lista: Aprendizado avisa que quem entra edita e apaga cursos', !!cursos && cursos.nome === 'Aprendizado' && /criar, editar e apagar cursos e aulas/.test(cursos.descricao))
   ok('lista: Horas com o nome do Hub e a descrição do nível mais baixo', !!horas && horas.nome === 'Gestão de Horas' && /nível mais baixo/.test(horas.descricao) && /Usuários do Horas/.test(horas.descricao))
 
   // ── 1. A1: o membro vem da listagem real ──
@@ -279,6 +281,6 @@ const SLUGS = ['faturamento', 'portal-crm', 'portal-horas', 'central-gestao']
   ok('campo: título e descrição do app', campo.includes('{tituloDaCaixa(app.nome, papel)}') && campo.split('{app.descricao}').length === 2)
   ok('campo: mostra o estado da leitura', campo.includes("acesso.estado === 'conferindo' && (") && campo.includes('Conferindo…') && campo.includes("acesso.estado === 'erro' && ("))
 
-  ok('sentinela: total de casos', casos === 152, casos)
+  ok('sentinela: total de casos', casos === 178, casos)
   fim()
 })().catch((e) => { console.log('FALHA  erro fora de caso: ' + (e && e.stack || e)); process.exit(1) })

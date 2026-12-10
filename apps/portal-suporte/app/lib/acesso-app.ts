@@ -50,6 +50,12 @@ export const APLICATIVOS: readonly Aplicativo[] = [
     descricao:
       'Dá acesso à Central de Gestão pelo Hub: ver e mexer no quadro de decisões, no resumo e no marketing. Sem cadastro na Central, entra como membro. Grava na hora, fora do Salvar.',
   },
+  {
+    slug: 'portal-cursos',
+    nome: 'Aprendizado',
+    descricao:
+      'Dá acesso ao Aprendizado pelo Hub. Quem tem acesso pode criar, editar e apagar cursos e aulas. Grava na hora, fora do Salvar.',
+  },
 ]
 
 /**
@@ -57,7 +63,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
  * Desenho: docs/portal-suporte/2026-12-09-desenho-aplicativos-os-7-apps.md
  */
 export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [
-  { nome: 'Aprendizado', motivo: 'a entrada é o perfil de equipe na plataforma.' },
   { nome: 'Suporte', motivo: 'a entrada é este cadastro: o nível e o Desativar.' },
   { nome: 'AraraTech', motivo: 'é o site público, sem entrada por aqui.' },
 ]

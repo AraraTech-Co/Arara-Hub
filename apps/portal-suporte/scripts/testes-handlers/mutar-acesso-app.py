@@ -26,20 +26,23 @@ TAG = "<AplicativosDoMembro key={editUser.id} membroId={editUser.id} ativo={edit
 
 MUTANTES = [
     # Lista de apps
-    ("CRM fora da lista", LIB, "    slug: 'portal-crm',", "    slug: 'portal-crm-x',", "lista: Faturamento, CRM, Gestão de Horas e Central"),
-    ("app de enfeite na lista", LIB, "export const APLICATIVOS: readonly Aplicativo[] = [\n", "export const APLICATIVOS: readonly Aplicativo[] = [\n  { slug: 'portal-cursos', nome: 'Cursos', descricao: 'x Grava na hora, fora do Salvar.' },\n", "lista: Faturamento, CRM, Gestão de Horas e Central"),
+    ("CRM fora da lista", LIB, "    slug: 'portal-crm',", "    slug: 'portal-crm-x',", "lista: Faturamento, CRM, Horas, Central e Aprendizado"),
+    ("app de enfeite na lista", LIB, "export const APLICATIVOS: readonly Aplicativo[] = [\n", "export const APLICATIVOS: readonly Aplicativo[] = [\n  { slug: 'portal-cursos', nome: 'Cursos', descricao: 'x Grava na hora, fora do Salvar.' },\n", "lista: Faturamento, CRM, Horas, Central e Aprendizado"),
     ("descrição do Faturamento sem a nota fiscal", LIB, "inclusive emitir nota fiscal em nome da empresa. ", "", "descrição do Faturamento"),
     ("descrição sem o grava na hora", LIB, "sem cadastro lá, entra como vendedor. Grava na hora, fora do Salvar.'", "sem cadastro lá, entra como vendedor.'", "avisa que grava fora do Salvar"),
     # Apps sem caixa (desenho dos 7 apps)
-    ("app sem caixa some da lista", LIB, "  { nome: 'AraraTech', motivo: 'é o site público, sem entrada por aqui.' },\n", "", "sem caixa: os 3 apps"),
+    ("app sem caixa some da lista", LIB, "  { nome: 'AraraTech', motivo: 'é o site público, sem entrada por aqui.' },\n", "", "sem caixa: os 2 apps"),
     ("CRM repetido sem caixa", LIB, "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n", "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n  { nome: 'CRM', motivo: 'repetido aqui por engano.' },\n", "nenhum app com caixa repetido"),
     ("Suporte sem motivo", LIB, "motivo: 'a entrada é este cadastro: o nível e o Desativar.'", "motivo: ''", "todo app tem motivo"),
-    ("Horas fora da lista", LIB, "    slug: 'portal-horas',", "    slug: 'portal-horas-x',", "lista: Faturamento, CRM, Gestão de Horas e Central"),
+    ("Horas fora da lista", LIB, "    slug: 'portal-horas',", "    slug: 'portal-horas-x',", "lista: Faturamento, CRM, Horas, Central e Aprendizado"),
     ("Horas sem o aviso do nível", LIB, "Sem cadastro no Horas, entra no nível mais baixo e sem tarifa até alguém completar o cadastro em Usuários do Horas. ", "", "lista: Horas com o nome do Hub"),
-    ("Central fora da lista", LIB, "    slug: 'central-gestao',", "    slug: 'central-gestao-x',", "lista: Faturamento, CRM, Gestão de Horas e Central"),
+    ("Aprendizado fora da lista", LIB, "    slug: 'portal-cursos',", "    slug: 'portal-cursos-x',", "lista: Faturamento, CRM, Horas, Central e Aprendizado"),
+    ("Aprendizado sem o aviso de edição", LIB, " Quem tem acesso pode criar, editar e apagar cursos e aulas.", "", "lista: Aprendizado avisa"),
+    ("Aprendizado de volta sem caixa", LIB, "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n", "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n  { nome: 'Aprendizado', motivo: 'a entrada é o perfil de equipe na plataforma.' },\n", "sem caixa: os 2 apps"),
+    ("Central fora da lista", LIB, "    slug: 'central-gestao',", "    slug: 'central-gestao-x',", "lista: Faturamento, CRM, Horas, Central e Aprendizado"),
     ("Central sem o aviso do nível", LIB, " Sem cadastro na Central, entra como membro.", "", "lista: Central com o nome do Hub"),
-    ("Central de volta sem caixa", LIB, "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n", "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n  { nome: 'Central de Gestão', motivo: 'a entrada é o cadastro na própria Central.' },\n", "sem caixa: os 3 apps"),
-    ("Horas de volta sem caixa", LIB, "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n", "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n  { nome: 'Gestão de Horas', motivo: 'em breve por aqui.' },\n", "sem caixa: os 3 apps"),
+    ("Central de volta sem caixa", LIB, "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n", "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n  { nome: 'Central de Gestão', motivo: 'a entrada é o cadastro na própria Central.' },\n", "sem caixa: os 2 apps"),
+    ("Horas de volta sem caixa", LIB, "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n", "export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [\n  { nome: 'Gestão de Horas', motivo: 'em breve por aqui.' },\n", "sem caixa: os 2 apps"),
     ("linha sem o motivo", SUB, '<span className="font-medium text-foreground">{app.nome}</span>: {app.motivo}', "{app.nome}", "cada app sem caixa mostra nome e motivo"),
     ("lista sem caixa fora da tela", SUB, "{APPS_SEM_CAIXA.map((app) => (", "{[].map((app: { nome: string; motivo: string }) => (", "os apps sem caixa aparecem"),
     # Leitura
