@@ -1,6 +1,8 @@
+import { conferirAcesso, type Acesso } from './acesso'
+
 /**
  * Arara auth + runtime client for Portal de Cursos.
- * Login JWT + mint app key; courses API always uses Bearer JWT (staff gate).
+ * Login JWT + mint app key; courses API always uses Bearer JWT.
  */
 const ARARA_URL = (import.meta.env.VITE_ARARA_API_URL ?? '').replace(/\/$/, '')
 const ARARA_SLUG = import.meta.env.VITE_ARARA_APP_SLUG || 'portal-cursos'
@@ -8,8 +10,6 @@ const ARARA_SLUG = import.meta.env.VITE_ARARA_APP_SLUG || 'portal-cursos'
 const JWT_KEY = 'arara_jwt'
 const USER_KEY = 'arara_user'
 const APP_KEY = `arara_app_key:${ARARA_SLUG}`
-
-export const STAFF_ROLES = new Set(['support', 'developer', 'admin', 'master'])
 
 export type AraraUser = {
   id: string
@@ -65,9 +65,9 @@ export function getStoredUser(): AraraUser | null {
   }
 }
 
-export function isStaffUser(user: AraraUser | null | undefined): boolean {
-  if (!user?.roles?.length) return false
-  return user.roles.some((r) => STAFF_ROLES.has(String(r).toLowerCase()))
+/** Pergunta ao servidor se quem está logado entra no Aprendizado. */
+export function conferirAcessoAoApp(): Promise<Acesso> {
+  return conferirAcesso(fetch, `${ARARA_URL}/v1/r/${ARARA_SLUG}/courses`, getToken())
 }
 
 export function logout() {
