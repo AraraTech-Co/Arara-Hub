@@ -7,7 +7,7 @@ import {
   araraLogin,
   getStoredUser,
   getToken,
-  isStaffUser,
+  conferirAcessoAoApp,
   logout,
   notifications,
   type AppNotification,
@@ -15,6 +15,7 @@ import {
   type Course,
   type Lesson,
 } from './lib/arara'
+import { AVISO_ERRO_ACESSO, AVISO_SEM_ACESSO, type Acesso } from './lib/acesso'
 
 function useSession() {
   const [user, setUser] = useState<AraraUser | null>(() => getStoredUser())
@@ -32,7 +33,7 @@ function useSession() {
     setReady(true)
   }, [])
 
-  return { ready, user, staff: isStaffUser(user), setUser }
+  return { ready, user, setUser }
 }
 
 function NotificationBell() {
@@ -168,16 +169,32 @@ function Shell({
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { ready, user, staff } = useSession()
+  const { ready, user } = useSession()
+  const [acesso, setAcesso] = useState<Acesso | 'conferindo'>('conferindo')
+  const logado = ready && !!getToken() && !!user
+  useEffect(() => {
+    if (!logado) return
+    let vivo = true
+    conferirAcessoAoApp().then((a) => {
+      if (vivo) setAcesso(a)
+    })
+    return () => {
+      vivo = false
+    }
+  }, [logado])
   if (!ready) return <div className="shell muted">Carregando…</div>
   if (!getToken() || !user) return <Navigate to="/login" replace />
-  if (!staff) {
+  if (acesso === 'conferindo') return <div className="shell muted">Carregando…</div>
+  if (acesso !== 'ok') {
     return (
       <div className="shell">
-        <h1>Sem permissão</h1>
-        <p className="muted">
-          O Portal de Cursos é restrito a contas com papel support, developer ou admin.
-        </p>
+        <h1>{acesso === 'sem_acesso' ? 'Sem permissão' : 'Erro'}</h1>
+        <p className="muted">{acesso === 'sem_acesso' ? AVISO_SEM_ACESSO : AVISO_ERRO_ACESSO}</p>
+        {acesso === 'erro' && (
+          <button type="button" className="btn btn-ghost" onClick={() => window.location.reload()}>
+            Tentar de novo
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-ghost"
@@ -196,24 +213,20 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
 function LoginPage() {
   const navigate = useNavigate()
-  const { staff } = useSession()
+  const { user: logado } = useSession()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
-  if (getToken() && staff) return <Navigate to="/" replace />
+  if (getToken() && logado) return <Navigate to="/" replace />
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     setLoading(true)
     setError('')
     try {
-      const { user } = await araraLogin(email.trim(), password)
-      if (!isStaffUser(user)) {
-        setError('Conta sem permissão de staff')
-        return
-      }
+      await araraLogin(email.trim(), password)
       navigate('/')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha no login')
@@ -228,7 +241,7 @@ function LoginPage() {
         <img className="login-mark" src="/arara-mark.png" alt="Arara Tech" />
         <p className="company">Arara Tech</p>
         <h1 className="product">Cursos</h1>
-        <p className="muted">How-tos internos para o time (support, developer, admin).</p>
+        <p className="muted">How-tos internos para o time.</p>
         <form onSubmit={onSubmit}>
           <label>
             E-mail
