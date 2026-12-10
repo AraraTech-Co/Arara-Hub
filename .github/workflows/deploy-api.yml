@@ -56,7 +56,7 @@ jobs:
           : "${SSH_CONFIG:?Setup SSH did not export SSH_CONFIG}"
           RAW="${{ vars.API_REMOTE_DIR || 'arara-platform-api' }}"
           IMAGE="${{ vars.API_IMAGE || 'arara-api:local' }}"
-          DEFAULT_FETCH_BY_APP='portal-suporte:www.avisaapi.com.br,portal-suporte:mmg.whatsapp.net,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-suporte:api.github.com,portal-horas:api.arara-tech.com,central-gestao:api.arara-tech.com'
+          DEFAULT_FETCH_BY_APP='portal-suporte:www.avisaapi.com.br,portal-suporte:mmg.whatsapp.net,portal-suporte:openrouter.ai,portal-suporte:api.github.com,portal-horas:api.arara-tech.com,central-gestao:api.arara-tech.com'
           ssh -F "$SSH_CONFIG" deploy-target bash -s <<REMOTE
           set -euo pipefail
           RAW="${RAW}"

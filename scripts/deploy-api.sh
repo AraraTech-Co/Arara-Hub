@@ -8,7 +8,7 @@ REMOTE_DIR="${REMOTE_DIR:-~/arara-platform-api}"
 IMAGE="${API_IMAGE:-arara-api:local}"
 
 # Least-privilege ctx.fetch hosts (env does not travel in git — must live in prd.env).
-DEFAULT_FETCH_BY_APP='portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-suporte:api.github.com,portal-horas:api.arara-tech.com,central-gestao:api.arara-tech.com'
+DEFAULT_FETCH_BY_APP='portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.github.com,portal-horas:api.arara-tech.com,central-gestao:api.arara-tech.com'
 
 echo "==> rsync packages/api → ${REMOTE_HOST}:${REMOTE_DIR}"
 rsync -az --delete \
