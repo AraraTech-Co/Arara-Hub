@@ -9,6 +9,7 @@ import { ehAdminGlobalParaGuarda, podeAgirSobre, podeGravarTelefone, quemPedeDe 
 import type { ModelApi } from './models.js'
 import { createNotification, serializeNotification } from './notifications.js'
 import { sandboxFetch, type SandboxFetchInit } from './sandbox-fetch.js'
+import { membrosDoApp } from './membros-do-app.js'
 import type { HandlerApp, HandlerCtx, HandlerFilePart } from './handler-ctx.js'
 
 /** Upper bound so a buggy controller cannot request unbounded CSPRNG output. */
@@ -194,6 +195,9 @@ export async function buildHandlerCtx(input: {
     },
     async ehAdminGlobal(userId: string) {
       return ehAdminGlobalParaGuarda(input.prisma, userId)
+    },
+    async membrosDoApp() {
+      return membrosDoApp(input.prisma, appQueChama, quemPede)
     },
     async changeOwnPassword(args: {
       userId: string

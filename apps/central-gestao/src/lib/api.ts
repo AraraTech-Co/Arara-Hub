@@ -259,6 +259,11 @@ export function instanteBr(iso: string): string {
   return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })
 }
 
+/** Hoje no fuso de São Paulo, AAAA-MM-DD. */
+export function hojeSP(agora: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora)
+}
+
 export function novaChave(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
   return `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`

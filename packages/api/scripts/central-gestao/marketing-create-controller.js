@@ -26,6 +26,7 @@ async function _rota(ctx) {
   var data = _prazo(b.data_referencia);
   if (data.erro) return _erro(ctx, 400, 'campo_invalido', 'Data de referência deve ser AAAA-MM-DD válida.', { campo: 'data_referencia' });
   var resp = await _responsavel(ctx, b.responsavel_id);
+  if (resp.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir o responsável agora. Tente de novo.');
   if (resp.erro) return _erro(ctx, 400, 'campo_invalido', resp.erro, { campo: 'responsavel_id' });
   var agora = _agora();
   var novo = {

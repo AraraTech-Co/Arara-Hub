@@ -35,6 +35,7 @@ async function _rota(ctx) {
   if (t.erro) return _erro(ctx, 400, 'campo_invalido', 'Data de referência deve ser AAAA-MM-DD válida.', { campo: 'data_referencia' });
   if (t.valor !== undefined) novos.data_referencia = t.valor;
   t = await _responsavel(ctx, b.responsavel_id);
+  if (t.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir o responsável agora. Tente de novo.');
   if (t.erro) return _erro(ctx, 400, 'campo_invalido', t.erro, { campo: 'responsavel_id' });
   if (t.valor !== undefined) novos.responsavel_id = t.valor;
 

@@ -104,7 +104,8 @@ export const INATIVO = 'usr-c-0003';
 export const ESTRANHO = 'usr-x-0009';
 
 // Um "mundo": os 3 models com dois membros ativos e um inativo.
-export function mundo({ semModel = [], fetch } = {}) {
+// `plataforma`: quem a plataforma dá como membro do app (ctx.users.membrosDoApp); `null` = função ausente.
+export function mundo({ semModel = [], fetch, plataforma = [{ id: A, name: 'Pessoa A' }, { id: B, name: 'Pessoa B' }, { id: INATIVO, name: 'Pessoa C' }] } = {}) {
   const models = { Profile: criarModel('Profile'), Cartao: criarModel('Cartao'), CartaoEvento: criarModel('CartaoEvento'), RegistroMarketing: criarModel('RegistroMarketing') };
   models.Profile.inserirCru('pkA', { id: A, name: 'Pessoa A', role: 'admin', active: true });
   models.Profile.inserirCru('pkB', { id: B, name: 'Pessoa B', role: 'membro', active: true });
@@ -113,10 +114,12 @@ export function mundo({ semModel = [], fetch } = {}) {
   const w = {
     models,
     gravacoes: () => Object.values(models).reduce((s, m) => s + m.gravacoes(), 0),
-    async chamar(method, rota, { user = { id: A, email: 'a@exemplo.test', roles: [] }, params = {}, query = {}, body } = {}) {
+    leiturasPlataforma: 0,
+    async chamar(method, rota, { user = { id: A, email: 'a@exemplo.test', roles: [] }, params = {}, query = {}, body, users: usersProprio } = {}) {
       const h = handler(method, rota);
       const headers = user && user.id ? { authorization: 'Bearer ' + user.id } : {};
-      return h({ method, params, query, body, user, models, headers, fetch, randomUUID: () => crypto.randomUUID() });
+      const users = usersProprio ? usersProprio : plataforma === null ? undefined : { membrosDoApp: async () => { w.leiturasPlataforma += 1; return plataforma.map((m) => ({ ...m })); } };
+      return h({ method, params, query, body, user, models, headers, fetch, users, randomUUID: () => crypto.randomUUID() });
     },
     async criar(campos = {}, user) {
       const r = await w.chamar('POST', '/cartoes', { user, body: { chave_criacao: crypto.randomUUID(), titulo: 'Cartão', ...campos } });

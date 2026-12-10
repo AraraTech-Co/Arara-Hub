@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { parecidos as acharParecidos } from './lib/quadro'
 import {
   api,
   type Cartao,
@@ -88,6 +89,8 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo }: Pro
   const [conflito, setConflito] = useState<Cartao | null>(null)
   const [eventos, setEventos] = useState<Evento[] | null>(null)
   const chave = useRef(novaChave()) // reenviada se a criação for repetida
+  const confirmado = useRef<string | null>(null) // título já avisado: o próximo envio cria
+  const [parecidos, setParecidos] = useState<Cartao[] | null>(null)
   const titulo = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -126,6 +129,20 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo }: Pro
     setSalvando(true)
     setErro(null)
     try {
+      if (!base && confirmado.current !== form.titulo.trim()) {
+        // Antes de criar, procura cartão aberto com título parecido. Falha na busca não impede criar.
+        let achados: Cartao[] = []
+        try {
+          achados = acharParecidos(form.titulo, (await api.cartoes({})).itens)
+        } catch {
+          achados = []
+        }
+        if (achados.length) {
+          setParecidos(achados)
+          confirmado.current = form.titulo.trim()
+          return
+        }
+      }
       if (!base) {
         const r = await api.criar({ ...form, chave_criacao: chave.current })
         onSalvo(r.cartao, r.historico_incompleto ? 'Cartão salvo, mas o histórico não foi registrado.' : undefined)
@@ -285,6 +302,17 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo }: Pro
           </fieldset>
 
           {erro && !erro.campo && <p className="aviso aviso-erro" role="alert">{erro.msg}</p>}
+          {!base && parecidos && confirmado.current === form.titulo.trim() && (
+            <div className="aviso" role="alert">
+              <p>Já existe cartão com título parecido. Confira antes de criar outro:</p>
+              <ul>
+                {parecidos.map((c) => (
+                  <li key={c.id}>“{c.titulo}” · {STATUS.find((s) => s.id === c.status)?.nome ?? c.status}</li>
+                ))}
+              </ul>
+              <p>Se for outro assunto, clique em “Criar mesmo assim”.</p>
+            </div>
+          )}
 
           <div className="acoes">
             {base && (
@@ -294,7 +322,7 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo }: Pro
             )}
             {!somenteLeitura && (
               <button type="submit" className="botao primario" disabled={salvando || !mudou || !!conflito}>
-                {salvando ? 'Salvando…' : base ? 'Salvar' : 'Criar cartão'}
+                {salvando ? 'Salvando…' : base ? 'Salvar' : parecidos && confirmado.current === form.titulo.trim() ? 'Criar mesmo assim' : 'Criar cartão'}
               </button>
             )}
           </div>
