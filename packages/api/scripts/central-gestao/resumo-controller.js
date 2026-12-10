@@ -46,6 +46,7 @@ async function _rota(ctx) {
       fetched_at: agora,
       state: o.state,
       reason_code: o.reason || null,
+      detail: ok && typeof o.detalhe === 'string' ? o.detalhe : null,
     };
   }
   function semFonte(key, label, state, reason) {
@@ -87,6 +88,7 @@ async function _rota(ctx) {
     consultar('/v1/r/portal-suporte/tickets/resumo-gestao?mes=' + mes),
     consultar('/v1/r/portal-crm/vendas/resumo-gestao?mes=' + mes),
     consultar('/v1/r/portal-horas/hour-entries/resumo?month=' + mes),
+    consultar('/v1/r/portal-horas/finance/resumo-gestao?month=' + mes),
   ]);
   var agoraFontes = _agora();
 
@@ -108,7 +110,7 @@ async function _rota(ctx) {
   var UNIV_T = 'Quadro suporte, sem arquivados';
   var areaTickets = {
     area_key: 'tickets',
-    label: 'Tickets',
+    label: 'Tickets de Suporte',
     state: tEstado,
     reason_code: rt.corpo ? null : rt.motivo,
     indicadores: [
@@ -177,6 +179,18 @@ async function _rota(ctx) {
     }
     return ind(o, agoraFontes);
   }
+  // Custo: rota de totais do Financeiro do Horas (só quem vê as horas e está na Central).
+  var rf = resultados[3];
+  var fEstado = rf.corpo ? 'ok' : estadoDe(rf.motivo);
+  var fc = rf.corpo || {};
+  function fInd(o) {
+    o.source_key = 'portal-horas.financeiro';
+    o.source_label = 'Gestão de Horas';
+    o.tipo = 'periodo';
+    o.state = fEstado;
+    o.reason = rf.motivo;
+    return ind(o, agoraFontes);
+  }
   var UNIV_H = 'Lançamentos do período, fora os de administradores';
   var areaHoras = {
     area_key: 'horas',
@@ -188,15 +202,16 @@ async function _rota(ctx) {
         universo: UNIV_H + '; status aprovado ou ajustado, todos os tipos de hora' }),
       hInd({ key: 'horas.pendentes', label: 'Horas pendentes', unit: 'minutos', valor: hc.pending_minutes,
         universo: UNIV_H + '; status pendente' }),
-      hInd({ key: 'horas.analistas', label: 'Analistas', unit: 'pessoas', valor: hc.analysts,
-        universo: UNIV_H + '; pessoas com ao menos um lançamento' }),
       hInd(rh.corpo && hc.avg_approved_minutes_per_analyst == null
         ? { key: 'horas.media', label: 'Média por analista', unit: 'minutos', state: 'ok', reason: 'sem_analistas', valor: null,
             universo: 'Horas aprovadas ÷ analistas' }
         : { key: 'horas.media', label: 'Média por analista', unit: 'minutos', valor: hc.avg_approved_minutes_per_analyst,
-            universo: 'Horas aprovadas ÷ analistas' }),
-      hInd({ key: 'horas.custo', label: 'Custo agregado', unit: 'BRL', state: 'definicao_pendente', reason: 'custo_a_validar',
-        universo: 'Acesso ao custo agregado a validar' }),
+            detalhe: typeof hc.analysts === 'number' ? (hc.analysts === 1 ? '1 analista' : hc.analysts + ' analistas') : undefined,
+            universo: 'Horas aprovadas ÷ analistas (pessoas com ao menos um lançamento)' }),
+      fInd({ key: 'horas.custo_extras', label: 'Custo horas extras', unit: 'BRL', valor: fc.custo_extras,
+        universo: 'Hora extra, atendimento, prontidão e backup aprovados no período, fora os administradores (Financeiro do Horas)' }),
+      fInd({ key: 'horas.custo_total', label: 'Custo total', unit: 'BRL', valor: fc.custo_total,
+        universo: 'Base paga + custo das horas extras no período, fora os administradores (Financeiro do Horas)' }),
     ],
   };
 

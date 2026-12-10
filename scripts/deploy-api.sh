@@ -71,6 +71,11 @@ if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=' "${ENV_FILE}" \
   && ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*central-gestao:api\.arara-tech\.com' "${ENV_FILE}"; then
   sed -i "s|^SANDBOX_FETCH_ALLOWLIST_BY_APP=\\(.*\\)|SANDBOX_FETCH_ALLOWLIST_BY_APP=central-gestao:api.arara-tech.com,\\1|" "${ENV_FILE}"
 fi
+# Gestão de Horas: o custo da Central confere a pessoa no /me da Central pela própria API.
+if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=' "${ENV_FILE}" \
+  && ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*portal-horas:api\.arara-tech\.com' "${ENV_FILE}"; then
+  sed -i "s|^SANDBOX_FETCH_ALLOWLIST_BY_APP=\\(.*\\)|SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-horas:api.arara-tech.com,\\1|" "${ENV_FILE}"
+fi
 
 docker rm -f arara-platform-prd
 docker run -d \

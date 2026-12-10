@@ -9,7 +9,6 @@ const MENSAGEM: Record<string, string> = {
   leitura_incompleta: 'A leitura não terminou; nenhum número foi publicado.',
   sem_permissao: 'Você não tem acesso a este indicador.',
   meta_nao_cadastrada: 'Meta não cadastrada.',
-  custo_a_validar: 'Acesso ao custo agregado a validar.',
   resolucao_sem_data_confiavel: 'A definir: a data de resolução não é gravada em todas as mudanças.',
   sem_analistas: 'Sem analistas no período.',
 }
@@ -165,6 +164,7 @@ function IndicadorItem({ i, onAbrir }: { i: Indicador; onAbrir: () => void }) {
       <button type="button" className="indicador-botao" onClick={onAbrir} title={i.universe}>
         <span className="indicador-valor">{formatar(i)}</span>
         <span className="indicador-nome">{i.label}</span>
+        {i.detail && <span className="indicador-detalhe">{i.detail}</span>}
         {i.value === null && i.reason_code && <span className="indicador-motivo">{MENSAGEM[i.reason_code] ?? 'Indisponível.'}</span>}
         <span className="indicador-ref">
           <span className={`selo selo-${i.tipo}`}>{i.tipo === 'periodo' ? nomeMes(i.period_start!.slice(0, 7)) : 'Agora'}</span>
