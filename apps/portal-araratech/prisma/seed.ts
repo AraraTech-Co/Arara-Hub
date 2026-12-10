@@ -1,10 +1,18 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "crypto";
+import { motivosParaRecusarSeed } from "./senha-do-seed";
+
+// Confere antes de abrir o banco (ver senha-do-seed.ts).
+const recusas = motivosParaRecusarSeed();
+if (recusas.length) {
+  for (const motivo of recusas) console.error(motivo);
+  process.exit(1);
+}
 
 const prisma = new PrismaClient();
 
-const SEED_PASSWORD = "password123";
+const SEED_PASSWORD = process.env.SEED_PASSWORD as string;
 const SEED_DOMAIN = "seed.test";
 
 const ACCOUNT_ROLES = [
@@ -102,7 +110,7 @@ async function main() {
   await seedPlans();
   await cleanup();
 
-  const created: Array<{ role: string; email: string; password: string }> = [];
+  const created: Array<{ role: string; email: string }> = [];
   let ownerAccountId: string | undefined;
 
   for (const role of ACCOUNT_ROLES) {
@@ -115,7 +123,7 @@ async function main() {
       ownerAccountId = result.accountId;
     }
 
-    created.push({ role, email: result.email, password: SEED_PASSWORD });
+    created.push({ role, email: result.email });
   }
 
   if (ownerAccountId) {
@@ -127,13 +135,12 @@ async function main() {
     created.push({
       role: "user",
       email: member.email,
-      password: SEED_PASSWORD,
     });
   }
 
   console.log("Seed users created:");
   console.table(created);
-  console.log(`Password for all users: ${SEED_PASSWORD}`);
+  console.log("Senha de todos: a de SEED_PASSWORD.");
 }
 
 main()

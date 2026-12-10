@@ -363,7 +363,7 @@ npx prisma migrate deploy && npm run db:seed
 npm run dev
 \`\`\`
 
-Seed: emails/passwords from \`SEED_*\` in \`.env\` (see \`.env.example\`).
+Seed: emails/passwords from \`SEED_*\` in \`.env\` (see \`.env.example\`). O seed exige \`SEED_ADMIN_PASSWORD\` e \`SEED_DEV_PASSWORD\` com 12+ caracteres, diferentes dos exemplos.
 
 Scripts: \`export:routes\` · \`codegen:routes\` · \`db:migrate\` · \`db:seed\`.  
 Deploy: \`docs/DEPLOY.md\` · \`./scripts/deploy-api.sh\` · GHA \`deploy-api\` / \`deploy-portal-*\`.

@@ -20,7 +20,7 @@ npm run dev
 | Brief | http://localhost:4100/readme |
 | Runtime | http://localhost:4100/v1/r/{slug}/... |
 
-Seed users: set `SEED_*` in `.env` (see `.env.example`).  
+Seed users: set `SEED_*` in `.env` (see `.env.example`). O seed exige `SEED_ADMIN_PASSWORD` e `SEED_DEV_PASSWORD` com 12+ caracteres, diferentes dos exemplos (`openssl rand -base64 18`).  
 Env: `JWT_SECRET` + `APP_SECRETS_KEY` (`openssl rand -base64 32`).
 
 ## Como usar (resumo)
