@@ -1,22 +1,11 @@
 // A porta de VER o módulo de Projetos, no SERVIDOR.
 //
-// Decisão de 28/10: o acesso ao módulo é o campo "Projetos" em Editar membro,
-// sem concessão automática por cargo e sem o grant de QA valendo como passe.
-// Adm e master continuam entrando por nível.
+// Toda a equipe (support+) vê. Cliente (`user` / `vendedor`) fica de fora.
+// A caixa "Projetos" em Editar membro não é mais a porta. Planejar continua
+// sendo outra permissão (`planejamento` ou admin+).
 //
-// A troca NÃO acontece no deploy. Enquanto `_PORTA_ANTIGA_DE_PROJETOS` for
-// `true`, a porta antiga (developer+ ou grant `qa`) vale ao lado da nova, para
-// ninguém perder o módulo antes de existir a lista de quem recebe o campo.
-//
-// Por isso este teste tem DOIS blocos de comportamento: hoje (transição) e o
-// dia da troca. O dia da troca é provado virando a constante DENTRO do contexto
-// do handler — `var` de topo no `vm` é propriedade do contexto, e a função lê o
-// valor na hora da chamada. Sem esse bloco, o comentário da constante seria uma
-// promessa sem prova.
-//
-// E tem um caso que não é sobre comportamento: a conferência de que os 21
-// handlers do módulo têm a MESMA porta. Se ficar como passo manual, a próxima
-// rota nasce com a porta antiga e nada acusa.
+// Também confere que os handlers do módulo têm a MESMA porta: se a próxima
+// rota nascer com régua antiga, a varredura acusa.
 //
 // Roda com: node projetos-porta-de-acesso.test.js
 const fs = require('node:fs')
@@ -131,27 +120,17 @@ async function statusDe(marca, quem, extra) {
 }
 
 ;(async () => {
-  // ── 1. A porta do módulo: o campo "Projetos", e mais nada ─────────────────
-  //
-  // Decisão do Leonardo (30/10): "libera projetos para todos os membros, mas
-  // quem vai ter acesso aos projetos é na área de membros que eu decido,
-  // selecionando as caixas e dando permissão". A porta antiga — developer+ por
-  // cargo, ou o grant `qa` como passe — saiu junto com a constante de
-  // transição, e por isso `developer` e `support+qa` agora recusam.
+  // ── 1. A porta do módulo: equipe inteira vê ───────────────────────────────
   {
     const esperado = {
       'master': 200, 'admin': 200,
       'developer+projetos': 200, 'support+projetos': 200,
-      'developer': 403, 'support+qa': 403,
-      // As caixas não valem abaixo de `support`: `user` é o nível do CLIENTE
-      // no portal, e projeto interno é coisa da equipe.
+      'developer': 200, 'support+qa': 200,
+      // Cliente fica de fora mesmo com caixa marcada.
       'user+projetos': 403, 'user+planejamento': 403,
-      // `vendedor` é apelido de `user` na régua do servidor, então cai junto.
       'vendedor+projetos': 403,
-      // Quem planeja continua vendo sem o campo: o grant abre o POST e o PATCH
-      // de atividade, e sem isto a pessoa criaria atividade sem ver nenhuma.
       'support+planejamento': 200,
-      'support': 403, 'user': 403,
+      'support': 200, 'user': 403,
     }
     for (const marca of [VER, VER_ATIV]) {
       const vistos = {}
@@ -161,21 +140,14 @@ async function statusDe(marca, quem, extra) {
           vistos[quem] === esperado[quem], vistos)
       }
     }
-    // O campo é a causa: os MESMOS cargos, o mesmo handler, e a diferença é só
-    // a caixa marcada. Sem este contraste, "developer recusa" passaria também
-    // num handler que recusasse todo mundo.
-    const semCampo = await statusDe(VER, 'developer')
-    const comCampo = await statusDe(VER, 'developer+projetos')
-    ok('o-campo-e-a-causa-da-diferenca', semCampo === 403 && comCampo === 200,
-      { semCampo, comCampo })
-    // E o contraste do NÍVEL: a mesma caixa marcada, e a diferença é só o
-    // cargo. Sem ele, "user+projetos recusa" passaria num handler que
-    // recusasse qualquer um que não fosse admin.
-    const clienteComCampo = await statusDe(VER, 'user+projetos')
-    const equipeComCampo = await statusDe(VER, 'support+projetos')
+    // O nível é a causa: mesma ausência de grant, só o cargo muda.
+    const cliente = await statusDe(VER, 'user')
+    const equipe = await statusDe(VER, 'support')
     ok('o-nivel-e-a-causa-da-diferenca',
-      clienteComCampo === 403 && equipeComCampo === 200,
-      { clienteComCampo, equipeComCampo })
+      cliente === 403 && equipe === 200, { cliente, equipe })
+    // Caixa sozinha não abre para cliente.
+    const clienteComCampo = await statusDe(VER, 'user+projetos')
+    ok('caixa-nao-abre-para-cliente', clienteComCampo === 403, clienteComCampo)
   }
 
   // ── 2. Nenhuma caixa deixa quem está abaixo de `support` GRAVAR ───────────
@@ -258,14 +230,11 @@ async function statusDe(marca, quem, extra) {
     ok('quem-planeja-cria-e-lista',
       cria === 201 && lista === 200 && projeto === 200, { cria, lista, projeto })
 
-    // E quem não planeja nem tem o campo continua de fora.
-    ok('support-sem-grant-continua-fora',
-      (await statusDe(VER_ATIV, 'support')) === 403, null)
-    // O grant de QA não é mais passe para o módulo.
-    ok('qa-nao-e-mais-passe', (await statusDe(VER_ATIV, 'support+qa')) === 403, null)
-    // Nem o cargo de developer sozinho.
-    ok('cargo-de-developer-nao-e-mais-passe',
-      (await statusDe(VER_ATIV, 'developer')) === 403, null)
+    // Equipe sem grant de planejamento vê, mas não cria.
+    ok('support-sem-grant-ve',
+      (await statusDe(VER_ATIV, 'support')) === 200, null)
+    ok('developer-sem-grant-ve',
+      (await statusDe(VER_ATIV, 'developer')) === 200, null)
   }
 
   // ── 5. Os 21 handlers do módulo têm a MESMA porta ─────────────────────────
@@ -293,25 +262,42 @@ async function statusDe(marca, quem, extra) {
       ok('porta-antiga-fora-de-todos:' + p.slice(0, 40), sobrou.length === 0, sobrou)
     }
 
-    // O que FICOU, em todos.
-    const FICOU = [
+    // O que FICOU em `_podeVer`: equipe inteira, sem caixa.
+    const FICOU_VER = [
+      'function _podeVer(eu) {',
+      'return _daEquipe(eu);',
+    ]
+    for (const p of FICOU_VER) {
+      const faltam = doModulo.filter((e) => !e.corpo.includes(p)).map((e) => e.marca)
+      ok('porta-ver-em-todos:' + p.slice(0, 40), faltam.length === 0, faltam)
+    }
+    // Planejar ainda exige admin ou grant — e o piso nas portas de escrita.
+    const FICOU_PLANEJAR = [
+      'function _podePlanejar(eu) {',
       'if (eu.nivel >= _RANK.admin) return true;',
-      'if (eu.grants.indexOf(\\"projetos\\") >= 0) return true;',
       'return eu.grants.indexOf(\\"planejamento\\") >= 0;',
     ]
-    for (const p of FICOU) {
+    for (const p of FICOU_PLANEJAR) {
       const faltam = doModulo.filter((e) => !e.corpo.includes(p)).map((e) => e.marca)
-      ok('porta-nova-em-todos:' + p.slice(0, 40), faltam.length === 0, faltam)
+      ok('porta-planejar-em-todos:' + p.slice(0, 40), faltam.length === 0, faltam)
     }
 
-    // O piso de nível está nas TRÊS portas de cada handler. Contar as três
-    // ocorrências é o que impede o apply parcial em que ver recebe o piso e
-    // gravar fica sem ele.
+    // O piso de nível nas portas de ESCRITA (planejar + mexer no card). Ver
+    // usa `_daEquipe` direto, sem o `if (!_daEquipe) return false`. Conta por
+    // `compileController` decodificado — o comentário do DELETE /projetos/:id
+    // não tem número, e a varredura por marca colaria dois handlers num corpo.
     const PISO = 'if (!_daEquipe(eu)) return false;'
-    const semPiso = doModulo
-      .filter((e) => (e.corpo.split(PISO).length - 1) !== 3)
-      .map((e) => e.marca + ':' + (e.corpo.split(PISO).length - 1))
-    ok('o-piso-esta-nas-tres-portas-de-todo-handler', semPiso.length === 0, semPiso)
+    const semPiso = []
+    for (const e of doModulo) {
+      const lit = [...e.corpo.matchAll(/compileController\("((?:[^"\\]|\\.)*)"\)/g)]
+      for (const [, esc] of lit) {
+        let codigo
+        try { codigo = JSON.parse('"' + esc + '"') } catch { continue }
+        const n = codigo.split(PISO).length - 1
+        if (n !== 2) semPiso.push(e.marca + ':' + n)
+      }
+    }
+    ok('o-piso-esta-nas-duas-portas-de-escrita-de-todo-handler', semPiso.length === 0, semPiso)
     const semFuncao = doModulo
       .filter((e) => !e.corpo.includes('function _daEquipe(eu) {'))
       .map((e) => e.marca)

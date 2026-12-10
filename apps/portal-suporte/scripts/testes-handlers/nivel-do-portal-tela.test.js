@@ -208,9 +208,9 @@ function navGroups(canVerProjetos) {
   ok('grupoVisivel: admin vê grupo minLevel admin', grupoVisivel(grupoAdmin, 'admin') === true)
   ok('grupoVisivel: sem nível não vê grupo com minLevel', grupoVisivel(grupoAdmin, null) === false)
   ok('grupoVisivel: grupo sem minLevel aparece para todos', grupoVisivel({}, null) === true && grupoVisivel({}, 'user') === true)
-  // Projetos decide pelo canVerProjetos: admin+, ou da equipe com o grant `projetos`.
-  ok('Projetos: developer com o grant projetos vê; sem o grant, não',
-    menu('developer', ['projetos']).includes('/admin/projetos') && !menu('developer', []).includes('/admin/projetos'))
+  // Projetos: toda a equipe (support+) vê; cliente fica de fora.
+  ok('Projetos: developer vê sem grant', menu('developer', []).includes('/admin/projetos'))
+  ok('Projetos: support vê sem grant', menu('support', []).includes('/admin/projetos'))
   ok('Projetos: user com o grant projetos não vê (não é da equipe)', !menu('user', ['projetos']).includes('/admin/projetos'))
   ok('Projetos: admin vê sem grant', menu('admin', []).includes('/admin/projetos'))
 

@@ -84,23 +84,13 @@ async function _perfilDe(ctx) {
   if (!Array.isArray(grants)) grants = [];
   return { id: quem, nivel: _RANK[_canonico(p ? p.role : "")] || 0, grants: grants, servico: false };
 }
-// Ver o módulo: o campo "Projetos" em Editar membro, e mais nada. Decisão do
-// Leonardo (30/10): "libera projetos para todos os membros, mas quem vai ter
-// acesso aos projetos é na área de membros que eu decido, selecionando as
-// caixas e dando permissão".
+// Ver o módulo: toda a equipe (support+). Cliente (`user` / `vendedor`) fica
+// de fora — projeto interno é coisa da equipe. A caixa "Projetos" em Editar
+// membro deixou de ser a porta: quem é da equipe já vê sem marcar nada.
 //
-// A porta antiga — developer+ por cargo, ou o grant `qa` como passe — SAI. Ela
-// existia só enquanto não houvesse quem marcasse as caixas, e quem marca é o
-// Leonardo. Quem entrava por cargo e ainda não tem o campo marcado perde o
-// módulo no deploy: é o combinado, não um efeito colateral.
-//
-// Quem planeja continua entrando sem o campo: o grant `planejamento` abre o
-// POST e o PATCH de atividade, e sem isto a pessoa criaria atividade sem ver
-// nenhuma. Planejar continua sendo outra porta, `_podePlanejar`.
-// O piso do módulo: as caixas de permissão de Projetos valem a partir de
-// `support`. `user` é o nível de CLIENTE no portal (e `vendedor` é apelido
-// dele), e projeto interno é coisa da equipe. Adm e master entram por nível;
-// abaixo de `support`, nenhuma caixa abre o módulo nem deixa planejar.
+// Planejar continua sendo outra porta (`_podePlanejar`): admin+ ou o grant
+// `planejamento`, ainda com o mesmo piso de equipe. Sem isto a pessoa criaria
+// atividade ou mexeria no Gantt sem ser liberada para isso.
 //
 // O piso mora aqui e as três portas o consultam: repetido em três lugares,
 // ficaria em dois na próxima correção.
@@ -109,10 +99,7 @@ function _daEquipe(eu) {
 }
 function _podeVer(eu) {
   if (eu.servico) return true;
-  if (eu.nivel >= _RANK.admin) return true;
-  if (!_daEquipe(eu)) return false;
-  if (eu.grants.indexOf("projetos") >= 0) return true;
-  return eu.grants.indexOf("planejamento") >= 0;
+  return _daEquipe(eu);
 }
 function _podePlanejar(eu) {
   if (eu.servico) return true;

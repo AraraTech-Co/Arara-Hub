@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =============================================================================
-# Mutação da porta do módulo `projetos` — o campo "Projetos" em Editar membro.
+# Mutação da porta do módulo `projetos` — ver = equipe inteira (support+).
 #
 # Vai versionado para a prova ser repetível por quem revisar. Cada mutante tem
 # de morrer NA ASSERÇÃO QUE O NOMEIA; morrer em outra, ou por exceção, não
@@ -35,102 +35,66 @@ MARCA_OUTRA = "// 303 projetos POST /projetos/:id/marcos"
 # dessa terceira porta não é medido por ninguém.
 MARCA_CARD = "// 300 projetos POST /projetos/:id/cards"
 
-PORTA_NOVA = (
-    "  if (eu.grants.indexOf(\"projetos\") >= 0) return true;\n"
-    "  return eu.grants.indexOf(\"planejamento\") >= 0;"
-)
+PORTA_VER = "  return _daEquipe(eu);"
 PISO = "  if (!_daEquipe(eu)) return false;\n"
 PISO_TELA = "  if (!ehDaEquipe(actor)) return false\n"
 
 # (nome, arquivo, teste, de, para, assercao_que_deve_falhar)
 EM_TEXTO = [
-    # O piso de nível, nos dois lados da tela. A linha é a MESMA em duas
-    # funções, então a troca é feita dentro da função pelo nome (`em_funcao`).
-    ("a-tela-perde-o-piso-de-ver", TELA, NA_TELA,
-     ("canVerProjetos", PISO_TELA, ""), None, "tela:user+projetos=false"),
     ("a-tela-perde-o-piso-de-planejar", TELA, NA_TELA,
      ("canPlanejar", PISO_TELA, ""), None, "planeja:user+planejamento=false"),
     ("a-tela-sobe-o-piso-e-tranca-a-equipe", TELA, NA_TELA,
      ("ehDaEquipe", "hasMinLevel(actor.role, 'support')",
-      "hasMinLevel(actor.role, 'developer')"), None, "tela:support+projetos=true"),
+      "hasMinLevel(actor.role, 'developer')"), None, "tela:support=true"),
     ("a-tela-abre-o-piso-para-todo-mundo", TELA, NA_TELA,
      ("ehDaEquipe", "return hasMinLevel(actor.role, 'support')", "return true"),
-     None, "tela:user+projetos=false"),
+     None, "tela:user=false"),
     ("o-gerador-perde-o-piso", COMUM, DESVIO,
      ("_daEquipe", "return eu.nivel >= _RANK.support;", "return true;"), None,
      "o-codigo-do-bloco-e-igual-em-todo-handler"),
-    ("a-tela-devolve-o-cargo-de-developer", TELA, NA_TELA,
-     "  if (hasGrant(actor, 'projetos')) return true",
-     "  if (hasGrant(actor, 'projetos')) return true\n"
-     "  if (hasMinLevel(actor.role, 'developer')) return true",
-     "tela:developer=false"),
-    # `hasMinLevel(actor.role, 'admin')` aparece em mais de uma regra do
-    # arquivo: a âncora é a assinatura de `canVerProjetos` junto com ela.
-    ("a-tela-libera-todo-mundo", TELA, NA_TELA,
+    ("a-tela-tranca-a-equipe", TELA, NA_TELA,
      "export function canVerProjetos(actor: GrantActor): boolean {\n"
-     "  if (hasMinLevel(actor.role, 'admin')) return true",
+     "  return ehDaEquipe(actor)\n"
+     "}",
      "export function canVerProjetos(actor: GrantActor): boolean {\n"
-     "  return true",
-     "tela:support=false"),
-    ("a-tela-deixa-de-olhar-o-campo", TELA, NA_TELA,
-     "  if (hasGrant(actor, 'projetos')) return true\n", "",
-     "tela:developer+projetos=true"),
-    ("a-tela-tira-quem-planeja", TELA, NA_TELA,
-     ("canVerProjetos", "  return hasGrant(actor, 'planejamento')", "  return false"),
-     None, "tela:support+planejamento=true"),
-    # O bloco comum é a FONTE do que os scripts escrevem no handler. Mexer nele
-    # sem reaplicar é o desvio silencioso que o teste do #144 pega.
+     "  return false\n"
+     "}",
+     "tela:support=true"),
+    ("a-tela-libera-cliente", TELA, NA_TELA,
+     "export function canVerProjetos(actor: GrantActor): boolean {\n"
+     "  return ehDaEquipe(actor)\n"
+     "}",
+     "export function canVerProjetos(actor: GrantActor): boolean {\n"
+     "  return true\n"
+     "}",
+     "tela:user=false"),
     ("o-bloco-comum-anda-sozinho", COMUM, DESVIO,
-     '  if (eu.grants.indexOf("projetos") >= 0) return true;\n',
-     '  if (eu.grants.indexOf("projetos") >= 0) return true;\n'
-     '  if (eu.nivel >= _RANK.developer) return true;\n',
+     "function _podeVer(eu) {\n  if (eu.servico) return true;\n  return _daEquipe(eu);\n}",
+     "function _podeVer(eu) {\n  if (eu.servico) return true;\n  return eu.nivel >= _RANK.developer;\n}",
      "o-codigo-do-bloco-e-igual-em-todo-handler"),
 ]
 
 # (nome, marca, teste, de, para, assercao) — no literal DECODIFICADO
 NO_LITERAL = [
-    # O piso em cada uma das TRÊS portas, uma por vez. A linha é idêntica nas
-    # três, então cada mutação é feita dentro da função pelo nome: tirar o piso
-    # de ver não prova nada sobre gravar.
-    ("a-rota-perde-o-piso-de-ver", MARCA_292, SERVIDOR,
-     ("_podeVer", PISO, ""), None, "porta:user+projetos:292=403"),
     ("a-rota-perde-o-piso-de-planejar", MARCA_OUTRA, SERVIDOR,
      ("_podePlanejar", PISO, ""), None, "escrita-recusa:user+planejamento:303"),
     ("a-rota-perde-o-piso-do-card", MARCA_CARD, SERVIDOR,
      ("_podeMexerNoCard", PISO, ""), None, "escrita-recusa:user+planejamento:300"),
     ("o-piso-sobe-e-tranca-a-equipe", MARCA_292, SERVIDOR,
      ("_daEquipe", "return eu.nivel >= _RANK.support;",
-      "return eu.nivel >= _RANK.developer;"), None, "porta:support+projetos:292=200"),
+      "return eu.nivel >= _RANK.developer;"), None, "porta:support:292=200"),
     ("o-piso-aceita-todo-mundo", MARCA_292, SERVIDOR,
      ("_daEquipe", "return eu.nivel >= _RANK.support;", "return true;"), None,
-     "porta:user+projetos:292=403"),
+     "porta:user:292=403"),
+    ("a-porta-tranca-a-equipe", MARCA_292, SERVIDOR,
+     ("_podeVer", PORTA_VER, "  return false;"), None, "porta:support:292=200"),
+    ("a-porta-libera-cliente", MARCA_292, SERVIDOR,
+     ("_podeVer", PORTA_VER, "  return true;"), None, "porta:user:292=403"),
     ("uma-rota-fica-para-tras", MARCA_OUTRA, SERVIDOR,
-     PORTA_NOVA,
+     PORTA_VER,
      "  if (eu.grants.indexOf(\"projetos\") >= 0) return true;\n"
-     "  if (eu.grants.indexOf(\"planejamento\") >= 0) return true;\n"
-     "  return eu.nivel >= _RANK.developer || eu.grants.indexOf(\"qa\") >= 0;",
-     "porta-antiga-fora-de-todos:return eu.nivel >= _RANK.devel"),
-    ("o-cargo-de-developer-volta-a-ser-passe", MARCA_292, SERVIDOR,
-     PORTA_NOVA,
-     "  if (eu.grants.indexOf(\"projetos\") >= 0) return true;\n"
-     "  if (eu.nivel >= _RANK.developer) return true;\n"
      "  return eu.grants.indexOf(\"planejamento\") >= 0;",
-     "porta:developer:292=403"),
-    ("o-grant-de-qa-volta-a-ser-passe", MARCA_292, SERVIDOR,
-     PORTA_NOVA,
-     "  if (eu.grants.indexOf(\"projetos\") >= 0) return true;\n"
-     "  if (eu.grants.indexOf(\"qa\") >= 0) return true;\n"
-     "  return eu.grants.indexOf(\"planejamento\") >= 0;",
-     "porta:support+qa:292=403"),
-    ("o-campo-deixa-de-abrir", MARCA_292, SERVIDOR,
-     "  if (eu.grants.indexOf(\"projetos\") >= 0) return true;\n", "",
-     "porta:developer+projetos:292=200"),
-    ("quem-planeja-perde-o-modulo", MARCA_292, SERVIDOR,
-     ("_podeVer", "  return eu.grants.indexOf(\"planejamento\") >= 0;",
-      "  return false;"), None, "porta:support+planejamento:292=200"),
-    ("a-porta-escancara", MARCA_292, SERVIDOR,
-     ("_podeVer", "  if (eu.nivel >= _RANK.admin) return true;",
-      "  if (eu.nivel >= 0) return true;"), None, "porta:support:292=403"),
+     "porta-ver-em-todos:return _daEquipe(eu);"),
 ]
 
 

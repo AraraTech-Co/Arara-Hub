@@ -122,14 +122,14 @@ async function roda() {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 2. Permissão de LEITURA do módulo (`_podeVer`): o campo "Projetos"
+  // 2. Permissão de LEITURA do módulo (`_podeVer`): equipe inteira
   // ───────────────────────────────────────────────────────────────────────────
   {
     const casos = [
       ['user', { role: 'user', feature_grants: [] }, 403],
-      ['support', { role: 'support', feature_grants: [] }, 403],
-      ['support+qa', { role: 'support', feature_grants: ['qa'] }, 403],
-      ['developer', { role: 'developer', feature_grants: [] }, 403],
+      ['support', { role: 'support', feature_grants: [] }, 200],
+      ['support+qa', { role: 'support', feature_grants: ['qa'] }, 200],
+      ['developer', { role: 'developer', feature_grants: [] }, 200],
       ['developer+projetos', { role: 'developer', feature_grants: ['projetos'] }, 200],
       ['support+projetos', { role: 'support', feature_grants: ['projetos'] }, 200],
       ['admin', { role: 'admin', feature_grants: [] }, 200],
@@ -141,10 +141,6 @@ async function roda() {
       const r = await handler(ctx)
       ok('ver-lista:' + nome, r.status === esperado, { nome, status: r.status, esperado })
     }
-    // Era o item 5 da §3.8: quem tinha só `planejamento` GRAVAVA no módulo e
-    // não o VIA. Corrigido por decisão do Leonardo em 29/10 ("libera a
-    // lista") — este caso passou a afirmar a regra nova, e é ele que impede o
-    // defeito de voltar.
     const { handler } = carregar('292 projetos GET /projetos')
     const { ctx } = montar({ perfil: { role: 'support', feature_grants: ['planejamento'] } })
     const r = await handler(ctx)

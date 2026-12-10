@@ -58,8 +58,8 @@ export const FEATURE_GRANTS: {
     key: 'projetos',
     label: 'Projetos',
     description:
-      'Dá acesso ao módulo de Projetos — ver os projetos, o cronograma e as atividades. '
-      + 'É só o acesso: planejar (criar projeto, mexer em data) continua sendo '
+      'Mantida por compatibilidade: toda a equipe (support+) já vê o módulo sem '
+      + 'marcar esta caixa. Planejar (criar projeto, mexer em data) continua sendo '
       + '"Planejamento de projetos", que é outra permissão.',
   },
   {
@@ -138,11 +138,11 @@ export function canValidarQa(actor: GrantActor): boolean {
 }
 
 /**
- * O piso do módulo de Projetos: as caixas valem a partir de `support`.
+ * O piso do módulo de Projetos: a partir de `support`.
  *
  * `user` é o nível de CLIENTE no portal (e `vendedor` é apelido dele), e
- * projeto interno é coisa da equipe. Adm e master entram por nível; abaixo de
- * `support`, nenhuma caixa abre o módulo nem deixa planejar.
+ * projeto interno é coisa da equipe. Abaixo de `support`, ninguém vê o módulo
+ * nem planeja — nem com caixa marcada.
  *
  * Espelha `_daEquipe` dos handlers do módulo. O piso mora numa função só dos
  * dois lados: repetido por regra, ficaria em uma delas na próxima correção.
@@ -176,26 +176,13 @@ export function canPlanejar(actor: GrantActor): boolean {
 /**
  * Pode ver o módulo de Projetos?
  *
- * O campo "Projetos" em Editar membro, e mais nada. Decisão do Leonardo
- * (30/10): "libera projetos para todos os membros, mas quem vai ter acesso aos
- * projetos é na área de membros que eu decido, selecionando as caixas e dando
- * permissão".
- *
- * A porta antiga — developer+ por cargo, ou o grant `qa` como passe — saiu.
- * Quem entrava por cargo e ainda não tem o campo marcado perde o módulo: é o
- * combinado, e é por isso que a constante de transição não existe mais.
- *
- * Quem planeja continua entrando sem o campo: o grant `planejamento` abre o
- * POST e o PATCH de atividade, e sem isto a pessoa criaria atividade sem ver
- * nenhuma.
+ * Toda a equipe (support+). Cliente fica de fora. A caixa "Projetos" em Editar
+ * membro não é mais a porta — quem é da equipe já vê.
  *
  * Espelha `_podeVer` dos handlers do módulo. Só VER: planejar é `canPlanejar`.
  */
 export function canVerProjetos(actor: GrantActor): boolean {
-  if (hasMinLevel(actor.role, 'admin')) return true
-  if (!ehDaEquipe(actor)) return false
-  if (hasGrant(actor, 'projetos')) return true
-  return hasGrant(actor, 'planejamento')
+  return ehDaEquipe(actor)
 }
 
 export function canRevisarCodigo(actor: GrantActor): boolean {
