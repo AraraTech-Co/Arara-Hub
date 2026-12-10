@@ -44,6 +44,12 @@ export const APLICATIVOS: readonly Aplicativo[] = [
     descricao:
       'Dá acesso ao Gestão de Horas pelo Hub. Sem cadastro no Horas, entra no nível mais baixo e sem tarifa até alguém completar o cadastro em Usuários do Horas. Grava na hora, fora do Salvar.',
   },
+  {
+    slug: 'central-gestao',
+    nome: 'Central de Gestão',
+    descricao:
+      'Dá acesso à Central de Gestão pelo Hub: ver e mexer no quadro de decisões, no resumo e no marketing. Sem cadastro na Central, entra como membro. Grava na hora, fora do Salvar.',
+  },
 ]
 
 /**
@@ -52,7 +58,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
  */
 export const APPS_SEM_CAIXA: readonly { nome: string; motivo: string }[] = [
   { nome: 'Aprendizado', motivo: 'a entrada é o perfil de equipe na plataforma.' },
-  { nome: 'Central de Gestão', motivo: 'a entrada é o cadastro na própria Central.' },
   { nome: 'Suporte', motivo: 'a entrada é este cadastro: o nível e o Desativar.' },
   { nome: 'AraraTech', motivo: 'é o site público, sem entrada por aqui.' },
 ]
