@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, dataBr, ErroApi, hojeSP, instanteBr, type Membro, novaChave, type RegistroMkt, STATUS_MKT } from './lib/api'
 
-type Props = { membros: Membro[]; nomeDe: (id: string | null) => string; onSessaoPerdida: () => void }
+type Props = { membros: Membro[]; nomeDe: (id: string | null) => string; onSessaoPerdida: () => void; leitura?: boolean }
 
-export function Marketing({ membros, nomeDe, onSessaoPerdida }: Props) {
+export function Marketing({ membros, nomeDe, onSessaoPerdida, leitura }: Props) {
   const [status, setStatus] = useState('')
   const [busca, setBusca] = useState('')
   const [q, setQ] = useState('')
@@ -18,7 +18,7 @@ export function Marketing({ membros, nomeDe, onSessaoPerdida }: Props) {
       .marketing({ status, q })
       .then(setDados)
       .catch((e) => {
-        if (e instanceof ErroApi && (e.status === 401 || e.status === 403)) return onSessaoPerdida()
+        if (e instanceof ErroApi && (e.status === 401 || (e.status === 403 && e.codigo !== 'sem_permissao'))) return onSessaoPerdida()
         setErro(e instanceof Error ? e.message : 'Falha ao carregar.')
       })
   }, [status, q, onSessaoPerdida])
@@ -43,7 +43,7 @@ export function Marketing({ membros, nomeDe, onSessaoPerdida }: Props) {
           <h1>Marketing</h1>
           <p className="mudo">Ações e atividades de marketing registradas na Central. Não há ligação com redes sociais, anúncios ou o CRM.</p>
         </div>
-        <button type="button" className="botao primario" onClick={() => setAberto('novo')}>+ Novo registro</button>
+        {!leitura && <button type="button" className="botao primario" onClick={() => setAberto('novo')}>+ Novo registro</button>}
       </div>
 
       <section className="filtros" aria-label="Filtros">
@@ -98,6 +98,7 @@ export function Marketing({ membros, nomeDe, onSessaoPerdida }: Props) {
         <MktPainel
           registro={aberto === 'novo' ? null : aberto}
           membros={membros}
+          leitura={leitura}
           onFechar={() => setAberto(null)}
           onSalvo={() => { setAberto(null); setAviso('Registro salvo.'); carregar() }}
         />
@@ -115,7 +116,7 @@ const doReg = (r: RegistroMkt): Form => ({
   data_referencia: r.data_referencia ?? '',
 })
 
-function MktPainel({ registro, membros, onFechar, onSalvo }: { registro: RegistroMkt | null; membros: Membro[]; onFechar: () => void; onSalvo: () => void }) {
+function MktPainel({ registro, membros, onFechar, onSalvo, leitura }: { registro: RegistroMkt | null; membros: Membro[]; onFechar: () => void; onSalvo: () => void; leitura?: boolean }) {
   const [base, setBase] = useState(registro)
   const [form, setForm] = useState<Form>(registro ? doReg(registro) : { titulo: '', descricao: '', status: 'planejado', responsavel_id: '', data_referencia: hojeSP() })
   const [salvando, setSalvando] = useState(false)
@@ -137,6 +138,7 @@ function MktPainel({ registro, membros, onFechar, onSalvo }: { registro: Registr
   async function salvar(e: React.FormEvent) {
     e.preventDefault()
     if (!form.titulo.trim()) return setErro({ msg: 'Título é obrigatório.', campo: 'titulo' })
+    if (!form.data_referencia) return setErro({ msg: 'Data de referência é obrigatória.', campo: 'data_referencia' })
     setSalvando(true)
     setErro(null)
     try {
@@ -175,7 +177,8 @@ function MktPainel({ registro, membros, onFechar, onSalvo }: { registro: Registr
           </div>
         )}
         <form onSubmit={salvar} className="formulario" noValidate>
-          <fieldset disabled={salvando}>
+          {leitura && <div className="aviso" role="status">Seu papel na Central é de leitura: você vê o registro, mas não altera.</div>}
+          <fieldset disabled={salvando || leitura}>
             <label>
               Título *
               <input ref={titulo} value={form.titulo} onChange={set('titulo')} maxLength={200} aria-invalid={!!erroDe('titulo')} />
@@ -198,8 +201,8 @@ function MktPainel({ registro, membros, onFechar, onSalvo }: { registro: Registr
               </label>
             </div>
             <label>
-              Data de referência
-              <input type="date" value={form.data_referencia} onChange={set('data_referencia')} aria-invalid={!!erroDe('data_referencia')} />
+              Data de referência *
+              <input type="date" required value={form.data_referencia} onChange={set('data_referencia')} aria-invalid={!!erroDe('data_referencia')} />
               {erroDe('data_referencia') && <span className="erro-campo">{erroDe('data_referencia')}</span>}
             </label>
             <label>
@@ -210,9 +213,11 @@ function MktPainel({ registro, membros, onFechar, onSalvo }: { registro: Registr
           </fieldset>
           {erro && !erro.campo && <p className="aviso aviso-erro" role="alert">{erro.msg}</p>}
           <div className="acoes">
-            <button type="submit" className="botao primario" disabled={salvando || !mudou || !!conflito}>
-              {salvando ? 'Salvando…' : base ? 'Salvar' : 'Criar registro'}
-            </button>
+            {!leitura && (
+              <button type="submit" className="botao primario" disabled={salvando || !mudou || !!conflito}>
+                {salvando ? 'Salvando…' : base ? 'Salvar' : 'Criar registro'}
+              </button>
+            )}
           </div>
         </form>
       </aside>

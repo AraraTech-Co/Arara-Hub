@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { mundo, A, B, INATIVO } from './_camada.mjs';
 
 const criar = async (w, campos = {}, user) => {
-  const r = await w.chamar('POST', '/marketing', { user, body: { chave_criacao: crypto.randomUUID(), titulo: 'Ação', ...campos } });
+  const r = await w.chamar('POST', '/marketing', { user, body: { chave_criacao: crypto.randomUUID(), titulo: 'Ação', data_referencia: '2026-12-01', ...campos } });
   if (r.status !== 201) throw new Error(JSON.stringify(r.body));
   return r.body.registro;
 };
@@ -34,7 +34,7 @@ test('marketing: validação — título, status, data, responsável; nada grava
     { titulo: 'T', responsavel_id: INATIVO }, { titulo: 'T', descricao: 'd'.repeat(5001) }, { titulo: 'linha\u0000nula' },
   ];
   for (const c of casos) {
-    const r = await w.chamar('POST', '/marketing', { body: { chave_criacao: 'chave-mkt-00001', ...c } });
+    const r = await w.chamar('POST', '/marketing', { body: { chave_criacao: 'chave-mkt-00001', data_referencia: '2026-12-01', ...c } });
     assert.equal(r.status, 400, JSON.stringify(c).slice(0, 50));
   }
   assert.equal(w.gravacoes(), 0);
@@ -52,7 +52,7 @@ test('marketing: conflito de versão → 409 com o atual, sem gravar', async () 
 
 test('marketing: mesma chave não duplica; chave de outra pessoa → 409', async () => {
   const w = mundo();
-  const body = { chave_criacao: 'chave-mkt-repete', titulo: 'Uma vez' };
+  const body = { chave_criacao: 'chave-mkt-repete', titulo: 'Uma vez', data_referencia: '2026-12-01' };
   const r1 = await w.chamar('POST', '/marketing', { body });
   const r2 = await w.chamar('POST', '/marketing', { body });
   assert.equal(r1.status, 201);

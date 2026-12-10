@@ -1,4 +1,4 @@
-// Quem chega com login e sem Profile da Central entra como `membro`.
+// Quem chega com login e sem Profile da Central entra como `leitor`: lê tudo, não grava (onda 2 · M7).
 // A plataforma (canAccessApp) já conferiu membership, dono ou admin global antes do handler.
 // O Profile continua decidindo quando existe: inativo ou de outra pessoa barra.
 import { test } from 'node:test';
@@ -18,10 +18,16 @@ function entrada(r) {
 for (const r of ROTAS) {
   const nome = `${r.method} ${r.path}`;
 
-  test(`membership ${nome}: sem Profile passa da guarda e não cria nem altera Profile`, async () => {
+  const leitura = r.method === 'GET' && r.path !== '/acessos';
+  test(`membership ${nome}: sem Profile ${leitura ? 'lê' : 'é recusado (leitor)'} e não cria nem altera Profile`, async () => {
     const w = mundo();
     const res = await w.chamar(r.method, r.path, { ...entrada(r), user: SEM_PROFILE });
-    assert.ok(![401, 403, 503].includes(res.status), `status ${res.status} ${JSON.stringify(res.body)}`);
+    if (leitura) assert.ok(![401, 403, 503].includes(res.status), `status ${res.status} ${JSON.stringify(res.body)}`);
+    else {
+      assert.equal(res.status, 403, `status ${res.status} ${JSON.stringify(res.body)}`);
+      assert.equal(res.body.erro, 'sem_permissao');
+      assert.equal(w.gravacoes(), 0);
+    }
     assert.equal(w.models.Profile.chamadas.create.length, 0, 'Profile.create não chamado');
     assert.equal(w.models.Profile.chamadas.update.length, 0, 'Profile.update não chamado');
     assert.equal(w.models.Profile.chamadas.delete.length, 0, 'Profile.delete não chamado');
@@ -36,18 +42,18 @@ for (const r of ROTAS) {
   });
 }
 
-test('membership: GET /me sem Profile → membro, nome pelo email', async () => {
+test('membership: GET /me sem Profile → leitor, nome pelo email', async () => {
   const w = mundo();
   const res = await w.chamar('GET', '/me', { user: SEM_PROFILE });
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { id: ESTRANHO, name: 'nova@exemplo.test', role: 'membro' });
+  assert.deepEqual(res.body, { id: ESTRANHO, name: 'nova@exemplo.test', role: 'leitor' });
 });
 
-test('membership: admin global sem Profile entra como membro, não admin', async () => {
+test('membership: admin global sem Profile entra como leitor, não admin', async () => {
   const w = mundo();
   const res = await w.chamar('GET', '/me', { user: { id: ESTRANHO, email: 'adm@exemplo.test', roles: ['admin'] } });
   assert.equal(res.status, 200);
-  assert.equal(res.body.role, 'membro');
+  assert.equal(res.body.role, 'leitor');
 });
 
 test('membership: sem email, nome vazio (não "undefined")', async () => {
@@ -68,15 +74,15 @@ test('membership: quem entra sem Profile não vira responsável possível', asyn
   const lista = await w.chamar('GET', '/membros', { user: SEM_PROFILE });
   assert.equal(lista.status, 200);
   assert.ok(!lista.body.some((m) => m.id === ESTRANHO), 'fora da lista de responsáveis');
-  const res = await w.chamar('POST', '/cartoes', { user: SEM_PROFILE, body: { chave_criacao: 'chave-membership-0002', titulo: 'X', responsavel_id: ESTRANHO } });
+  const res = await w.chamar('POST', '/cartoes', { body: { chave_criacao: 'chave-membership-0002', titulo: 'X', responsavel_id: ESTRANHO } });
   assert.equal(res.status, 400);
   assert.equal(res.body.campo, 'responsavel_id');
 });
 
-test('membership: cartão criado sem Profile grava criado_por = id do login', async () => {
+test('membership: sem Profile não cria cartão (leitor) e nada é gravado', async () => {
   const w = mundo();
   const res = await w.chamar('POST', '/cartoes', { user: SEM_PROFILE, body: { chave_criacao: 'chave-membership-0003', titulo: 'Novo' } });
-  assert.equal(res.status, 201);
-  assert.equal(res.body.cartao.criado_por, ESTRANHO);
-  assert.equal(w.models.Profile.chamadas.create.length + w.models.Profile.chamadas.update.length, 0);
+  assert.equal(res.status, 403);
+  assert.equal(res.body.erro, 'sem_permissao');
+  assert.equal(w.gravacoes(), 0);
 });

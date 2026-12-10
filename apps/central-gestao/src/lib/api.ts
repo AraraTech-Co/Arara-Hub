@@ -53,7 +53,22 @@ export type Evento = {
 }
 
 export type Membro = { id: string; name: string }
-export type Eu = { id: string; name: string; role: 'membro' | 'admin' }
+export type Papel = 'leitor' | 'editor' | 'admin'
+export type Eu = { id: string; name: string; role: Papel }
+/** Editor e admin gravam; leitor só lê. A recusa de verdade é no servidor. */
+export const podeEditar = (eu: Eu) => eu.role === 'editor' || eu.role === 'admin'
+export const PAPEIS: { id: Papel; nome: string; texto: string }[] = [
+  { id: 'leitor', nome: 'Leitor', texto: 'Vê o resumo, o quadro e o marketing.' },
+  { id: 'editor', nome: 'Editor', texto: 'Também cria, edita, move e arquiva.' },
+  { id: 'admin', nome: 'Admin', texto: 'Também muda o papel das pessoas.' },
+]
+export type Acesso = {
+  id: string
+  name: string
+  papel: Papel
+  tem_cadastro: boolean
+  historico: { autor_id: string; antes: string; depois: string; em: string }[]
+}
 
 export class ErroApi extends Error {
   status: number
@@ -178,6 +193,9 @@ export const api = {
     chamar<{ registro: RegistroMkt }>(`/marketing/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(dados) }),
   resumo: (mes?: string) => chamar<Resumo>(`/resumo${mes ? `?mes=${encodeURIComponent(mes)}` : ''}`),
   membros: () => chamar<Membro[]>('/membros'),
+  acessos: () => chamar<{ itens: Acesso[]; incompleto?: boolean }>('/acessos'),
+  mudarPapel: (id: string, papel: Papel, papel_atual: Papel) =>
+    chamar<{ pessoa: Acesso }>(`/acessos/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ papel, papel_atual }) }),
   async cartoes(f: Filtros): Promise<{ itens: Cartao[]; total: number; incompleto: boolean }> {
     const itens: Cartao[] = []
     let offset: number | null = 0

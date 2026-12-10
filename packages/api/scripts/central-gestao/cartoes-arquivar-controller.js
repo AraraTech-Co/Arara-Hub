@@ -2,6 +2,8 @@
 async function _rota(ctx) {
   var g = await _guarda(ctx);
   if (g.resposta) return g.resposta;
+  var semPapel = _exigeEditor(ctx, g);
+  if (semPapel) return semPapel;
   if (!ctx.models.Cartao) return _erro(ctx, 503, 'nao_configurado', 'A Central de Gestão ainda não foi configurada.');
   var id = _idParam(ctx);
   if (!id) return _erro(ctx, 404, 'nao_encontrado', 'Cartão não encontrado.');

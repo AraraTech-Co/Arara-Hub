@@ -79,9 +79,11 @@ type Props = {
   nomeDe: (id: string | null) => string
   onFechar: () => void
   onSalvo: (c: Cartao, aviso?: string) => void
+  /** Papel de leitura: mostra o cartão sem permitir alterar. */
+  leitura?: boolean
 }
 
-export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo }: Props) {
+export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitura }: Props) {
   const [form, setForm] = useState<Form>(cartao ? doCartao(cartao) : vazio)
   const [base, setBase] = useState<Cartao | null>(cartao)
   const [salvando, setSalvando] = useState(false)
@@ -188,7 +190,7 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo }: Pro
     }
   }
 
-  const somenteLeitura = !!base?.arquivado
+  const somenteLeitura = !!base?.arquivado || !!leitura
   const erroDe = (c: string) => (erro?.campo === c ? erro.msg : null)
 
   function valorLegivel(k: string, v: unknown): string {
@@ -223,7 +225,7 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo }: Pro
         )}
         {somenteLeitura && (
           <div className="aviso" role="status">
-            Cartão arquivado. Restaure para editar.
+            {leitura ? 'Seu papel na Central é de leitura: você vê o cartão, mas não altera.' : 'Cartão arquivado. Restaure para editar.'}
           </div>
         )}
 
@@ -315,7 +317,7 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo }: Pro
           )}
 
           <div className="acoes">
-            {base && (
+            {base && !leitura && (
               <button type="button" className="botao fantasma" onClick={alternarArquivo} disabled={salvando}>
                 {base.arquivado ? 'Restaurar' : 'Arquivar'}
               </button>

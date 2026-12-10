@@ -2,6 +2,8 @@
 async function _rota(ctx) {
   var g = await _guarda(ctx);
   if (g.resposta) return g.resposta;
+  var semPapel = _exigeEditor(ctx, g);
+  if (semPapel) return semPapel;
   if (!ctx.models.RegistroMarketing) return _erro(ctx, 503, 'nao_configurado', 'A base de marketing ainda não foi configurada.');
   var id = _idParam(ctx);
   if (!id) return _erro(ctx, 404, 'nao_encontrado', 'Registro não encontrado.');
@@ -33,6 +35,7 @@ async function _rota(ctx) {
   }
   t = _prazo(b.data_referencia);
   if (t.erro) return _erro(ctx, 400, 'campo_invalido', 'Data de referência deve ser AAAA-MM-DD válida.', { campo: 'data_referencia' });
+  if (t.valor === null) return _erro(ctx, 400, 'campo_invalido', 'Data de referência é obrigatória.', { campo: 'data_referencia' });
   if (t.valor !== undefined) novos.data_referencia = t.valor;
   t = await _responsavel(ctx, b.responsavel_id);
   if (t.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir o responsável agora. Tente de novo.');

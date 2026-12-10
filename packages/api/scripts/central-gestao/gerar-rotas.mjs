@@ -24,6 +24,8 @@ export const ROTAS = [
   { arquivo: 'marketing-list-controller.js', module: 'marketing', method: 'GET', path: '/marketing' },
   { arquivo: 'marketing-create-controller.js', module: 'marketing', method: 'POST', path: '/marketing' },
   { arquivo: 'marketing-patch-controller.js', module: 'marketing', method: 'PATCH', path: '/marketing/:id' },
+  { arquivo: 'acessos-list-controller.js', module: 'perfil', method: 'GET', path: '/acessos' },
+  { arquivo: 'acessos-patch-controller.js', module: 'perfil', method: 'PATCH', path: '/acessos/:id' },
 ];
 
 export function codigoDaRota(arquivo) {
