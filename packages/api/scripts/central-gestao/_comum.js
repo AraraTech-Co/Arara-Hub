@@ -27,7 +27,9 @@ function _erro(ctx, status, codigo, mensagem, extra) {
 
 // Guarda de sessão: toda rota começa por aqui.
 // sem pessoa (chave de app) → 401; leitura do Profile falhou → 503;
-// sem Profile ativo da Central → 403. Papel de outro app não conta.
+// Profile inativo ou de outra pessoa → 403. Sem Profile, entra como `membro`:
+// a plataforma já conferiu membership, dono ou admin global antes do handler.
+// Papel de outro app não conta. Nada aqui cria ou altera Profile.
 async function _guarda(ctx) {
   var u = ctx.user;
   if (!u || typeof u.id !== 'string' || !u.id) {
@@ -43,7 +45,16 @@ async function _guarda(ctx) {
   } catch (e) {
     return { resposta: _erro(ctx, 503, 'perfil_indisponivel', 'Não foi possível conferir seu acesso. Tente de novo.') };
   }
-  if (!p || p.active !== true || String(p.id) !== u.id) {
+  if (!p) {
+    return {
+      pessoa: {
+        id: u.id,
+        name: typeof u.email === 'string' ? u.email : '',
+        role: 'membro',
+      },
+    };
+  }
+  if (p.active !== true || String(p.id) !== u.id) {
     return { resposta: _erro(ctx, 403, 'sem_acesso', 'Você não tem acesso à Central de Gestão.') };
   }
   return {
