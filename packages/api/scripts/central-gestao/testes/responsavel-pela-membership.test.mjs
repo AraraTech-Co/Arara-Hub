@@ -100,12 +100,12 @@ test('responsável: falha ao consultar a plataforma → 503 e nada gravado (cria
 
 test('marketing: membro sem Profile pode ser responsável; falha da plataforma → 503 sem gravar', async () => {
   const w = mundo({ plataforma: PLAT });
-  const ok = await w.chamar('POST', '/marketing', { body: { chave_criacao: 'chave-m1-mkt-1', titulo: 'Post', responsavel_id: ESTRANHO } });
+  const ok = await w.chamar('POST', '/marketing', { body: { chave_criacao: 'chave-m1-mkt-1', titulo: 'Post', data_referencia: '2026-12-01', responsavel_id: ESTRANHO } });
   assert.equal(ok.status, 201);
   assert.equal(ok.body.registro.responsavel_id, ESTRANHO);
   const antes = w.gravacoes();
   const quebra = { membrosDoApp: async () => { throw new Error('banco'); } };
-  const r1 = await chamarComUsers(w, 'POST', '/marketing', quebra, { body: { chave_criacao: 'chave-m1-mkt-2', titulo: 'T', responsavel_id: ESTRANHO } });
+  const r1 = await chamarComUsers(w, 'POST', '/marketing', quebra, { body: { chave_criacao: 'chave-m1-mkt-2', titulo: 'T', data_referencia: '2026-12-01', responsavel_id: ESTRANHO } });
   assert.equal(r1.status, 503);
   const r2 = await chamarComUsers(w, 'PATCH', '/marketing/:id', quebra, { params: { id: ok.body.registro.id }, body: { versao: ok.body.registro.versao, responsavel_id: B } });
   assert.equal(r2.status, 200, 'Profile ativo não depende da plataforma');

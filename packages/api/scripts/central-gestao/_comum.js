@@ -27,9 +27,10 @@ function _erro(ctx, status, codigo, mensagem, extra) {
 
 // Guarda de sessão: toda rota começa por aqui.
 // sem pessoa (chave de app) → 401; leitura do Profile falhou → 503;
-// Profile inativo ou de outra pessoa → 403. Sem Profile, entra como `membro`:
+// Profile inativo ou de outra pessoa → 403. Sem Profile, entra como `leitor`:
 // a plataforma já conferiu membership, dono ou admin global antes do handler.
 // Papel de outro app não conta. Nada aqui cria ou altera Profile.
+// Papéis: leitor < editor < admin. O `membro` gravado antes dos papéis vale `editor`.
 async function _guarda(ctx) {
   var u = ctx.user;
   if (!u || typeof u.id !== 'string' || !u.id) {
@@ -50,7 +51,7 @@ async function _guarda(ctx) {
       pessoa: {
         id: u.id,
         name: typeof u.email === 'string' ? u.email : '',
-        role: 'membro',
+        role: 'leitor',
       },
     };
   }
@@ -61,9 +62,29 @@ async function _guarda(ctx) {
     pessoa: {
       id: u.id,
       name: typeof p.name === 'string' ? p.name : '',
-      role: p.role === 'admin' ? 'admin' : 'membro',
+      role: _papel(p.role),
     },
   };
+}
+
+var PAPEIS = ['leitor', 'editor', 'admin'];
+
+// Papel gravado no Profile → papel da Central. Desconhecido vale o menor.
+function _papel(r) {
+  if (r === 'admin') return 'admin';
+  if (r === 'editor' || r === 'membro') return 'editor';
+  return 'leitor';
+}
+
+// Recusa quem não pode gravar. Chamar logo depois da guarda, antes de ler o corpo.
+function _exigeEditor(ctx, g) {
+  if (g.pessoa.role === 'editor' || g.pessoa.role === 'admin') return null;
+  return _erro(ctx, 403, 'sem_permissao', 'Seu papel na Central é só de leitura.');
+}
+
+function _exigeAdmin(ctx, g) {
+  if (g.pessoa.role === 'admin') return null;
+  return _erro(ctx, 403, 'sem_permissao', 'Só quem administra a Central pode fazer isso.');
 }
 
 function _agora() {
@@ -173,6 +194,41 @@ async function _pessoasDaCentral(ctx) {
   }
   lista.sort(function (a, b) { return a.name.localeCompare(b.name, 'pt-BR'); });
   return { lista: lista, completo: r.completo };
+}
+
+// Últimas mudanças de papel, da mais nova para a mais velha, só campos conhecidos.
+function _historico(h, extra) {
+  var lista = Array.isArray(h) ? h.slice(-50) : [];
+  if (extra) lista = lista.concat([extra]).slice(-50);
+  var out = [];
+  for (var i = lista.length - 1; i >= 0; i--) {
+    var x = lista[i];
+    if (!x || typeof x !== 'object') continue;
+    out.push({ autor_id: String(x.autor_id || ''), antes: String(x.antes || ''), depois: String(x.depois || ''), em: String(x.em || '') });
+  }
+  return out;
+}
+
+// Quem tem acesso e com que papel: Profile ativo (papel dele) e membro da plataforma sem Profile (leitor).
+// Profile inativo fica fora. Lança se a plataforma falhar.
+async function _acessos(ctx) {
+  var r = await _lerTodos(ctx.models.Profile, {});
+  var temProfile = {};
+  var itens = [];
+  for (var i = 0; i < r.itens.length; i++) {
+    var p = r.itens[i];
+    temProfile[String(p.id)] = true;
+    if (p.active !== true) continue;
+    itens.push({ id: String(p.id), name: typeof p.name === 'string' ? p.name : '', papel: _papel(p.role), tem_cadastro: true, historico: _historico(p.historico_papel) });
+  }
+  var plat = await _membrosDaPlataforma(ctx);
+  for (var j = 0; j < plat.length; j++) {
+    var m = plat[j];
+    if (!m || typeof m.id !== 'string' || temProfile[m.id]) continue;
+    itens.push({ id: m.id, name: typeof m.name === 'string' ? m.name : '', papel: 'leitor', tem_cadastro: false, historico: [] });
+  }
+  itens.sort(function (a, b) { return a.name.localeCompare(b.name, 'pt-BR'); });
+  return { itens: itens, completo: r.completo };
 }
 
 // Responsável: vazio, um Profile ativo da Central, ou membro da Central sem Profile.

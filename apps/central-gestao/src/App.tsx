@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, type Cartao, dataBr, ErroApi, type Eu, type Filtros, HUB_URL, type Membro, sair, STATUS, type Status, token } from './lib/api'
+import { api, type Cartao, dataBr, ErroApi, type Eu, type Filtros, HUB_URL, type Membro, podeEditar, sair, STATUS, type Status, token } from './lib/api'
+import { Acessos } from './Acessos'
 import { aplicarSalvo } from './lib/quadro'
 import { CartaoPainel } from './CartaoPainel'
 import { Resumo } from './Resumo'
@@ -67,7 +68,7 @@ export default function App() {
   )
 }
 
-type Aba = 'resumo' | 'kanban' | 'marketing'
+type Aba = 'resumo' | 'kanban' | 'marketing' | 'acessos'
 
 function Topo({ eu, aba, onAba }: { eu?: Eu; aba?: Aba; onAba?: (a: Aba) => void }) {
   return (
@@ -81,6 +82,9 @@ function Topo({ eu, aba, onAba }: { eu?: Eu; aba?: Aba; onAba?: (a: Aba) => void
           <button type="button" className={aba === 'resumo' ? 'ativa' : ''} aria-current={aba === 'resumo' ? 'page' : undefined} onClick={() => onAba('resumo')}>Resumo</button>
           <button type="button" className={aba === 'kanban' ? 'ativa' : ''} aria-current={aba === 'kanban' ? 'page' : undefined} onClick={() => onAba('kanban')}>Kanban</button>
           <button type="button" className={aba === 'marketing' ? 'ativa' : ''} aria-current={aba === 'marketing' ? 'page' : undefined} onClick={() => onAba('marketing')}>Marketing</button>
+          {eu?.role === 'admin' && (
+            <button type="button" className={aba === 'acessos' ? 'ativa' : ''} aria-current={aba === 'acessos' ? 'page' : undefined} onClick={() => onAba('acessos')}>Acessos</button>
+          )}
         </nav>
       )}
       <nav className="topo-dir">
@@ -117,7 +121,9 @@ function Principal({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => voi
             onAbrirMarketing={() => setAba('marketing')}
           />
         ) : aba === 'marketing' ? (
-          <Marketing membros={membros} nomeDe={nomeDe} onSessaoPerdida={onSessaoPerdida} />
+          <Marketing membros={membros} nomeDe={nomeDe} onSessaoPerdida={onSessaoPerdida} leitura={!podeEditar(eu)} />
+        ) : aba === 'acessos' && eu.role === 'admin' ? (
+          <Acessos eu={eu} onSessaoPerdida={onSessaoPerdida} />
         ) : (
           <Quadro key={versao} eu={eu} filtroInicial={filtroInicial} onSessaoPerdida={onSessaoPerdida} />
         )}
@@ -134,13 +140,14 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [oculto, setOculto] = useState<string | null>(null)
+  const editor = podeEditar(eu)
   const [aberto, setAberto] = useState<Cartao | 'novo' | null>(null)
   const [arrastando, setArrastando] = useState<string | null>(null)
   const [alvo, setAlvo] = useState<Status | null>(null)
 
   const tratar = useCallback(
     (e: unknown) => {
-      if (e instanceof ErroApi && (e.status === 401 || e.status === 403)) return onSessaoPerdida()
+      if (e instanceof ErroApi && (e.status === 401 || (e.status === 403 && e.codigo !== 'sem_permissao'))) return onSessaoPerdida()
       setErro(e instanceof Error ? e.message : 'Falha ao carregar.')
     },
     [onSessaoPerdida],
@@ -207,9 +214,11 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
             <h1>Kanban da gestão</h1>
             <p className="mudo">Decisões e atividades da gestão. Não altera tickets, negócios nem outros sistemas.</p>
           </div>
-          <button type="button" className="botao primario" onClick={() => setAberto('novo')}>
-            + Novo cartão
-          </button>
+          {editor && (
+            <button type="button" className="botao primario" onClick={() => setAberto('novo')}>
+              + Novo cartão
+            </button>
+          )}
         </div>
 
         <section className="filtros" aria-label="Filtros">
@@ -292,8 +301,8 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
                   <h2>{col.nome} <span className="contagem">{itens.length}</span></h2>
                   {itens.length === 0 && <p className="mudo vazio">Nenhum cartão</p>}
                   {itens.map((c) => (
-                    <CartaoItem key={c.id} c={c} nomeDe={nomeDe} onAbrir={() => setAberto(c)} onMover={(s) => mover(c, s)}
-                      onArrastar={(on) => setArrastando(on ? c.id : null)} />
+                    <CartaoItem key={c.id} c={c} nomeDe={nomeDe} onAbrir={() => setAberto(c)} onMover={editor ? (s) => mover(c, s) : undefined}
+                      onArrastar={editor ? (on) => setArrastando(on ? c.id : null) : undefined} />
                   ))}
                 </section>
               )
@@ -316,6 +325,7 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
           nomeDe={nomeDe}
           onFechar={() => setAberto(null)}
           onSalvo={salvo}
+          leitura={!editor}
         />
       )}
     </>

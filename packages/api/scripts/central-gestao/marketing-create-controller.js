@@ -2,6 +2,8 @@
 async function _rota(ctx) {
   var g = await _guarda(ctx);
   if (g.resposta) return g.resposta;
+  var semPapel = _exigeEditor(ctx, g);
+  if (semPapel) return semPapel;
   if (!ctx.models.RegistroMarketing) return _erro(ctx, 503, 'nao_configurado', 'A base de marketing ainda não foi configurada.');
   var b = _corpo(ctx);
   if (!b) return _erro(ctx, 400, 'corpo_invalido', 'Corpo da requisição inválido.');
@@ -25,6 +27,7 @@ async function _rota(ctx) {
   if (status.erro) return _erro(ctx, 400, 'campo_invalido', status.erro, { campo: 'status' });
   var data = _prazo(b.data_referencia);
   if (data.erro) return _erro(ctx, 400, 'campo_invalido', 'Data de referência deve ser AAAA-MM-DD válida.', { campo: 'data_referencia' });
+  if (data.valor == null) return _erro(ctx, 400, 'campo_invalido', 'Data de referência é obrigatória.', { campo: 'data_referencia' });
   var resp = await _responsavel(ctx, b.responsavel_id);
   if (resp.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir o responsável agora. Tente de novo.');
   if (resp.erro) return _erro(ctx, 400, 'campo_invalido', resp.erro, { campo: 'responsavel_id' });

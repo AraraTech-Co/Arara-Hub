@@ -52,7 +52,7 @@ export function Resumo({ onAbrirKanban, onAbrirMarketing, onSessaoPerdida }: Pro
         if (!mes) setMes(r.periodo.mes)
       })
       .catch((e) => {
-        if (e instanceof ErroApi && (e.status === 401 || e.status === 403)) return onSessaoPerdida()
+        if (e instanceof ErroApi && (e.status === 401 || (e.status === 403 && e.codigo !== 'sem_permissao'))) return onSessaoPerdida()
         setErro(e instanceof Error ? e.message : 'Falha ao carregar o resumo.')
       })
       .finally(() => setCarregando(false))

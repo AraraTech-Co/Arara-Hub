@@ -173,3 +173,6 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--acento);
 @media (max-width: 600px) {
   .area-vendas .indicadores, .area-tickets .indicadores { grid-template-columns: 1fr 1fr; }
 }
+.papeis-legenda { margin: 0 0 12px; padding-left: 18px; font-size: 14px; }
+table.acessos { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.acessos th, table.acessos td { text-align: left; padding: 8px; border-bottom: 1px solid var(--linha); vertical-align: middle; }
