@@ -3,8 +3,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mundo, A, B } from './_camada.mjs';
 import { fontes } from './_fontes.mjs';
+import fs from 'node:fs';
+import { todosHandlers, compilar, arqGerado } from './_carregar.mjs';
 
-const TODOS = { 'portal-suporte': [A, B], 'portal-crm': [A, B], 'portal-horas': [A, B] };
+const financeiro = compilar(todosHandlers(fs.readFileSync(arqGerado('portal-horas'), 'utf8')).find((h) => h.method === 'GET' && h.path === '/finance/investment-calculator').code);
+async function totaisFinanceiro(f) {
+  const r = await financeiro({ method: 'GET', params: {}, query: { month: MES }, headers: {}, user: { id: A, roles: ['admin'] }, models: f.modelos.horas });
+  assert.equal(r.status, 200);
+  return r.body.totals;
+}
+
+const TODOS = { 'portal-suporte': [A, B], 'portal-crm': [A, B], 'portal-horas': [A, B], 'central-gestao': [A, B] };
 const area = (r, k) => r.body.areas.find((a) => a.area_key === k);
 const v = (r, k) => {
   const [a] = k.split('.');
@@ -50,9 +59,14 @@ function massa() {
       ],
     },
     horas: {
-      perfis: [{ id: A, role: 'admin', active: true }, { id: B, role: 'analyst', active: true }, { id: 'adm2', role: 'admin', active: true }],
+      perfis: [
+        { id: A, role: 'admin', active: true },
+        { id: B, role: 'analyst', active: true },
+        { id: 'adm2', role: 'admin', active: true },
+        { id: 'u1', role: 'user', active: true, contract_type: 'CLT', rate_type: 'monthly', monthly_rate: 4000 },
+      ],
       lancamentos: [
-        { id: 'h1', user_id: 'u1', date: '2026-11-03', duration_minutes: 120, status: 'APPROVED' },
+        { id: 'h1', user_id: 'u1', date: '2026-11-03', start_time: '18:00', end_time: '20:00', hour_type: 'EXTRA', duration_minutes: 120, status: 'APPROVED' },
         { id: 'h2', user_id: 'u1', date: '2026-11-04', duration_minutes: 60, status: 'ADJUSTED' },
         { id: 'h3', user_id: 'u2', date: '2026-11-05', duration_minutes: 30, status: 'PENDING' },
         { id: 'h4', user_id: 'u3', date: '2026-11-06', duration_minutes: 45, status: 'REJECTED' },
@@ -83,10 +97,20 @@ test('resumo com fontes: tickets, vendas e horas a partir das rotas reais', asyn
   // Horas: sem admin; outubro fora
   assert.equal(v(r, 'horas.aprovadas').value, 180);
   assert.equal(v(r, 'horas.pendentes').value, 30);
-  assert.equal(v(r, 'horas.analistas').value, 3, 'u1, u2, u3 (rejeitado também conta)');
   assert.equal(v(r, 'horas.media').value, 60);
-  assert.equal(v(r, 'horas.custo').value, null);
-  assert.equal(v(r, 'horas.custo').state, 'definicao_pendente');
+  assert.equal(v(r, 'horas.media').detail, '3 analistas', 'u1, u2, u3 (rejeitado também conta), pequeno dentro da média');
+  assert.equal(area(r, 'horas').indicadores.find((i) => i.metric_key === 'horas.analistas'), undefined, 'card de analistas saiu');
+  assert.deepEqual(area(r, 'horas').indicadores.map((i) => i.label), ['Horas aprovadas', 'Horas pendentes', 'Média por analista', 'Custo horas extras', 'Custo total']);
+  const t = await totaisFinanceiro(f);
+  assert.ok(t.incrementalTotal > 0 && t.totalCost > t.incrementalTotal, 'massa com custo');
+  assert.equal(v(r, 'horas.custo_extras').value, t.incrementalTotal);
+  assert.equal(v(r, 'horas.custo_total').value, t.totalCost);
+  for (const k of ['horas.custo_extras', 'horas.custo_total']) {
+    assert.equal(v(r, k).unit, 'BRL');
+    assert.equal(v(r, k).state, 'ok');
+    assert.equal(v(r, k).tipo, 'periodo');
+  }
+  assert.equal(area(r, 'tickets').label, 'Tickets de Suporte');
   for (const k of ['tickets.ativos', 'vendas.vendido', 'horas.aprovadas']) {
     assert.equal(v(r, k).state, 'ok');
     assert.ok(v(r, k).last_success_at);
@@ -101,7 +125,9 @@ test('resumo com fontes: chama só com o JWT de quem consulta, no mês pedido', 
   const w = mundo({ fetch: f.fetch });
   await resumo(w);
   assert.deepEqual(f.chamadas.map((c) => c.url).sort(), [
+    'https://api.arara-tech.com/v1/r/central-gestao/me',
     'https://api.arara-tech.com/v1/r/portal-crm/vendas/resumo-gestao?mes=2026-11',
+    'https://api.arara-tech.com/v1/r/portal-horas/finance/resumo-gestao?month=2026-11',
     'https://api.arara-tech.com/v1/r/portal-horas/hour-entries/resumo?month=2026-11',
     'https://api.arara-tech.com/v1/r/portal-suporte/tickets/resumo-gestao?mes=2026-11',
   ]);
@@ -134,7 +160,8 @@ test('resumo com fontes: Horas para quem não é admin lá → sem permissão, n
   const w = mundo({ fetch: f.fetch });
   const r = await resumo(w, { id: B, roles: [] });
   assert.equal(area(r, 'horas').state, 'sem_permissao');
-  assert.ok(area(r, 'horas').indicadores.filter((i) => i.metric_key !== 'horas.custo').every((i) => i.value === null));
+  assert.ok(area(r, 'horas').indicadores.every((i) => i.value === null), 'nem horas nem custo');
+  assert.equal(v(r, 'horas.custo_total').state, 'sem_permissao');
   const ra = await resumo(w);
   assert.equal(area(ra, 'horas').state, 'ok', 'contraste: admin vê');
 });
@@ -166,9 +193,11 @@ test('resumo com fontes: rota da fonte ainda não publicada (404) → fonte não
 
 test('resumo com fontes: leitura incompleta na fonte → erro sem número', async () => {
   const f = fontes(massa());
-  const fetchInc = async (url, init) => (url.includes('portal-horas') ? { status: 200, headers: {}, body: '{"month":"2026-11","complete":false}' } : f.fetch(url, init));
+  const fetchInc = async (url, init) => (url.includes('portal-horas') ? { status: 200, headers: {}, body: '{"month":"2026-11","complete":false,"analysts":5}' } : f.fetch(url, init));
   const r = await resumo(mundo({ fetch: fetchInc }));
   assert.deepEqual([area(r, 'horas').state, area(r, 'horas').reason_code], ['erro', 'leitura_incompleta']);
+  assert.equal(v(r, 'horas.media').detail, null, 'sem leitura completa, nem a contagem de analistas');
+  assert.equal(v(r, 'horas.custo_total').value, null);
 });
 
 test('resumo com fontes: sem meta no mês → "meta não cadastrada" e sem percentual', async () => {
@@ -184,8 +213,8 @@ test('resumo com fontes: mês sem analistas → média sem número, não 0', asy
   const m = massa();
   m.horas.lancamentos = [];
   const r = await resumo(mundo({ fetch: fontes(m).fetch }));
-  assert.equal(v(r, 'horas.analistas').value, 0);
   assert.equal(v(r, 'horas.media').value, null);
+  assert.equal(v(r, 'horas.media').detail, null, 'sem número, sem a contagem');
   assert.equal(v(r, 'horas.media').reason_code, 'sem_analistas', 'diz por que não há número');
 });
 
@@ -198,5 +227,27 @@ test('resumo com fontes: acima de 500 registros nas fontes as contagens são int
   assert.equal(v(r, 'tickets.ativos').value, 1301);
   assert.equal(v(r, 'vendas.ganhos').value, 777);
   assert.equal(v(r, 'horas.aprovadas').value, 1203);
-  assert.equal(v(r, 'horas.analistas').value, 7);
+  assert.equal(v(r, 'horas.media').detail, '7 analistas');
+});
+
+test('resumo com fontes: fora da Central para o Horas (/me recusa) → só o custo sem permissão, horas seguem', async () => {
+  const m = massa();
+  m.membros = { ...TODOS, 'central-gestao': [] };
+  const r = await resumo(mundo({ fetch: fontes(m).fetch }));
+  assert.equal(v(r, 'horas.aprovadas').value, 180, 'horas continuam');
+  for (const k of ['horas.custo_extras', 'horas.custo_total']) {
+    assert.equal(v(r, k).value, null, k);
+    assert.equal(v(r, k).state, 'sem_permissao', k);
+  }
+  const rc = await resumo(mundo({ fetch: fontes(massa()).fetch }));
+  assert.equal(v(rc, 'horas.custo_total').state, 'ok', 'contraste: na Central vê');
+});
+
+test('resumo com fontes: rota de custo ainda não publicada (404) → só o custo sem configuração', async () => {
+  const f = fontes(massa());
+  const fetch404 = async (url, init) => (url.includes('/finance/resumo-gestao') ? { status: 404, headers: {}, body: '{}' } : f.fetch(url, init));
+  const r = await resumo(mundo({ fetch: fetch404 }));
+  assert.equal(v(r, 'horas.aprovadas').state, 'ok');
+  assert.equal(v(r, 'horas.custo_total').state, 'sem_configuracao');
+  assert.equal(v(r, 'horas.custo_total').value, null);
 });

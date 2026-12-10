@@ -164,6 +164,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--acento);
 .selo-mkt-concluido { background: var(--verde); color: var(--superficie); }
 .selo-mkt-cancelado { background: transparent; color: var(--mudo); border: 1px dashed var(--linha); text-decoration: line-through; }
 .indicador-motivo { font-size: 0.78rem; color: var(--mudo); }
+.indicador-detalhe { font-size: 0.78rem; color: var(--mudo); }
 .area-tickets, .area-vendas, .area-horas { grid-column: 1 / -1; }
 .area-vendas .indicadores, .area-tickets .indicadores { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 900px) {

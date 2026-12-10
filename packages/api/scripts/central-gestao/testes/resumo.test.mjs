@@ -38,7 +38,7 @@ test('resumo: formato, ordem das áreas e áreas sem fonte sem número', async (
     'kanban.para_decidir', 'kanban.em_andamento', 'kanban.aguardando', 'kanban.concluidos_periodo', 'kanban.vencidos',
   ]);
   assert.deepEqual(Object.keys(k.indicadores[0]).sort(), [
-    'fetched_at', 'label', 'last_success_at', 'metric_key', 'period_end', 'period_start', 'reason_code', 'snapshot_at',
+    'detail', 'fetched_at', 'label', 'last_success_at', 'metric_key', 'period_end', 'period_start', 'reason_code', 'snapshot_at',
     'source_key', 'source_label', 'state', 'timezone', 'tipo', 'unit', 'universe', 'value',
   ]);
   const agora = k.indicadores[0];

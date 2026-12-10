@@ -1,4 +1,4 @@
-// Mutação do bloco que garante central-gestao na allowlist (workflow e script).
+// Mutação dos blocos que garantem central-gestao e portal-horas na allowlist (workflow e script).
 // Cada mutante vai para uma cópia em $TMPDIR, apontada pelas variáveis FCG_*; o arquivo real não muda.
 //   node packages/api/scripts/testes/mutacao-fetch-central-gestao.mjs
 // Equivalente, provado pela lógica e por isso fora: tirar o primeiro `grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP='`
@@ -32,6 +32,14 @@ const MUTANTES = [
   ['sh', 'script: padrão sem a Central', ",central-gestao:api.arara-tech.com'", "'"],
   ['compose', 'compose: padrão sem a Central', ',central-gestao:api.arara-tech.com}', '}'],
   ['core', 'core: padrão sem a Central', ',central-gestao:api.arara-tech.com}', '}'],
+  ['wf', 'workflow/horas: confere só o host', ".*portal-horas:api\\.arara-tech\\.com' \"\\$ENV_FILE\"", ".*api\\.arara-tech\\.com' \"\\$ENV_FILE\""],
+  ['sh', 'script/horas: confere só o host', ".*portal-horas:api\\.arara-tech\\.com' \"${ENV_FILE}\"", ".*api\\.arara-tech\\.com' \"${ENV_FILE}\""],
+  ['wf', 'workflow/horas: troca a lista inteira', 'SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-horas:api.arara-tech.com,\\\\1|', 'SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-horas:api.arara-tech.com|'],
+  ['sh', 'script/horas: troca a lista inteira', 'SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-horas:api.arara-tech.com,\\\\1|', 'SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-horas:api.arara-tech.com|'],
+  ['wf', 'workflow/horas: acrescenta sempre', "&& ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*portal-horas", "&& grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*portal-horas"],
+  ['sh', 'script/horas: acrescenta sempre', "&& ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*portal-horas", "&& grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*portal-horas"],
+  ['wf', 'workflow/horas: padrão sem o Horas', ",portal-horas:api.arara-tech.com,", ","],
+  ['sh', 'script/horas: padrão sem o Horas', ",portal-horas:api.arara-tech.com,", ","],
 ];
 
 const tmp = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'fcg-mut-'));

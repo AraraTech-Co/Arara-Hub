@@ -28,9 +28,15 @@ export function fontes({ membros = {}, suporte = {}, crm: dCrm = {}, horas = {},
   const chamadas = [];
   const suporteH = literal('portal-suporte', '/tickets/resumo-gestao');
   const horasH = literal('portal-horas', '/hour-entries/resumo');
+  const custoH = literal('portal-horas', '/finance/resumo-gestao');
   const mSup = { Ticket: modelLivre('Ticket', suporte.tickets || []), Profile: modelLivre('ProfileSup', suporte.perfis || []) };
   const mCrm = { Deal: modelLivre('Deal', dCrm.deals || []), Goal: modelLivre('Goal', dCrm.goals || []) };
-  const mHor = { HourEntries: modelLivre('HourEntries', horas.lancamentos || []), StaffProfile: modelLivre('StaffProfile', horas.perfis || []) };
+  const mHor = {
+    HourEntries: modelLivre('HourEntries', horas.lancamentos || []),
+    StaffProfile: modelLivre('StaffProfile', horas.perfis || []),
+    Holidays: modelLivre('Holidays', []),
+    MonthClosures: modelLivre('MonthClosures', []),
+  };
   async function fetch(url, init = {}) {
     chamadas.push({ url, init });
     const u = new URL(url);
@@ -46,7 +52,9 @@ export function fontes({ membros = {}, suporte = {}, crm: dCrm = {}, horas = {},
     if (!(membros[slug] || []).includes(uid)) return { status: 403, headers: {}, body: JSON.stringify({ error: 'API key or user cannot access this app' }) };
     const ctx = { method: 'GET', params: {}, query: Object.fromEntries(u.searchParams), headers: {}, user: { id: uid, email: 'x@exemplo.test', roles: [] } };
     let res;
-    if (slug === 'portal-suporte' && rota === '/tickets/resumo-gestao') res = await suporteH({ ...ctx, models: mSup });
+    if (slug === 'central-gestao' && rota === '/me') return { status: 200, headers: {}, body: JSON.stringify({ id: uid, role: 'membro' }) };
+    if (slug === 'portal-horas' && rota === '/finance/resumo-gestao') res = await custoH({ ...ctx, headers: { authorization: auth }, fetch, models: mHor });
+    else if (slug === 'portal-suporte' && rota === '/tickets/resumo-gestao') res = await suporteH({ ...ctx, models: mSup });
     else if (slug === 'portal-horas' && rota === '/hour-entries/resumo') res = await horasH({ ...ctx, models: mHor });
     else if (slug === 'portal-crm' && rota === '/vendas/resumo-gestao') {
       let st = 200, sent;

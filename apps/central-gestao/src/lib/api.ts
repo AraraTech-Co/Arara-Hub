@@ -124,6 +124,8 @@ export type Indicador = {
   fetched_at: string
   state: string
   reason_code: string | null
+  /** Complemento curto do card (ex.: "3 analistas" na média). */
+  detail?: string | null
 }
 export type Area = { area_key: string; label: string; state: string; reason_code: string | null; indicadores: Indicador[] }
 export type Resumo = { gerado_em: string; timezone: string; periodo: { inicio: string; fim: string; mes: string }; areas: Area[] }
