@@ -330,6 +330,7 @@ module.exports = { handler }
 | Webhook secret | \`?token=\` / body | \`type: webhook\` |
 
 \`POST /v1/auth/register\` **não** dá membership. Use \`/v1/apps/:slug/members\`.
+Com JWT de quem administra o app e \`appSlug\` no corpo, a conta é criada em nome do app e a resposta traz só o \`user\`, sem tokens; credencial inválida ou sem direito é recusada sem criar.
 
 ApiKey vs AppSecret, machine key \`secrets:read\`, memberships: ver seções históricas abaixo / OpenAPI.
 
@@ -457,7 +458,7 @@ export const openApiDocument = {
         responses: { '200': { description: 'Markdown' } },
       },
     },
-    '/v1/auth/register': { post: { summary: 'Register user; returns token + refreshToken' } },
+    '/v1/auth/register': { post: { summary: 'Register user; returns token + refreshToken (with app admin JWT + appSlug: returns only user)' } },
     '/v1/auth/login': { post: { summary: 'Login (JWT + refreshToken)' } },
     '/v1/auth/refresh': { post: { summary: 'Rotate refresh + new access token' } },
     '/v1/auth/me': { get: { summary: 'Current actor' } },
