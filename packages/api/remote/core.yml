@@ -26,7 +26,7 @@ services:
       SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-32}
       # Prefer BY_APP (least privilege). Empty both for an app = ctx.fetch denies all hosts.
       SANDBOX_FETCH_ALLOWLIST: ${SANDBOX_FETCH_ALLOWLIST:-}
-      SANDBOX_FETCH_ALLOWLIST_BY_APP: ${SANDBOX_FETCH_ALLOWLIST_BY_APP:-portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-suporte:api.github.com,portal-horas:api.arara-tech.com}
+      SANDBOX_FETCH_ALLOWLIST_BY_APP: ${SANDBOX_FETCH_ALLOWLIST_BY_APP:-portal-suporte:www.avisaapi.com.br,portal-suporte:openrouter.ai,portal-suporte:api.arara-tech.com,portal-suporte:api.github.com,portal-horas:api.arara-tech.com,central-gestao:api.arara-tech.com}
       SANDBOX_FETCH_TIMEOUT_MS: ${SANDBOX_FETCH_TIMEOUT_MS:-15000}
     healthcheck:
       test:
