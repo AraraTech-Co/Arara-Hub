@@ -11,6 +11,14 @@ import {
 } from '../../lib/crypto.js'
 import { loadUserPermissions, requireActor, unauthorized } from '../../lib/auth.js'
 import { canonicalEmail } from '../../lib/email-aliases.js'
+import {
+  LOGIN_POR_EMAIL,
+  LOGIN_POR_ENDERECO,
+  REFRESH_POR_ENDERECO,
+  REGISTRO_POR_ENDERECO,
+  enderecoDaChamada,
+  muitasTentativas,
+} from '../../lib/limite-de-chamadas.js'
 
 const registerSchema = z.object({
   email: z.string().email(),
@@ -29,6 +37,13 @@ const refreshSchema = z.object({
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
   app.post('/register', async (request, reply) => {
+    // Sem credencial, o cadastro é limitado por endereço. Com credencial, quem decide é
+    // a conferência do ator (admin do app); credencial inválida não cria conta.
+    const comCredencial = Boolean(request.headers.authorization || request.headers['x-api-key'])
+    if (!comCredencial) {
+      const reserva = REGISTRO_POR_ENDERECO.reservar(enderecoDaChamada(request))
+      if (!reserva.ok) return muitasTentativas(reply, reserva.esperarS)
+    }
     const parsed = registerSchema.safeParse(request.body)
     if (!parsed.success) {
       return reply.status(400).send({ error: 'Invalid body', details: parsed.error.flatten() })
@@ -73,7 +88,16 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return reply.status(400).send({ error: 'Invalid body', details: parsed.error.flatten() })
     }
 
-    const loginEmail = parsed.data.email.toLowerCase()
+    const loginEmail = parsed.data.email.trim().toLowerCase()
+    // Conta só as falhas: a tentativa reserva ao entrar (antes do banco e do bcrypt) e o
+    // acerto devolve a reserva do endereço e zera a do e-mail.
+    const porEndereco = LOGIN_POR_ENDERECO.reservar(enderecoDaChamada(request))
+    if (!porEndereco.ok) return muitasTentativas(reply, porEndereco.esperarS)
+    const porEmail = LOGIN_POR_EMAIL.reservar(loginEmail)
+    if (!porEmail.ok) {
+      porEndereco.devolver()
+      return muitasTentativas(reply, porEmail.esperarS)
+    }
     const resolvedEmail = canonicalEmail(loginEmail)
     const user =
       (await app.prisma.user.findUnique({ where: { email: resolvedEmail } })) ??
@@ -88,6 +112,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (!ok) {
       return unauthorized(reply, 'Invalid credentials')
     }
+
+    porEndereco.devolver()
+    LOGIN_POR_EMAIL.zerar(loginEmail)
 
     // A senha conferida acima tem de ser a que está gravada quando o refresh nasce.
     const refreshToken = await emitirRefreshDoLogin(app.prisma, user.id, user.passwordHash)
@@ -114,6 +141,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   })
 
   app.post('/refresh', async (request, reply) => {
+    const reserva = REFRESH_POR_ENDERECO.reservar(enderecoDaChamada(request))
+    if (!reserva.ok) return muitasTentativas(reply, reserva.esperarS)
     const parsed = refreshSchema.safeParse(request.body)
     if (!parsed.success) {
       return reply.status(400).send({ error: 'Invalid body', details: parsed.error.flatten() })
