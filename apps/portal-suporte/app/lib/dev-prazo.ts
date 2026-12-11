@@ -4,14 +4,17 @@
 // O card Dev não tem SLA próprio (nem POST /dev/tickets nem a escalada criam
 // SLATracking). Decisão da documentação de melhorias (14/09/2026):
 //
-//   1. card escalado → o SLA VIVO do chamado de origem, que é o prazo que o
-//      cliente cobra. O servidor manda em `origem.sla`, resolvido na leitura;
-//   2. sem SLA na origem (ou demanda interna) → a previsão de entrega do
-//      Projetos/Gantt / esforço de sprint;
-//   3. sem nenhum dos dois → "sem prazo".
+//   1. card com `projeto_id` → só a `previsao_entrega` do planejamento do
+//      Projeto (Roadmap). Estimativa e atraso vivem lá; SLA/ASAP do quadro
+//      não entram;
+//   2. card escalado sem projeto → o SLA VIVO do chamado de origem;
+//   3. sem SLA na origem (ou demanda interna) → a previsão de entrega /
+//      esforço de sprint;
+//   4. sem nenhum dos dois → "sem prazo".
 //
 // REVISADO 15/09/2026: previsão de sprint termina às 12:00 (sexta), não no
-// fim do dia. `esforco_entrega === 'asap'` é urgência sem data (como vencido).
+// fim do dia. `esforco_entrega === 'asap'` é urgência sem data (como vencido)
+// — exceto em card de projeto, que ignora ASAP.
 //
 // Limiar de risco igual ao do SlaIndicator (240 min), para o mesmo selo não
 // dizer "em risco" num lugar e "no prazo" noutro. A previsão com só data
@@ -56,7 +59,12 @@ export type CardComPrazo = {
   origem_ticket_id?: string | null
   previsao_entrega?: string | null
   esforco_entrega?: EsforcoEntrega | string | null
+  projeto_id?: string | null
   origem?: { sla?: SlaOrigem } | null
+}
+
+function ehDoProjeto(card: { projeto_id?: string | null }): boolean {
+  return !!String(card.projeto_id || '').trim()
 }
 
 /** Card já entregue ou descartado: prazo deixa de ser cobrança. */
@@ -84,11 +92,30 @@ function limitePrevisao(data: string): number | null {
   return Number.isNaN(d.getTime()) ? null : d.getTime()
 }
 
+function prazoPorPrevisao(card: CardComPrazo, agora: number): PrazoDoCard {
+  const fim = card.previsao_entrega ? limitePrevisao(card.previsao_entrega) : null
+  if (fim === null) {
+    return { situacao: 'sem_prazo', minutos: null, fonte: null, urgente: false }
+  }
+  const minutos = Math.round((fim - agora) / 60000)
+  const situacao: SituacaoPrazo = minutos <= 0 ? 'vencido' : minutos <= PREVISAO_RISCO_MIN ? 'em_risco' : 'no_prazo'
+  return {
+    situacao,
+    minutos,
+    fonte: 'previsao',
+    urgente: situacao === 'vencido',
+  }
+}
+
 export function prazoDoCard(card: CardComPrazo, agora: number = Date.now()): PrazoDoCard {
   // Aplicado / descartado: não há mais atraso, ASAP nem SLA a cobrar no quadro.
   if (prazoEncerrado(card.status)) {
     return { situacao: 'sem_prazo', minutos: null, fonte: null, urgente: false }
   }
+
+  // Card pendurado em Projeto: só a data do Roadmap. SLA/ASAP do quadro não
+  // entram — a estimativa vive no planejamento.
+  if (ehDoProjeto(card)) return prazoPorPrevisao(card, agora)
 
   if (card.esforco_entrega === 'asap') {
     return { situacao: 'vencido', minutos: null, fonte: 'asap', urgente: true }
@@ -107,29 +134,19 @@ export function prazoDoCard(card: CardComPrazo, agora: number = Date.now()): Pra
     }
   }
 
-  const fim = card.previsao_entrega ? limitePrevisao(card.previsao_entrega) : null
-  if (fim !== null) {
-    const minutos = Math.round((fim - agora) / 60000)
-    const situacao: SituacaoPrazo = minutos <= 0 ? 'vencido' : minutos <= PREVISAO_RISCO_MIN ? 'em_risco' : 'no_prazo'
-    return {
-      situacao,
-      minutos,
-      fonte: 'previsao',
-      urgente: situacao === 'vencido',
-    }
-  }
-
-  return { situacao: 'sem_prazo', minutos: null, fonte: null, urgente: false }
+  return prazoPorPrevisao(card, agora)
 }
 
 /**
  * Elegível a reestimar: não-ASAP, previsão já passou, card ainda aberto.
  * Independente do SLA da origem — o prazo reestimado é a previsão de sprint.
+ * Card de projeto não reestima no quadro: a data se ajusta no Roadmap.
  */
 export function podeReestimar(
   card: CardComPrazo & { status?: string | null },
   agora: number = Date.now(),
 ): boolean {
+  if (ehDoProjeto(card)) return false
   if (card.esforco_entrega === 'asap') return false
   const st = String(card.status || '')
   if (st === 'aplicado_no_cliente' || st === 'descartado') return false

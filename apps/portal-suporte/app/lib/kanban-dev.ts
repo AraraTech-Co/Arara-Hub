@@ -190,6 +190,8 @@ export type CardPendencias = {
   declaracoes?: { etapa?: string | null; texto?: string | null }[] | null
   reprovacoes?: { motivo?: string | null; encontrado?: string | null; esperado?: string | null }[] | null
   migrado?: boolean
+  /** Pendurado no Projeto: estimativa vive no Roadmap, não no quadro. */
+  projeto_id?: string | null
 }
 
 function temDeclaracao(card: CardPendencias, etapa: string): boolean {
@@ -268,10 +270,14 @@ function etapasParaChecklist(status: DevStatus): DevStatus[] {
   return etapasDoTroncoAte(status)
 }
 
-function exigenciasDaEtapa(etapa: DevStatus): PendenciaId[] {
+function exigenciasDaEtapa(etapa: DevStatus, card: CardPendencias): PendenciaId[] {
   switch (etapa) {
-    case 'backlog':
-      return ['esforco', 'responsavel']
+    case 'backlog': {
+      // Card de projeto: estimativa/data vêm do Roadmap — o quadro não pede esforço.
+      const ids: PendenciaId[] = ['responsavel']
+      if (!String(card.projeto_id || '').trim()) ids.unshift('esforco')
+      return ids
+    }
     case 'em_desenvolvimento':
       return ['descricao']
     case 'desenvolvimento_finalizado':
@@ -318,7 +324,7 @@ export function pendenciasDoCard(card: CardPendencias): Pendencia[] {
   const ids: PendenciaId[] = []
   const visto = new Set<PendenciaId>()
   for (const etapa of etapas) {
-    for (const id of exigenciasDaEtapa(etapa)) {
+    for (const id of exigenciasDaEtapa(etapa, card)) {
       if (visto.has(id)) continue
       visto.add(id)
       ids.push(id)

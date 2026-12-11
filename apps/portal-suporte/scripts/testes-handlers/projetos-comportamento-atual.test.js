@@ -273,6 +273,8 @@ async function roda() {
       ['status-desconhecido-vale-zero', [card({ id: 'a', status: 'inventado' })], 0],
       // O servidor conhece `em_revisao`; a tela, não (caso 12).
       ['em-revisao-no-servidor', [card({ id: 'a', status: 'em_revisao' })], 60],
+      // Teste Aprovado já fecha o planejamento (100%).
+      ['teste-aprovado-completo', [card({ id: 'a', status: 'teste_aprovado' })], 100],
     ]
     for (const [nome, tickets, esperado] of casos) {
       const { handler } = carregar('293 projetos GET /projetos/:id')
@@ -292,13 +294,25 @@ async function roda() {
       ['prazo-amanha', card({ id: 'a', fim: '2026-03-11' }), false],
       ['sem-prazo', card({ id: 'a', fim: '' }), false],
       ['aplicado-no-cliente-nunca-atrasa', card({ id: 'a', fim: '2026-01-01', status: 'aplicado_no_cliente' }), false],
-      ['descartado-nunca-atrasa', card({ id: 'a', fim: '2026-01-01', status: 'descartado' }), false],
+      ['teste-aprovado-nunca-atrasa', card({ id: 'a', fim: '2026-01-01', status: 'teste_aprovado' }), false],
     ]
     for (const [nome, t, esperado] of casos) {
       const { handler } = carregar('293 projetos GET /projetos/:id')
       const { ctx } = montar({ params: { id: 'p1' }, tickets: [t] })
       const r = await handler(ctx)
       ok('atraso:' + nome, r.body.data.cards[0].atrasado === esperado, { nome, deu: r.body.data.cards[0].atrasado, esperado })
+    }
+    // `descartado` sai da lista do projeto — não aparece como atrasado.
+    {
+      const { handler } = carregar('293 projetos GET /projetos/:id')
+      const { ctx } = montar({
+        params: { id: 'p1' },
+        tickets: [card({ id: 'a', fim: '2026-01-01', status: 'descartado' })],
+      })
+      const r = await handler(ctx)
+      ok('atraso:descartado-fora-da-lista',
+        (r.body.data.cards || []).length === 0 && r.body.data.cards_atrasados === 0,
+        { cards: r.body.data.cards, atr: r.body.data.cards_atrasados })
     }
     // O corte é a data UTC do servidor. Às 23h de Brasília do dia 09 já é dia
     // 10 em UTC, e um prazo de 09 aparece atrasado antes de o dia acabar para

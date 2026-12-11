@@ -138,7 +138,9 @@ var _PCT = {
   no_status: 0, backlog: 0,
   em_desenvolvimento: 25, pausado: 25, teste_reprovado: 40,
   desenvolvimento_finalizado: 50, em_revisao: 60,
-  pronto_para_teste: 70, em_testes: 80, teste_aprovado: 90,
+  pronto_para_teste: 70, em_testes: 80,
+  // No Projeto, Teste Aprovado já conta como completo.
+  teste_aprovado: 100,
   aplicado_no_cliente: 100,
 };
 function _progressoDoCard(t) {
@@ -166,7 +168,8 @@ function _progressoDe(cards) {
 function _atrasado(t) {
   var fim = _dataCal(t.previsao_entrega);
   if (!fim) return false;
-  if (["aplicado_no_cliente", "descartado"].indexOf(String(t.status || "")) >= 0) return false;
+  // Teste Aprovado já fecha o planejamento — atraso para de contar.
+  if (["teste_aprovado", "aplicado_no_cliente", "descartado"].indexOf(String(t.status || "")) >= 0) return false;
   return fim < new Date().toISOString().slice(0, 10);
 }
 

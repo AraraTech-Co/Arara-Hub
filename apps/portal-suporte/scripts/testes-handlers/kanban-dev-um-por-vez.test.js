@@ -216,6 +216,11 @@ const ATIVO = card({ id: 'c1', status: 'em_desenvolvimento', assigned_to: 'u7', 
     ok('tela:aguardando-pede-esforco-e-responsavel',
       pBacklog.some((p) => p.id === 'esforco') && pBacklog.some((p) => p.id === 'responsavel'),
       pBacklog)
+    const pBacklogProjeto = L.pendenciasDoCard({ status: 'backlog', projeto_id: 'prj_1' })
+    ok('tela:card-de-projeto-nao-pede-esforco',
+      !pBacklogProjeto.some((p) => p.id === 'esforco')
+      && pBacklogProjeto.some((p) => p.id === 'responsavel'),
+      pBacklogProjeto)
     const pDevFin = L.pendenciasDoCard({ status: 'desenvolvimento_finalizado', esforco_entrega: 'um_sprint', assignee: { id: 'u1' }, description: 'ok' })
     ok('tela:dev-finalizado-pede-pr', pDevFin.some((p) => p.id === 'linkGithub'), pDevFin)
     const pAplicado = L.pendenciasDoCard({

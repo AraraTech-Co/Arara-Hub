@@ -48,7 +48,9 @@ export const PROGRESSO_POR_STATUS: Record<string, number> = {
   desenvolvimento_finalizado: 50,
   pronto_para_teste: 70,
   em_testes: 80,
-  teste_aprovado: 90,
+  // No Projeto, Teste Aprovado já conta como completo (deploy/aplicação
+  // ficam no fluxo Dev, mas o progresso do planejamento fecha aqui).
+  teste_aprovado: 100,
   aplicado_no_cliente: 100,
 }
 
