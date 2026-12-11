@@ -12,7 +12,9 @@ var ORIGENS = ['reuniao', 'area', 'outro'];
 var STATUS_MKT = ['planejado', 'em_andamento', 'concluido', 'cancelado'];
 var APOIOS_MAX = 10;
 var MARCOS = ['adiado', 'aplicado_no_cliente', 'aceito_pelo_cliente'];
-var LIMITE = { titulo: 200, descricao: 5000, decisao: 5000, origem_texto: 200, referencia_url: 2000, q: 200, proximo_passo: 280, evidencia: 2000 };
+var VINCULOS_MAX = 20;
+var TIPOS_VINCULO = ['tck', 'dev', 'projeto', 'documento', 'crm', 'horas', 'externo'];
+var LIMITE = { vinculo_codigo: 60, titulo: 200, descricao: 5000, decisao: 5000, origem_texto: 200, referencia_url: 2000, q: 200, proximo_passo: 280, evidencia: 2000 };
 var PAGINA = 200;
 var LOTE = 500;
 var TETO_LOTES = 20;
@@ -332,6 +334,64 @@ function _listaApoios(c) {
   return out;
 }
 
+// Vínculos gravados, sempre na mesma ordem de campos (o jsonb reordena as chaves).
+// Tipo fora da lista fica de fora; link que não é https:// não chega à tela.
+function _vinculosPublicos(l) {
+  var out = [];
+  for (var i = 0; i < (Array.isArray(l) ? l.length : 0); i++) {
+    var v = l[i];
+    if (!v || typeof v !== 'object' || TIPOS_VINCULO.indexOf(v.tipo) < 0) continue;
+    out.push({
+      id: typeof v.id === 'string' ? v.id : '',
+      tipo: v.tipo,
+      codigo: typeof v.codigo === 'string' ? v.codigo : null,
+      url: typeof v.url === 'string' && v.url.indexOf('https://') === 0 ? v.url : null,
+      principal: v.principal === true,
+    });
+  }
+  return out;
+}
+
+// Vínculos: a lista inteira, até VINCULOS_MAX, na ordem em que veio. Cada um tem tipo e link https;
+// o do Kanban Dev tem código no lugar do link, porque o cartão de lá não tem endereço próprio.
+// Não repete tipo + código (ou tipo + link, sem código). Um é o principal: sem escolha, o primeiro.
+// O id é do servidor: só se mantém o que já era do cartão (`atuais`).
+// A Central só guarda o endereço; não lê nem grava na origem.
+function _vinculos(ctx, v, atuais) {
+  if (v === undefined) return { valor: undefined };
+  if (v === null) return { valor: [] };
+  if (!Array.isArray(v)) return { erro: 'Vínculos devem ser uma lista.' };
+  if (v.length > VINCULOS_MAX) return { erro: 'No máximo ' + VINCULOS_MAX + ' vínculos.' };
+  var livres = {};
+  for (var a = 0; a < atuais.length; a++) if (atuais[a].id) livres['id:' + atuais[a].id] = true;
+  var vistos = {};
+  var temPrincipal = false;
+  var out = [];
+  for (var i = 0; i < v.length; i++) {
+    var x = v[i];
+    var nome = 'Vínculo ' + (i + 1);
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return { erro: nome + ' inválido.' };
+    if (TIPOS_VINCULO.indexOf(x.tipo) < 0) return { erro: nome + ': escolha o tipo.' };
+    var cod = _texto(x.codigo, 'código', LIMITE.vinculo_codigo, false);
+    if (cod.erro) return { erro: nome + ': ' + cod.erro };
+    var u = _url(x.url);
+    if (u.erro) return { erro: nome + ': ' + u.erro.replace('Referência', 'o link') };
+    if (x.tipo === 'dev' && cod.valor == null) return { erro: nome + ': informe o código do Kanban Dev.' };
+    if (x.tipo !== 'dev' && u.valor == null) return { erro: nome + ': informe o link.' };
+    if (x.principal !== undefined && typeof x.principal !== 'boolean') return { erro: nome + ': principal inválido.' };
+    var marca = x.tipo + (cod.valor == null ? ' link ' + u.valor : ' código ' + cod.valor.toLowerCase());
+    if (vistos[marca]) return { erro: nome + ': repetido neste cartão.' };
+    vistos[marca] = true;
+    if (x.principal && temPrincipal) return { erro: 'Só um vínculo pode ser o principal.' };
+    if (x.principal) temPrincipal = true;
+    var id = typeof x.id === 'string' && livres['id:' + x.id] ? x.id : ctx.randomUUID();
+    livres['id:' + id] = false;
+    out.push({ id: id, tipo: x.tipo, codigo: cod.valor == null ? null : cod.valor, url: u.valor == null ? null : u.valor, principal: x.principal === true });
+  }
+  if (out.length && !temPrincipal) out[0].principal = true;
+  return { valor: out };
+}
+
 // Lê TODAS as linhas do filtro, de 500 em 500. `completo: false` se bater no teto de lotes.
 async function _lerTodos(Model, filtro) {
   var vistos = {};
@@ -376,6 +436,7 @@ function _publico(c, hoje) {
     origem_tipo: c.origem_tipo == null ? null : c.origem_tipo,
     origem_texto: c.origem_texto == null ? null : c.origem_texto,
     referencia_url: c.referencia_url == null ? null : c.referencia_url,
+    vinculos: _vinculosPublicos(c.vinculos),
     decisao: c.decisao == null ? null : c.decisao,
     criado_por: c.criado_por,
     criado_em: c.criado_em,

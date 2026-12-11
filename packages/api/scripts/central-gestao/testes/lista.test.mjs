@@ -29,7 +29,7 @@ test('lista: formato da resposta', async () => {
     'alterado_em', 'alterado_por', 'apoios_ids', 'arquivado', 'arquivado_em', 'concluido_em', 'criado_em', 'criado_por', 'decisao',
     'descricao', 'evidencia', 'id', 'legado_a_revisar', 'marco', 'origem_texto', 'origem_tipo', 'prazo', 'proximo_passo',
     'referencia_url', 'responsavel_id', 'status', 'titulo',
-    'vencido', 'versao',
+    'vencido', 'versao', 'vinculos',
   ]);
   assert.equal(r.body.proximo_offset, null);
 });

@@ -54,6 +54,8 @@ async function _rota(ctx) {
   if (evidencia.erro) return _erro(ctx, 400, 'campo_invalido', evidencia.erro, { campo: 'evidencia' });
   var marco = _opcao(b.marco, MARCOS, 'Marco');
   if (marco.erro) return _erro(ctx, 400, 'campo_invalido', marco.erro, { campo: 'marco' });
+  var vinculos = _vinculos(ctx, b.vinculos, []);
+  if (vinculos.erro) return _erro(ctx, 400, 'campo_invalido', vinculos.erro, { campo: 'vinculos' });
   if ((status.valor || 'para_decidir') === 'concluido' && evidencia.valor == null) return _erro(ctx, 400, 'evidencia_obrigatoria', 'Para concluir, registre a evidência do que foi entregue.', { campo: 'evidencia' });
 
   var agora = _agora();
@@ -73,6 +75,7 @@ async function _rota(ctx) {
     origem_tipo: origemTipo.valor == null ? null : origemTipo.valor,
     origem_texto: origemTexto.valor == null ? null : origemTexto.valor,
     referencia_url: url.valor == null ? null : url.valor,
+    vinculos: vinculos.valor || [],
     decisao: decisao.valor == null ? null : decisao.valor,
     criado_por: g.pessoa.id,
     criado_em: agora,
@@ -92,6 +95,7 @@ async function _rota(ctx) {
     apoios_ids: novo.apoios_ids,
     prazo: novo.prazo,
     evidencia: novo.evidencia,
+    vinculos: novo.vinculos,
   };
   var ok = await _evento(ctx, novo.id, 'criado', null, depois, g.pessoa.id, agora);
   var corpo = { cartao: _publico(c, hoje) };

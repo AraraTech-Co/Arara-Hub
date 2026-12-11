@@ -80,6 +80,10 @@ async function _rota(ctx) {
   t = _opcao(b.marco, MARCOS, 'Marco');
   if (t.erro) return _erro(ctx, 400, 'campo_invalido', t.erro, { campo: 'marco' });
   if (t.valor !== undefined) novos.marco = t.valor;
+  var vinculosAtuais = _vinculosPublicos(cur.vinculos);
+  t = _vinculos(ctx, b.vinculos, vinculosAtuais);
+  if (t.erro) return _erro(ctx, 400, 'campo_invalido', t.erro, { campo: 'vinculos' });
+  if (t.valor !== undefined) novos.vinculos = t.valor;
 
   // Concluir exige evidência: ao mover para Concluído e ao apagar a evidência de um concluído.
   // Concluído antigo sem evidência pode ser editado sem ela (fica "legado a revisar").
@@ -94,9 +98,9 @@ async function _rota(ctx) {
   var mudou = false;
   for (var k in novos) {
     if (!Object.prototype.hasOwnProperty.call(novos, k)) continue;
-    var velho = k === 'apoios_ids' ? apoiosAtuais.slice().sort() : k === 'proximo_passo' ? passoAtual : cur[k] == null ? null : cur[k];
+    var velho = k === 'apoios_ids' ? apoiosAtuais.slice().sort() : k === 'proximo_passo' ? passoAtual : k === 'vinculos' ? vinculosAtuais : cur[k] == null ? null : cur[k];
     var igual = k === 'apoios_ids' ? JSON.stringify(velho) === JSON.stringify(novos[k]) : velho === novos[k];
-    if (k === 'proximo_passo') igual = JSON.stringify(velho) === JSON.stringify(novos[k]);
+    if (k === 'proximo_passo' || k === 'vinculos') igual = JSON.stringify(velho) === JSON.stringify(novos[k]);
     if (!igual) {
       antes[k] = velho;
       depois[k] = novos[k];
@@ -129,6 +133,7 @@ async function _rota(ctx) {
   if (soStatus) tipo = 'status';
   else if (chaves.length === 1 && chaves[0] === 'apoios_ids') tipo = 'apoios';
   else if (chaves.length === 1 && chaves[0] === 'proximo_passo') tipo = 'proximo_passo';
+  else if (chaves.length === 1 && chaves[0] === 'vinculos') tipo = 'vinculo';
   if (depois.status === 'concluido') tipo = 'fechamento';
   else if (chaves.every(function (x) { return x === 'evidencia' || x === 'marco'; })) tipo = 'fechamento';
   var ok = await _evento(ctx, cur.id, tipo, antes, depois, g.pessoa.id, agora);
