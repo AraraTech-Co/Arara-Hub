@@ -15,6 +15,14 @@ export const STATUS: { id: Status; nome: string }[] = [
   { id: 'aguardando', nome: 'Aguardando' },
   { id: 'concluido', nome: 'Concluído' },
 ]
+export const MARCOS = [
+  { id: 'adiado', nome: 'Adiado' },
+  { id: 'aplicado_no_cliente', nome: 'Aplicado no cliente' },
+  { id: 'aceito_pelo_cliente', nome: 'Aceito pelo cliente' },
+]
+
+export type ProximoPasso = { texto: string; responsavel_id: string | null; data: string | null }
+
 export const ORIGENS = [
   { id: 'reuniao', nome: 'Reunião' },
   { id: 'area', nome: 'Área' },
@@ -28,6 +36,11 @@ export type Cartao = {
   status: Status
   responsavel_id: string | null
   apoios_ids: string[]
+  proximo_passo: ProximoPasso | null
+  evidencia: string | null
+  marco: string | null
+  /** Concluído sem evidência (de antes da regra): fica para revisar. */
+  legado_a_revisar: boolean
   prazo: string | null
   origem_tipo: string | null
   origem_texto: string | null

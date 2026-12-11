@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type Cartao, dataBr, ErroApi, type Eu, type Filtros, type PapelNoCartao, HUB_URL, type Membro, podeEditar, sair, STATUS, type Status, token } from './lib/api'
 import { Acessos } from './Acessos'
+import { moverPedeEvidencia } from './lib/fechamento'
 import { aplicarSalvo } from './lib/quadro'
 import { CartaoPainel } from './CartaoPainel'
 import { Resumo } from './Resumo'
@@ -142,6 +143,9 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
   const [oculto, setOculto] = useState<string | null>(null)
   const editor = podeEditar(eu)
   const [aberto, setAberto] = useState<Cartao | 'novo' | null>(null)
+  // Mover para Concluído sem evidência abre o cartão pedindo a evidência.
+  const [concluindo, setConcluindo] = useState(false)
+  const abrir = (c: Cartao | 'novo' | null, concluir = false) => { setConcluindo(concluir); setAberto(c) }
   const [arrastando, setArrastando] = useState<string | null>(null)
   const [alvo, setAlvo] = useState<Status | null>(null)
 
@@ -183,6 +187,7 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
 
   async function mover(c: Cartao, status: Status) {
     if (c.status === status) return
+    if (moverPedeEvidencia(c, status)) return abrir(c, true)
     setDados((d) => d && { ...d, itens: d.itens.map((x) => (x.id === c.id ? { ...x, status } : x)) })
     try {
       const r = await api.editar(c.id, { versao: c.versao, status })
@@ -190,6 +195,7 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
       setAviso(`“${c.titulo}” movido para ${STATUS.find((s) => s.id === status)?.nome}.`)
     } catch (e) {
       if (e instanceof ErroApi && e.status === 409) setAviso('Outra pessoa alterou este cartão. O quadro foi recarregado.')
+      else if (e instanceof ErroApi && e.codigo === 'evidencia_obrigatoria') abrir(c, true)
       else tratar(e)
       carregar()
     }
@@ -215,7 +221,7 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
             <p className="mudo">Decisões e atividades da gestão. Não altera tickets, negócios nem outros sistemas.</p>
           </div>
           {editor && (
-            <button type="button" className="botao primario" onClick={() => setAberto('novo')}>
+            <button type="button" className="botao primario" onClick={() => abrir('novo')}>
               + Novo cartão
             </button>
           )}
@@ -311,7 +317,7 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
                   <h2>{col.nome} <span className="contagem">{itens.length}</span></h2>
                   {itens.length === 0 && <p className="mudo vazio">Nenhum cartão</p>}
                   {itens.map((c) => (
-                    <CartaoItem key={c.id} c={c} nomeDe={nomeDe} onAbrir={() => setAberto(c)} onMover={editor ? (s) => mover(c, s) : undefined}
+                    <CartaoItem key={c.id} c={c} nomeDe={nomeDe} onAbrir={() => abrir(c)} onMover={editor ? (s) => mover(c, s) : undefined}
                       onArrastar={editor ? (on) => setArrastando(on ? c.id : null) : undefined} />
                   ))}
                 </section>
@@ -324,7 +330,7 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
           <div className="lista-arquivados">
             {dados.itens.length === 0 && <p className="mudo">Nenhum cartão arquivado.</p>}
             {dados.itens.map((c) => (
-              <CartaoItem key={c.id} c={c} nomeDe={nomeDe} onAbrir={() => setAberto(c)} />
+              <CartaoItem key={c.id} c={c} nomeDe={nomeDe} onAbrir={() => abrir(c)} />
             ))}
           </div>
         )}
@@ -336,6 +342,7 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
           onFechar={() => setAberto(null)}
           onSalvo={salvo}
           leitura={!editor}
+          concluir={concluindo}
         />
       )}
     </>
@@ -367,7 +374,9 @@ function CartaoItem({
         <span>{nomeDe(c.responsavel_id)}{c.apoios_ids?.length ? ` +${c.apoios_ids.length} apoio${c.apoios_ids.length > 1 ? 's' : ''}` : ''}</span>
         {c.prazo && <span>Prazo {dataBr(c.prazo)}</span>}
         {c.vencido && <span className="selo-vencido">⚠ Vencido</span>}
+        {c.legado_a_revisar && <span className="selo-legado">Legado a revisar</span>}
       </div>
+      {c.proximo_passo && <div className="item-passo">Próximo: {c.proximo_passo.texto}{c.proximo_passo.data ? ` · ${dataBr(c.proximo_passo.data)}` : ''}</div>}
       {onMover && (
         <label className="mover">
           <span className="sr">Mover “{c.titulo}” para</span>

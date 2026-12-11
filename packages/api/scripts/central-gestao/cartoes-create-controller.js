@@ -47,6 +47,14 @@ async function _rota(ctx) {
   var apoios = await _apoios(ctx, b.apoios_ids, resp.valor == null ? null : resp.valor, []);
   if (apoios.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir os apoios agora. Tente de novo.');
   if (apoios.erro) return _erro(ctx, 400, 'campo_invalido', apoios.erro, { campo: 'apoios_ids' });
+  var passo = await _proximoPasso(ctx, b.proximo_passo, null);
+  if (passo.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir quem faz o próximo passo agora. Tente de novo.');
+  if (passo.erro) return _erro(ctx, 400, 'campo_invalido', passo.erro, { campo: 'proximo_passo' });
+  var evidencia = _texto(b.evidencia, 'Evidência', LIMITE.evidencia, true);
+  if (evidencia.erro) return _erro(ctx, 400, 'campo_invalido', evidencia.erro, { campo: 'evidencia' });
+  var marco = _opcao(b.marco, MARCOS, 'Marco');
+  if (marco.erro) return _erro(ctx, 400, 'campo_invalido', marco.erro, { campo: 'marco' });
+  if ((status.valor || 'para_decidir') === 'concluido' && evidencia.valor == null) return _erro(ctx, 400, 'evidencia_obrigatoria', 'Para concluir, registre a evidência do que foi entregue.', { campo: 'evidencia' });
 
   var agora = _agora();
   var st = status.valor || 'para_decidir';
@@ -58,6 +66,9 @@ async function _rota(ctx) {
     status: st,
     responsavel_id: resp.valor == null ? null : resp.valor,
     apoios_ids: apoios.valor || [],
+    proximo_passo: passo.valor == null ? null : passo.valor,
+    evidencia: evidencia.valor == null ? null : evidencia.valor,
+    marco: marco.valor == null ? null : marco.valor,
     prazo: prazo.valor == null ? null : prazo.valor,
     origem_tipo: origemTipo.valor == null ? null : origemTipo.valor,
     origem_texto: origemTexto.valor == null ? null : origemTexto.valor,
@@ -80,6 +91,7 @@ async function _rota(ctx) {
     responsavel_id: novo.responsavel_id,
     apoios_ids: novo.apoios_ids,
     prazo: novo.prazo,
+    evidencia: novo.evidencia,
   };
   var ok = await _evento(ctx, novo.id, 'criado', null, depois, g.pessoa.id, agora);
   var corpo = { cartao: _publico(c, hoje) };
