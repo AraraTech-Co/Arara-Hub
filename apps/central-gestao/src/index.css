@@ -183,3 +183,9 @@ table.acessos th, table.acessos td { text-align: left; padding: 8px; border-bott
 .formulario fieldset.apoios legend small { font-weight: 400; opacity: 0.75; }
 .formulario label.apoio { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
 .formulario fieldset.apoios .vazio { margin: 0; opacity: 0.75; }
+
+/* Fechamento e próximo passo */
+.selo-legado { color: var(--perigo); font-weight: 600; }
+.item-passo { font-size: 0.85em; opacity: 0.85; margin-top: 4px; }
+.formulario fieldset.grupo { border: 1px solid var(--linha); border-radius: 8px; padding: 8px 12px; }
+.formulario fieldset.grupo legend { padding: 0 4px; font-weight: 600; }

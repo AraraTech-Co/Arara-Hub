@@ -11,7 +11,8 @@ var STATUS = ['para_decidir', 'em_andamento', 'aguardando', 'concluido'];
 var ORIGENS = ['reuniao', 'area', 'outro'];
 var STATUS_MKT = ['planejado', 'em_andamento', 'concluido', 'cancelado'];
 var APOIOS_MAX = 10;
-var LIMITE = { titulo: 200, descricao: 5000, decisao: 5000, origem_texto: 200, referencia_url: 2000, q: 200 };
+var MARCOS = ['adiado', 'aplicado_no_cliente', 'aceito_pelo_cliente'];
+var LIMITE = { titulo: 200, descricao: 5000, decisao: 5000, origem_texto: 200, referencia_url: 2000, q: 200, proximo_passo: 280, evidencia: 2000 };
 var PAGINA = 200;
 var LOTE = 500;
 var TETO_LOTES = 20;
@@ -254,6 +255,37 @@ async function _responsavel(ctx, v) {
   return { erro: 'Responsável não é membro ativo da Central.' };
 }
 
+// Próximo passo gravado, sempre na mesma ordem de campos (o jsonb reordena as chaves).
+function _passoPublico(p) {
+  if (!p || typeof p !== 'object' || typeof p.texto !== 'string') return null;
+  return {
+    texto: p.texto,
+    responsavel_id: typeof p.responsavel_id === 'string' ? p.responsavel_id : null,
+    data: typeof p.data === 'string' ? p.data : null,
+  };
+}
+
+// Próximo passo: { texto (1–280), responsavel_id?, data? } ou null para limpar.
+// Quem faz segue a regra do responsável; quem já estava no passo continua aceito (`atual`).
+// Devolve { valor }, { erro } ou { falha } se a plataforma não respondeu.
+async function _proximoPasso(ctx, v, atual) {
+  if (v === undefined) return { valor: undefined };
+  if (v === null) return { valor: null };
+  if (typeof v !== 'object' || Array.isArray(v)) return { erro: 'Próximo passo inválido.' };
+  var t = _texto(v.texto, 'Próximo passo', LIMITE.proximo_passo, false);
+  if (t.erro) return { erro: t.erro };
+  if (t.valor == null) return { erro: 'Descreva o próximo passo.' };
+  var d = _prazo(v.data);
+  if (d.erro) return { erro: 'Data do próximo passo inválida (AAAA-MM-DD).' };
+  var quem = v.responsavel_id === '' ? null : v.responsavel_id;
+  var r;
+  if (quem != null && atual && atual.responsavel_id === quem) r = { valor: quem };
+  else r = await _responsavel(ctx, quem);
+  if (r.falha) return { falha: true };
+  if (r.erro) return { erro: 'Quem faz o próximo passo não é membro ativo da Central.' };
+  return { valor: { texto: t.valor, responsavel_id: r.valor == null ? null : r.valor, data: d.valor == null ? null : d.valor } };
+}
+
 // Apoios: lista de ids de pessoas da Central, sem repetir e sem o responsável, até APOIOS_MAX.
 // `jaEram`: quem já é apoio do cartão continua aceito mesmo sem acesso ativo (não se reatribui,
 // só se mantém o rótulo). Pessoa nova tem de ser Profile ativo ou membro da plataforma.
@@ -335,6 +367,11 @@ function _publico(c, hoje) {
     status: c.status,
     responsavel_id: c.responsavel_id == null ? null : c.responsavel_id,
     apoios_ids: _listaApoios(c),
+    proximo_passo: _passoPublico(c.proximo_passo),
+    evidencia: typeof c.evidencia === 'string' && c.evidencia ? c.evidencia : null,
+    marco: MARCOS.indexOf(c.marco) >= 0 ? c.marco : null,
+    // Concluído sem evidência: veio de antes da regra (ou de fora dela) e fica para revisar.
+    legado_a_revisar: c.status === 'concluido' && !(typeof c.evidencia === 'string' && c.evidencia),
     prazo: c.prazo == null ? null : c.prazo,
     origem_tipo: c.origem_tipo == null ? null : c.origem_tipo,
     origem_texto: c.origem_texto == null ? null : c.origem_texto,

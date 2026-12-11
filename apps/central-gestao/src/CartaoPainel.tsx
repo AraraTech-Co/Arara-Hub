@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { parecidos as acharParecidos } from './lib/quadro'
+import { CAMPOS_PASSO, faltaEvidencia, semPasso } from './lib/fechamento'
 import {
   api,
   type Cartao,
@@ -7,6 +8,7 @@ import {
   type Evento,
   instanteBr,
   dataBr,
+  MARCOS,
   type Membro,
   novaChave,
   ORIGENS,
@@ -25,6 +27,11 @@ type Form = {
   origem_texto: string
   referencia_url: string
   decisao: string
+  passo_texto: string
+  passo_resp: string
+  passo_data: string
+  evidencia: string
+  marco: string
 }
 
 const vazio: Form = {
@@ -38,6 +45,11 @@ const vazio: Form = {
   origem_texto: '',
   referencia_url: '',
   decisao: '',
+  passo_texto: '',
+  passo_resp: '',
+  passo_data: '',
+  evidencia: '',
+  marco: '',
 }
 
 const listaApoios = (s: string) => (s ? s.split(',') : [])
@@ -59,6 +71,11 @@ function doCartao(c: Cartao): Form {
     origem_texto: c.origem_texto ?? '',
     referencia_url: c.referencia_url ?? '',
     decisao: c.decisao ?? '',
+    passo_texto: c.proximo_passo?.texto ?? '',
+    passo_resp: c.proximo_passo?.responsavel_id ?? '',
+    passo_data: c.proximo_passo?.data ?? '',
+    evidencia: c.evidencia ?? '',
+    marco: c.marco ?? '',
   }
 }
 
@@ -73,6 +90,9 @@ const NOMES_CAMPO: Record<string, string> = {
   origem_texto: 'Detalhe da origem',
   referencia_url: 'Referência',
   decisao: 'Decisão',
+  proximo_passo: 'Próximo passo',
+  evidencia: 'Evidência',
+  marco: 'Marco',
   concluido_em: 'Concluído em',
   arquivado: 'Arquivado',
 }
@@ -82,6 +102,8 @@ const TIPOS: Record<string, string> = {
   edicao: 'editou',
   status: 'mudou o status',
   apoios: 'mudou os apoios',
+  proximo_passo: 'mudou o próximo passo',
+  fechamento: 'registrou o fechamento',
   arquivado: 'arquivou',
   restaurado: 'restaurou',
 }
@@ -94,10 +116,16 @@ type Props = {
   onSalvo: (c: Cartao, aviso?: string) => void
   /** Papel de leitura: mostra o cartão sem permitir alterar. */
   leitura?: boolean
+  /** Aberto ao mover para Concluído sem evidência: já vem em Concluído, pedindo a evidência. */
+  concluir?: boolean
 }
 
-export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitura }: Props) {
-  const [form, setForm] = useState<Form>(cartao ? doCartao(cartao) : vazio)
+export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitura, concluir }: Props) {
+  const [form, setForm] = useState<Form>(() => {
+    const f = cartao ? doCartao(cartao) : vazio
+    return concluir ? { ...f, status: 'concluido' } : f
+  })
+  const evidenciaRef = useRef<HTMLTextAreaElement>(null)
   const [base, setBase] = useState<Cartao | null>(cartao)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<{ msg: string; campo?: string } | null>(null)
@@ -109,7 +137,8 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
   const titulo = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    titulo.current?.focus()
+    if (concluir) evidenciaRef.current?.focus()
+    else titulo.current?.focus()
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onFechar()
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
@@ -156,6 +185,15 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
       setErro({ msg: 'Título é obrigatório.', campo: 'titulo' })
       return
     }
+    if (faltaEvidencia(form, base)) {
+      setErro({ msg: 'Para concluir, registre a evidência do que foi entregue.', campo: 'evidencia' })
+      evidenciaRef.current?.focus()
+      return
+    }
+    if (!form.passo_texto.trim() && (form.passo_resp || form.passo_data)) {
+      setErro({ msg: 'Descreva o próximo passo.', campo: 'proximo_passo' })
+      return
+    }
     setSalvando(true)
     setErro(null)
     try {
@@ -174,12 +212,13 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
         }
       }
       if (!base) {
-        const r = await api.criar({ ...form, apoios_ids: listaApoios(form.apoios_ids), chave_criacao: chave.current })
+        const r = await api.criar(semPasso({ ...form, apoios_ids: listaApoios(form.apoios_ids), chave_criacao: chave.current }, form, !!form.passo_texto.trim()))
         onSalvo(r.cartao, r.historico_incompleto ? 'Cartão salvo, mas o histórico não foi registrado.' : undefined)
       } else {
         const b = doCartao(base)
         const dados: Record<string, unknown> = { versao: base.versao }
         for (const k of Object.keys(b) as (keyof Form)[]) if (b[k] !== form[k]) dados[k] = paraEnvio(k, form[k])
+        semPasso(dados, form, CAMPOS_PASSO.some((k) => b[k] !== form[k]))
         const r = await api.editar(base.id, dados)
         onSalvo(r.cartao, r.historico_incompleto ? 'Cartão salvo, mas o histórico não foi registrado.' : undefined)
       }
@@ -227,6 +266,11 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
     if (k === 'responsavel_id') return nomeDe(String(v))
     if (k === 'apoios_ids') return Array.isArray(v) && v.length ? v.map((id) => nomeDe(String(id))).join(', ') : '—'
     if (k === 'prazo') return dataBr(String(v))
+    if (k === 'marco') return MARCOS.find((m) => m.id === v)?.nome ?? String(v)
+    if (k === 'proximo_passo' && typeof v === 'object') {
+      const p = v as { texto?: string; responsavel_id?: string | null; data?: string | null }
+      return [p.texto, p.responsavel_id ? nomeDe(p.responsavel_id) : null, p.data ? dataBr(p.data) : null].filter(Boolean).join(' · ')
+    }
     if (k === 'origem_tipo') return ORIGENS.find((o) => o.id === v)?.nome ?? String(v)
     if (k === 'concluido_em') return instanteBr(String(v))
     if (k === 'arquivado') return v ? 'sim' : 'não'
@@ -255,6 +299,14 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
         {somenteLeitura && (
           <div className="aviso" role="status">
             {leitura ? 'Seu papel na Central é de leitura: você vê o cartão, mas não altera.' : 'Cartão arquivado. Restaure para editar.'}
+          </div>
+        )}
+        {concluir && !somenteLeitura && (
+          <div className="aviso" role="status">Para mover para Concluído, registre a evidência do que foi entregue e salve.</div>
+        )}
+        {base?.legado_a_revisar && (
+          <div className="aviso" role="status">
+            <strong>Legado a revisar:</strong> concluído antes da regra de evidência. Registre a evidência quando puder.
           </div>
         )}
 
@@ -344,6 +396,49 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
               Decisão tomada
               <textarea value={form.decisao} onChange={set('decisao')} rows={3} maxLength={5000}
                 placeholder={form.status === 'concluido' ? 'Se houve decisão, registre aqui (opcional).' : ''} />
+            </label>
+            <fieldset className="grupo" aria-invalid={!!erroDe('proximo_passo')}>
+              <legend>Próximo passo</legend>
+              <label>
+                O que fazer
+                <input value={form.passo_texto} onChange={set('passo_texto')} maxLength={280} placeholder="Ex.: enviar proposta revisada" />
+              </label>
+              <div className="duas">
+                <label>
+                  Quem faz
+                  <select value={form.passo_resp} onChange={set('passo_resp')}>
+                    <option value="">—</option>
+                    {membros.map((m) => (
+                      <option key={m.id} value={m.id}>{m.name || m.id}</option>
+                    ))}
+                    {form.passo_resp && !membros.some((m) => m.id === form.passo_resp) && (
+                      <option value={form.passo_resp}>{nomeDe(form.passo_resp)}</option>
+                    )}
+                  </select>
+                </label>
+                <label>
+                  Até
+                  <input type="date" value={form.passo_data} onChange={set('passo_data')} />
+                </label>
+              </div>
+              {erroDe('proximo_passo') && <span className="erro-campo">{erroDe('proximo_passo')}</span>}
+            </fieldset>
+            <label>
+              Evidência{form.status === 'concluido' ? ' *' : ''}
+              <textarea ref={evidenciaRef} value={form.evidencia} onChange={set('evidencia')} rows={3} maxLength={2000}
+                aria-invalid={!!erroDe('evidencia')} aria-required={form.status === 'concluido'}
+                placeholder="O que foi entregue e como conferir (link, número do TCK, aceite do cliente…)" />
+              {erroDe('evidencia') && <span className="erro-campo">{erroDe('evidencia')}</span>}
+            </label>
+            <label>
+              Marco
+              <select value={form.marco} onChange={set('marco')} aria-invalid={!!erroDe('marco')}>
+                <option value="">—</option>
+                {MARCOS.map((m) => (
+                  <option key={m.id} value={m.id}>{m.nome}</option>
+                ))}
+              </select>
+              {erroDe('marco') && <span className="erro-campo">{erroDe('marco')}</span>}
             </label>
           </fieldset>
 

@@ -27,7 +27,8 @@ test('lista: formato da resposta', async () => {
   assert.deepEqual(Object.keys(r.body).sort(), ['itens', 'proximo_offset', 'total']);
   assert.deepEqual(Object.keys(r.body.itens[0]).sort(), [
     'alterado_em', 'alterado_por', 'apoios_ids', 'arquivado', 'arquivado_em', 'concluido_em', 'criado_em', 'criado_por', 'decisao',
-    'descricao', 'id', 'origem_texto', 'origem_tipo', 'prazo', 'referencia_url', 'responsavel_id', 'status', 'titulo',
+    'descricao', 'evidencia', 'id', 'legado_a_revisar', 'marco', 'origem_texto', 'origem_tipo', 'prazo', 'proximo_passo',
+    'referencia_url', 'responsavel_id', 'status', 'titulo',
     'vencido', 'versao',
   ]);
   assert.equal(r.body.proximo_offset, null);

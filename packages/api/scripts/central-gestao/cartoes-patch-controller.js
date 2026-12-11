@@ -69,6 +69,24 @@ async function _rota(ctx) {
     // Quem vira responsável sai dos apoios.
     novos.apoios_ids = apoiosAtuais.filter(function (x) { return x !== respFinal; }).sort();
   }
+  var passoAtual = _passoPublico(cur.proximo_passo);
+  t = await _proximoPasso(ctx, b.proximo_passo, passoAtual);
+  if (t.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir quem faz o próximo passo agora. Tente de novo.');
+  if (t.erro) return _erro(ctx, 400, 'campo_invalido', t.erro, { campo: 'proximo_passo' });
+  if (t.valor !== undefined) novos.proximo_passo = t.valor;
+  t = _texto(b.evidencia, 'Evidência', LIMITE.evidencia, true);
+  if (t.erro) return _erro(ctx, 400, 'campo_invalido', t.erro, { campo: 'evidencia' });
+  if (t.valor !== undefined) novos.evidencia = t.valor;
+  t = _opcao(b.marco, MARCOS, 'Marco');
+  if (t.erro) return _erro(ctx, 400, 'campo_invalido', t.erro, { campo: 'marco' });
+  if (t.valor !== undefined) novos.marco = t.valor;
+
+  // Concluir exige evidência: ao mover para Concluído e ao apagar a evidência de um concluído.
+  // Concluído antigo sem evidência pode ser editado sem ela (fica "legado a revisar").
+  var statusFinal = novos.status !== undefined ? novos.status : cur.status;
+  var evidenciaFinal = novos.evidencia !== undefined ? novos.evidencia : cur.evidencia;
+  var concluindo = statusFinal === 'concluido' && (cur.status !== 'concluido' || novos.evidencia === null);
+  if (concluindo && !evidenciaFinal) return _erro(ctx, 400, 'evidencia_obrigatoria', 'Para concluir, registre a evidência do que foi entregue.', { campo: 'evidencia' });
 
   var agora = _agora();
   var antes = {};
@@ -76,8 +94,9 @@ async function _rota(ctx) {
   var mudou = false;
   for (var k in novos) {
     if (!Object.prototype.hasOwnProperty.call(novos, k)) continue;
-    var velho = k === 'apoios_ids' ? apoiosAtuais.slice().sort() : cur[k] == null ? null : cur[k];
+    var velho = k === 'apoios_ids' ? apoiosAtuais.slice().sort() : k === 'proximo_passo' ? passoAtual : cur[k] == null ? null : cur[k];
     var igual = k === 'apoios_ids' ? JSON.stringify(velho) === JSON.stringify(novos[k]) : velho === novos[k];
+    if (k === 'proximo_passo') igual = JSON.stringify(velho) === JSON.stringify(novos[k]);
     if (!igual) {
       antes[k] = velho;
       depois[k] = novos[k];
@@ -109,6 +128,9 @@ async function _rota(ctx) {
   }
   if (soStatus) tipo = 'status';
   else if (chaves.length === 1 && chaves[0] === 'apoios_ids') tipo = 'apoios';
+  else if (chaves.length === 1 && chaves[0] === 'proximo_passo') tipo = 'proximo_passo';
+  if (depois.status === 'concluido') tipo = 'fechamento';
+  else if (chaves.every(function (x) { return x === 'evidencia' || x === 'marco'; })) tipo = 'fechamento';
   var ok = await _evento(ctx, cur.id, tipo, antes, depois, g.pessoa.id, agora);
   var corpo = { cartao: _publico(salvo || cur, hoje) };
   if (!ok) corpo.historico_incompleto = true;

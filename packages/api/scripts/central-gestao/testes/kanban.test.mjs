@@ -90,7 +90,7 @@ test('CT-17: prazo ontem é vencido; hoje não; concluído ou arquivado não', a
   const ontem = await w.criar({ titulo: 'Ontem', prazo: hojeSP(-1) });
   const hoje = await w.criar({ titulo: 'Hoje', prazo: hojeSP(0) });
   const semPrazo = await w.criar({ titulo: 'Sem prazo' });
-  const concluido = await w.criar({ titulo: 'Concluído', prazo: hojeSP(-3), status: 'concluido' });
+  const concluido = await w.criar({ titulo: 'Concluído', prazo: hojeSP(-3), status: 'concluido', evidencia: 'Entregue.' });
   const arquivado = await w.criar({ titulo: 'Arquivado', prazo: hojeSP(-3) });
   await w.chamar('POST', '/cartoes/:id/arquivar', { params: { id: arquivado.id } });
 
@@ -108,13 +108,13 @@ test('CT-17: prazo ontem é vencido; hoje não; concluído ou arquivado não', a
 test('CT-18: concluir grava concluido_em; reabrir apaga e o histórico guarda os dois', async () => {
   const w = mundo();
   const c = await w.criar();
-  const fim = await patch(w, c, { status: 'concluido' });
+  const fim = await patch(w, c, { status: 'concluido', evidencia: 'Entregue e conferido.' });
   assert.equal(fim.status, 200);
   assert.ok(fim.body.cartao.concluido_em, 'concluido_em preenchido');
   const reaberto = await patch(w, fim.body.cartao, { status: 'aguardando' });
   assert.equal(reaberto.body.cartao.concluido_em, null);
   const h = await eventos(w, c.id);
-  assert.deepEqual(h.map((x) => x.tipo), ['criado', 'status', 'status']);
+  assert.deepEqual(h.map((x) => x.tipo), ['criado', 'fechamento', 'status']);
   assert.equal(h[1].depois.concluido_em, fim.body.cartao.concluido_em);
   assert.equal(h[2].antes.concluido_em, fim.body.cartao.concluido_em);
   assert.equal(h[2].depois.concluido_em, null);

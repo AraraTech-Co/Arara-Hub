@@ -60,7 +60,7 @@ test('resumo: contagens por status, vencidos e arquivado fora', async () => {
   await w.criar({ titulo: 'and-vencido', status: 'em_andamento', prazo: hojeSP(-5) });
   await w.criar({ titulo: 'and-hoje', status: 'em_andamento', prazo: hojeSP(0) });
   await w.criar({ titulo: 'ag', status: 'aguardando' });
-  await w.criar({ titulo: 'conc-atrasado', status: 'concluido', prazo: hojeSP(-9) });
+  await w.criar({ titulo: 'conc-atrasado', evidencia: 'Feito.', status: 'concluido', prazo: hojeSP(-9) });
   const arq = await w.criar({ titulo: 'arq', status: 'aguardando', prazo: hojeSP(-3) });
   await w.chamar('POST', '/cartoes/:id/arquivar', { params: { id: arq.id } });
   const r = await resumo(w);
