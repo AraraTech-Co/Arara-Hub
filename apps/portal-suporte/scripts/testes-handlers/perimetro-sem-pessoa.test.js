@@ -43,11 +43,11 @@ const PUBLICAS = {
   'POST /whatsapp/inbound': 'webhook do WhatsApp (webhook_secret)',
   'GET /webhooks/whatsapp': '410 — rota aposentada',
   'POST /webhooks/whatsapp': '410 — rota aposentada',
-  'POST /tickets/acompanhar': 'relógio interno (webhook_secret)',
+  'POST /tickets/acompanhar': 'acompanhamento pelo link (webhook_secret)',
   // Cliente sem conta, pelo link que recebeu.
   'GET /rate/:token': 'avaliação pelo link do e-mail',
   'POST /rate/:token': 'avaliação pelo link do e-mail',
-  'POST /tickets/public/reply': 'resposta do cliente pelo link do chamado',
+  'POST /tickets/public/reply': 'resposta do cliente pelo link do chamado (webhook_secret)',
 }
 
 const TEXTO = fs.readFileSync(ARQ, 'utf8')
@@ -67,7 +67,8 @@ function rotas(texto) {
     // "MÉTODO caminho".
     const antes = texto.slice(Math.max(0, m.index - 400), m.index)
     const h = antes.match(/\n  \/\/ (\S+) \S+ (?:GET|POST|PUT|PATCH|DELETE) \S+[^\n]*\n[^\n]*$/)
-    lista.push({ chave: `${metodo} ${caminho}`, id: h ? h[1] : '?', literal: m[2] })
+    const authMode = (meta.match(/authMode:\s*"([^"]+)"/) || [])[1]
+    lista.push({ chave: `${metodo} ${caminho}`, id: h ? h[1] : '?', literal: m[2], authMode })
   }
   return lista
 }
@@ -228,6 +229,15 @@ async function varrer(lista) {
   const jaRecusam = Object.keys(PUBLICAS).filter((k) => chaves.has(k) && !respondem.has(k))
   ok('toda rota de PUBLICAS de fato responde sem pessoa (as que recusam saem da lista)',
     jaRecusam.length === 0, jaRecusam)
+
+  // (3b) Quem diz "(webhook_secret)" no motivo tem de ser webhook_secret na
+  // entrada da rota: é o runtime que barra a chamada sem token, e o handler
+  // exportado (que este teste chama) não enxerga isso.
+  const porChave = new Map(lista.map((r) => [r.chave, r]))
+  const dizemWebhook = Object.keys(PUBLICAS).filter((k) => /webhook_secret/.test(PUBLICAS[k]))
+  const naoSao = dizemWebhook.filter((k) => !porChave.has(k) || porChave.get(k).authMode !== 'webhook_secret')
+  ok('toda rota de PUBLICAS com motivo webhook_secret tem authMode webhook_secret', dizemWebhook.length >= 3 && naoSao.length === 0,
+    { dizemWebhook, naoSao: naoSao.map((k) => `${k} -> ${porChave.has(k) ? porChave.get(k).authMode : 'ausente'}`) })
 
   // (4) O CONTROLE. Troca a exportação de uma rota guardada pelo handler cru e
   // confere que a varredura acusa. Sem
