@@ -31,8 +31,9 @@ export function normalizarCnpj(v: unknown): string | null {
   return c[12] === String(d1) && c[13] === String(d2) ? c : null
 }
 
-/** Valores do select "Tipo de negócio" do site → nome que a equipe lê. Valor desconhecido fica como veio. */
+/** Valores dos selects "Tipo de negócio" (/contato) e "Segmento" (/espiada) do site → nome que a equipe lê. Valor desconhecido fica como veio. */
 export const SEGMENTOS_DO_SITE: Record<string, string> = {
+  comercio: 'Comércio',
   utilidades: 'Utilidades e bazar',
   'calcados-epi': 'Calçados e EPI',
   construcao: 'Materiais de construção',

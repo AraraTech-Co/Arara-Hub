@@ -224,13 +224,27 @@ test('espiada: nome, um contato válido e o consentimento são obrigatórios', a
   assert.equal((await enviar(espiada({ empresa: '', cidade: '', segmento: '', email: 'ana@x.com.br', whatsapp: '' }))).status, 201);
 });
 
-test('contato: empresa, CNPJ válido, cidade e segmento também são obrigatórios', async () => {
-  for (const [dados, campo] of [[{ empresa: '' }, 'empresa'], [{ cnpj: '' }, 'cnpj'], [{ cnpj: '11.222.333/0001-82' }, 'cnpj'], [{ cidade: '' }, 'cidade'], [{ segmento: '' }, 'segmento']]) {
+test('contato: CNPJ válido e tipo de negócio também são obrigatórios', async () => {
+  for (const [dados, campo] of [[{ cnpj: '' }, 'cnpj'], [{ cnpj: '11.222.333/0001-82' }, 'cnpj'], [{ segmento: '' }, 'segmento']]) {
     const r = await enviar(contato(dados));
     assert.equal(r.status, 400, JSON.stringify(dados));
     assert.ok(r.body.campos.includes(campo), `${JSON.stringify(dados)} → ${r.body.campos}`);
     assert.equal(r.linhas.length, 0);
   }
+});
+
+test('contato: empresa e cidade são opcionais; sem empresa o lead leva o nome da pessoa', async () => {
+  const r = await enviar(contato({ empresa: '', cidade: '', segmento: 'comercio' }));
+  assert.equal(r.status, 201);
+  const l = r.linhas[0];
+  assert.equal(l.name, 'Beto Lima');
+  assert.equal(l.company, null);
+  assert.equal(l.cidade, null);
+  assert.equal(l.cnpj, '11222333000181');
+  assert.equal(l.segmento, 'Comércio');
+  assert.deepEqual(l.tags, ['site', 'Comércio']);
+  const ind = await enviar(contato({ segmento: 'industria' }));
+  assert.equal(ind.linhas[0].segmento, 'Indústria');
 });
 
 test('limite por endereço: 5 em 10 minutos; o 6º → 429 sem gravar; outro endereço segue; depois da janela volta', async () => {

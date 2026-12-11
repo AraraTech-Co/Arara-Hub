@@ -90,9 +90,7 @@ export const FORMULARIOS: Record<string, { erros: (d: Registro) => string[]; ori
   contato: {
     erros: (d) => {
       const erros = errosComuns(d)
-      if (!texto(d.empresa, 200)) erros.push('empresa')
       if (!normalizarCnpj(d.cnpj)) erros.push('cnpj')
-      if (!texto(d.cidade, 120)) erros.push('cidade')
       if (!texto(d.segmento, 80)) erros.push('segmento')
       return erros
     },
