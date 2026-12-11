@@ -44,6 +44,9 @@ async function _rota(ctx) {
   var resp = await _responsavel(ctx, b.responsavel_id);
   if (resp.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir o responsável agora. Tente de novo.');
   if (resp.erro) return _erro(ctx, 400, 'campo_invalido', resp.erro, { campo: 'responsavel_id' });
+  var apoios = await _apoios(ctx, b.apoios_ids, resp.valor == null ? null : resp.valor, []);
+  if (apoios.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir os apoios agora. Tente de novo.');
+  if (apoios.erro) return _erro(ctx, 400, 'campo_invalido', apoios.erro, { campo: 'apoios_ids' });
 
   var agora = _agora();
   var st = status.valor || 'para_decidir';
@@ -54,6 +57,7 @@ async function _rota(ctx) {
     descricao: descricao.valor == null ? null : descricao.valor,
     status: st,
     responsavel_id: resp.valor == null ? null : resp.valor,
+    apoios_ids: apoios.valor || [],
     prazo: prazo.valor == null ? null : prazo.valor,
     origem_tipo: origemTipo.valor == null ? null : origemTipo.valor,
     origem_texto: origemTexto.valor == null ? null : origemTexto.valor,
@@ -74,6 +78,7 @@ async function _rota(ctx) {
     titulo: novo.titulo,
     status: novo.status,
     responsavel_id: novo.responsavel_id,
+    apoios_ids: novo.apoios_ids,
     prazo: novo.prazo,
   };
   var ok = await _evento(ctx, novo.id, 'criado', null, depois, g.pessoa.id, agora);

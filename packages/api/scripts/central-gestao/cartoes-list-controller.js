@@ -1,4 +1,5 @@
-// GET /cartoes?status=&responsavel=&vencidos=1&q=&arquivados=1&offset=
+// GET /cartoes?status=&responsavel=&papel=dono|apoio|qualquer&vencidos=1&q=&arquivados=1&offset=
+// `papel` diz como `responsavel=<id>` casa: como dono (padrão), como apoio ou dos dois jeitos.
 // Lê todos os cartões do recorte (arquivados ou não), filtra e pagina de 200 em 200.
 // Ordem: prazo mais próximo primeiro (sem prazo no fim), depois o mais novo.
 async function _rota(ctx) {
@@ -14,6 +15,10 @@ async function _rota(ctx) {
   var responsavel = q.responsavel;
   if (responsavel !== undefined && (typeof responsavel !== 'string' || responsavel.length > 100)) {
     return _erro(ctx, 400, 'filtro_invalido', 'Responsável inválido.');
+  }
+  var papel = q.papel === undefined || q.papel === '' ? 'dono' : q.papel;
+  if (papel !== 'dono' && papel !== 'apoio' && papel !== 'qualquer') {
+    return _erro(ctx, 400, 'filtro_invalido', 'Papel inválido.');
   }
   var busca = q.q;
   if (busca !== undefined && (typeof busca !== 'string' || busca.length > LIMITE.q)) {
@@ -43,7 +48,13 @@ async function _rota(ctx) {
     if (status && c.status !== status) continue;
     if (responsavel === 'nenhum') {
       if (c.responsavel_id) continue;
-    } else if (responsavel && c.responsavel_id !== responsavel) continue;
+    } else if (responsavel) {
+      var dono = c.responsavel_id === responsavel;
+      var apoio = _listaApoios(c).indexOf(responsavel) >= 0;
+      if (papel === 'dono' && !dono) continue;
+      if (papel === 'apoio' && !apoio) continue;
+      if (papel === 'qualquer' && !dono && !apoio) continue;
+    }
     if (soVencidos && !_vencido(c, hoje)) continue;
     if (termo && _norm(c.titulo).indexOf(termo) < 0) continue;
     lista.push(c);

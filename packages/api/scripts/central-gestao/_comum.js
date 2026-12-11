@@ -10,6 +10,7 @@
 var STATUS = ['para_decidir', 'em_andamento', 'aguardando', 'concluido'];
 var ORIGENS = ['reuniao', 'area', 'outro'];
 var STATUS_MKT = ['planejado', 'em_andamento', 'concluido', 'cancelado'];
+var APOIOS_MAX = 10;
 var LIMITE = { titulo: 200, descricao: 5000, decisao: 5000, origem_texto: 200, referencia_url: 2000, q: 200 };
 var PAGINA = 200;
 var LOTE = 500;
@@ -253,6 +254,52 @@ async function _responsavel(ctx, v) {
   return { erro: 'Responsável não é membro ativo da Central.' };
 }
 
+// Apoios: lista de ids de pessoas da Central, sem repetir e sem o responsável, até APOIOS_MAX.
+// `jaEram`: quem já é apoio do cartão continua aceito mesmo sem acesso ativo (não se reatribui,
+// só se mantém o rótulo). Pessoa nova tem de ser Profile ativo ou membro da plataforma.
+// Devolve { valor } (ordenado), { erro } ou { falha } se a plataforma não respondeu.
+async function _apoios(ctx, v, responsavelId, jaEram) {
+  if (v === undefined) return { valor: undefined };
+  if (v === null) return { valor: [] };
+  if (!Array.isArray(v)) return { erro: 'Apoios devem ser uma lista.' };
+  if (v.length > APOIOS_MAX) return { erro: 'No máximo ' + APOIOS_MAX + ' apoios.' };
+  var vistos = {};
+  var antigos = {};
+  for (var a = 0; a < (jaEram || []).length; a++) antigos[jaEram[a]] = true;
+  var plat = null;
+  for (var i = 0; i < v.length; i++) {
+    var id = v[i];
+    if (typeof id !== 'string' || id.length < 1 || id.length > 100) return { erro: 'Apoio inválido.' };
+    if (vistos[id]) return { erro: 'Apoio repetido.' };
+    vistos[id] = true;
+    if (responsavelId && id === responsavelId) return { erro: 'O responsável não entra como apoio.' };
+    if (antigos[id]) continue;
+    var p = await ctx.models.Profile.findById(id);
+    if (p) {
+      if (p.active !== true || String(p.id) !== id) return { erro: 'Apoio não é membro ativo da Central.' };
+      continue;
+    }
+    if (plat === null) {
+      try {
+        plat = await _membrosDaPlataforma(ctx);
+      } catch (e) {
+        return { falha: true };
+      }
+    }
+    var achou = false;
+    for (var j = 0; j < plat.length; j++) if (plat[j] && plat[j].id === id) achou = true;
+    if (!achou) return { erro: 'Apoio não é membro ativo da Central.' };
+  }
+  return { valor: Object.keys(vistos).sort() };
+}
+
+function _listaApoios(c) {
+  var l = Array.isArray(c.apoios_ids) ? c.apoios_ids : [];
+  var out = [];
+  for (var i = 0; i < l.length; i++) if (typeof l[i] === 'string') out.push(l[i]);
+  return out;
+}
+
 // Lê TODAS as linhas do filtro, de 500 em 500. `completo: false` se bater no teto de lotes.
 async function _lerTodos(Model, filtro) {
   var vistos = {};
@@ -287,6 +334,7 @@ function _publico(c, hoje) {
     descricao: c.descricao == null ? null : c.descricao,
     status: c.status,
     responsavel_id: c.responsavel_id == null ? null : c.responsavel_id,
+    apoios_ids: _listaApoios(c),
     prazo: c.prazo == null ? null : c.prazo,
     origem_tipo: c.origem_tipo == null ? null : c.origem_tipo,
     origem_texto: c.origem_texto == null ? null : c.origem_texto,

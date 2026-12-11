@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, type Cartao, dataBr, ErroApi, type Eu, type Filtros, HUB_URL, type Membro, podeEditar, sair, STATUS, type Status, token } from './lib/api'
+import { api, type Cartao, dataBr, ErroApi, type Eu, type Filtros, type PapelNoCartao, HUB_URL, type Membro, podeEditar, sair, STATUS, type Status, token } from './lib/api'
 import { Acessos } from './Acessos'
 import { aplicarSalvo } from './lib/quadro'
 import { CartaoPainel } from './CartaoPainel'
@@ -95,7 +95,7 @@ function Topo({ eu, aba, onAba }: { eu?: Eu; aba?: Aba; onAba?: (a: Aba) => void
   )
 }
 
-const FILTRO_VAZIO: Filtros = { status: '', responsavel: '', vencidos: false, q: '', arquivados: false }
+const FILTRO_VAZIO: Filtros = { status: '', responsavel: '', papel: 'dono', vencidos: false, q: '', arquivados: false }
 
 function Principal({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => void }) {
   const [aba, setAba] = useState<Aba>('resumo')
@@ -227,13 +227,23 @@ function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial:
             <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} maxLength={200} />
           </label>
           <label>
-            Responsável
+            Pessoa
             <select value={filtros.responsavel} onChange={(e) => setFiltros({ ...filtros, responsavel: e.target.value })}>
               <option value="">Todos</option>
               <option value="nenhum">Sem responsável</option>
               {membros.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
             </select>
           </label>
+          {filtros.responsavel && filtros.responsavel !== 'nenhum' && (
+            <label>
+              Como
+              <select value={filtros.papel || 'dono'} onChange={(e) => setFiltros({ ...filtros, papel: e.target.value as PapelNoCartao })}>
+                <option value="dono">Dono</option>
+                <option value="apoio">Apoio</option>
+                <option value="qualquer">Dono ou apoio</option>
+              </select>
+            </label>
+          )}
           <label>
             Status
             <select value={filtros.status} onChange={(e) => setFiltros({ ...filtros, status: e.target.value })}>
@@ -354,7 +364,7 @@ function CartaoItem({
     >
       <button type="button" className="item-titulo" onClick={onAbrir}>{c.titulo}</button>
       <div className="item-meta">
-        <span>{nomeDe(c.responsavel_id)}</span>
+        <span>{nomeDe(c.responsavel_id)}{c.apoios_ids?.length ? ` +${c.apoios_ids.length} apoio${c.apoios_ids.length > 1 ? 's' : ''}` : ''}</span>
         {c.prazo && <span>Prazo {dataBr(c.prazo)}</span>}
         {c.vencido && <span className="selo-vencido">⚠ Vencido</span>}
       </div>

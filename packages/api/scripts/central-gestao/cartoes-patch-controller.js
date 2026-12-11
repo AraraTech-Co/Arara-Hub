@@ -59,6 +59,16 @@ async function _rota(ctx) {
   if (t.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir o responsável agora. Tente de novo.');
   if (t.erro) return _erro(ctx, 400, 'campo_invalido', t.erro, { campo: 'responsavel_id' });
   if (t.valor !== undefined) novos.responsavel_id = t.valor;
+  var respFinal = novos.responsavel_id !== undefined ? novos.responsavel_id : cur.responsavel_id == null ? null : cur.responsavel_id;
+  var apoiosAtuais = _listaApoios(cur);
+  t = await _apoios(ctx, b.apoios_ids, respFinal, apoiosAtuais);
+  if (t.falha) return _erro(ctx, 503, 'falha_leitura', 'Não foi possível conferir os apoios agora. Tente de novo.');
+  if (t.erro) return _erro(ctx, 400, 'campo_invalido', t.erro, { campo: 'apoios_ids' });
+  if (t.valor !== undefined) novos.apoios_ids = t.valor;
+  else if (respFinal && apoiosAtuais.indexOf(respFinal) >= 0) {
+    // Quem vira responsável sai dos apoios.
+    novos.apoios_ids = apoiosAtuais.filter(function (x) { return x !== respFinal; }).sort();
+  }
 
   var agora = _agora();
   var antes = {};
@@ -66,8 +76,9 @@ async function _rota(ctx) {
   var mudou = false;
   for (var k in novos) {
     if (!Object.prototype.hasOwnProperty.call(novos, k)) continue;
-    var velho = cur[k] == null ? null : cur[k];
-    if (velho !== novos[k]) {
+    var velho = k === 'apoios_ids' ? apoiosAtuais.slice().sort() : cur[k] == null ? null : cur[k];
+    var igual = k === 'apoios_ids' ? JSON.stringify(velho) === JSON.stringify(novos[k]) : velho === novos[k];
+    if (!igual) {
       antes[k] = velho;
       depois[k] = novos[k];
       mudou = true;
@@ -97,6 +108,7 @@ async function _rota(ctx) {
     if (chaves[i] !== 'status' && chaves[i] !== 'concluido_em') soStatus = false;
   }
   if (soStatus) tipo = 'status';
+  else if (chaves.length === 1 && chaves[0] === 'apoios_ids') tipo = 'apoios';
   var ok = await _evento(ctx, cur.id, tipo, antes, depois, g.pessoa.id, agora);
   var corpo = { cartao: _publico(salvo || cur, hoje) };
   if (!ok) corpo.historico_incompleto = true;

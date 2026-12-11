@@ -12,7 +12,14 @@ export function passaNosFiltros(c: Cartao, f: Filtros): boolean {
   if (f.status && c.status !== f.status) return false
   if (f.responsavel === 'nenhum') {
     if (c.responsavel_id) return false
-  } else if (f.responsavel && c.responsavel_id !== f.responsavel) return false
+  } else if (f.responsavel) {
+    const dono = c.responsavel_id === f.responsavel
+    const apoio = (c.apoios_ids || []).includes(f.responsavel)
+    const papel = f.papel || 'dono'
+    if (papel === 'dono' && !dono) return false
+    if (papel === 'apoio' && !apoio) return false
+    if (papel === 'qualquer' && !dono && !apoio) return false
+  }
   if (f.vencidos && !c.vencido) return false
   const termo = f.q ? norm(f.q.trim()) : ''
   if (termo && norm(c.titulo).indexOf(termo) < 0) return false
