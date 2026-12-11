@@ -27,6 +27,7 @@ export type Cartao = {
   descricao: string | null
   status: Status
   responsavel_id: string | null
+  apoios_ids: string[]
   prazo: string | null
   origem_tipo: string | null
   origem_texto: string | null
@@ -114,9 +115,13 @@ async function chamar<T>(caminho: string, init?: RequestInit): Promise<T> {
   return corpo as T
 }
 
+export type PapelNoCartao = 'dono' | 'apoio' | 'qualquer'
+
 export type Filtros = {
   status?: string
   responsavel?: string
+  /** Como `responsavel` casa: dono (padrão), apoio ou qualquer um dos dois. */
+  papel?: PapelNoCartao
   vencidos?: boolean
   q?: string
   arquivados?: boolean
@@ -205,6 +210,7 @@ export const api = {
       const qs = new URLSearchParams()
       if (f.status) qs.set('status', f.status)
       if (f.responsavel) qs.set('responsavel', f.responsavel)
+      if (f.responsavel && f.responsavel !== 'nenhum' && f.papel && f.papel !== 'dono') qs.set('papel', f.papel)
       if (f.vencidos) qs.set('vencidos', '1')
       if (f.q?.trim()) qs.set('q', f.q.trim())
       if (f.arquivados) qs.set('arquivados', '1')

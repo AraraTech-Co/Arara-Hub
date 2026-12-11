@@ -69,7 +69,27 @@ test('sem dados carregados ainda: não inventa lista', () => {
   assert.equal(r.visivel, true);
 });
 
-test('sentinela: 9 casos', () => {});
+test('filtro por papel: dono (padrão), apoio e qualquer, igual ao GET /cartoes', () => {
+  const dono = C('1', { responsavel_id: 'b' });
+  const apoio = C('2', { responsavel_id: 'a', apoios_ids: ['b', 'c'] });
+  const fora = C('3', { responsavel_id: 'a', apoios_ids: ['c'] });
+  const antigo = C('4', { responsavel_id: 'a' }); // cartão sem o campo apoios_ids
+  const casa = (f) => [dono, apoio, fora, antigo].filter((c) => passaNosFiltros(c, f)).map((c) => c.id);
+  assert.deepEqual(casa({ responsavel: 'b' }), ['1']);
+  assert.deepEqual(casa({ responsavel: 'b', papel: 'dono' }), ['1']);
+  assert.deepEqual(casa({ responsavel: 'b', papel: 'apoio' }), ['2']);
+  assert.deepEqual(casa({ responsavel: 'b', papel: 'qualquer' }), ['1', '2']);
+  assert.deepEqual(casa({ responsavel: 'a', papel: 'apoio' }), []);
+});
+
+test('cartão salvo em que a pessoa entrou como apoio aparece com o filtro "apoio"', () => {
+  const r = aplicarSalvo(D(), C('9', { responsavel_id: 'a', apoios_ids: ['b'] }), { responsavel: 'b', papel: 'apoio' });
+  assert.equal(r.visivel, true);
+  const r2 = aplicarSalvo(D(), C('9', { responsavel_id: 'a', apoios_ids: ['b'] }), { responsavel: 'b' });
+  assert.equal(r2.visivel, false, 'contraste: no filtro padrão (dono) fica oculto');
+});
+
+test('sentinela: 11 casos', () => {});
 
 // Onda 1 · B2: aviso de título parecido antes de criar.
 import { tituloParecido, parecidos } from '../src/lib/quadro.ts';

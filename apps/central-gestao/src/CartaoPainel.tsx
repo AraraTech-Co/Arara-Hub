@@ -18,6 +18,8 @@ type Form = {
   descricao: string
   status: string
   responsavel_id: string
+  /** Ids dos apoios, em ordem e separados por vírgula: compara como texto. */
+  apoios_ids: string
   prazo: string
   origem_tipo: string
   origem_texto: string
@@ -30,11 +32,19 @@ const vazio: Form = {
   descricao: '',
   status: 'para_decidir',
   responsavel_id: '',
+  apoios_ids: '',
   prazo: '',
   origem_tipo: '',
   origem_texto: '',
   referencia_url: '',
   decisao: '',
+}
+
+const listaApoios = (s: string) => (s ? s.split(',') : [])
+
+/** O formulário guarda os apoios como texto; a API recebe a lista. */
+function paraEnvio(k: keyof Form, v: string): unknown {
+  return k === 'apoios_ids' ? listaApoios(v) : v
 }
 
 function doCartao(c: Cartao): Form {
@@ -43,6 +53,7 @@ function doCartao(c: Cartao): Form {
     descricao: c.descricao ?? '',
     status: c.status,
     responsavel_id: c.responsavel_id ?? '',
+    apoios_ids: [...(c.apoios_ids || [])].sort().join(','),
     prazo: c.prazo ?? '',
     origem_tipo: c.origem_tipo ?? '',
     origem_texto: c.origem_texto ?? '',
@@ -56,6 +67,7 @@ const NOMES_CAMPO: Record<string, string> = {
   descricao: 'Descrição',
   status: 'Status',
   responsavel_id: 'Responsável',
+  apoios_ids: 'Apoios',
   prazo: 'Prazo',
   origem_tipo: 'Origem',
   origem_texto: 'Detalhe da origem',
@@ -69,6 +81,7 @@ const TIPOS: Record<string, string> = {
   criado: 'criou o cartão',
   edicao: 'editou',
   status: 'mudou o status',
+  apoios: 'mudou os apoios',
   arquivado: 'arquivou',
   restaurado: 'restaurou',
 }
@@ -121,6 +134,21 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
   }, [base, form])
 
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  // Quem vira responsável sai dos apoios.
+  const setResponsavel = (e: { target: { value: string } }) =>
+    setForm((f) => ({ ...f, responsavel_id: e.target.value, apoios_ids: listaApoios(f.apoios_ids).filter((x) => x !== e.target.value).join(',') }))
+  const alternarApoio = (id: string, marcado: boolean) =>
+    setForm((f) => {
+      const l = listaApoios(f.apoios_ids).filter((x) => x !== id)
+      if (marcado) l.push(id)
+      return { ...f, apoios_ids: l.sort().join(',') }
+    })
+  const apoiosEscolhidos = listaApoios(form.apoios_ids)
+  // Membros da Central, mais quem já é apoio e não está mais na lista (continua marcado e pode sair).
+  const candidatosApoio = [
+    ...membros.filter((m) => m.id !== form.responsavel_id).map((m) => ({ id: m.id, nome: m.name || m.id })),
+    ...apoiosEscolhidos.filter((id) => !membros.some((m) => m.id === id)).map((id) => ({ id, nome: nomeDe(id) })),
+  ]
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault()
@@ -146,12 +174,12 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
         }
       }
       if (!base) {
-        const r = await api.criar({ ...form, chave_criacao: chave.current })
+        const r = await api.criar({ ...form, apoios_ids: listaApoios(form.apoios_ids), chave_criacao: chave.current })
         onSalvo(r.cartao, r.historico_incompleto ? 'Cartão salvo, mas o histórico não foi registrado.' : undefined)
       } else {
         const b = doCartao(base)
         const dados: Record<string, unknown> = { versao: base.versao }
-        for (const k of Object.keys(b) as (keyof Form)[]) if (b[k] !== form[k]) dados[k] = form[k]
+        for (const k of Object.keys(b) as (keyof Form)[]) if (b[k] !== form[k]) dados[k] = paraEnvio(k, form[k])
         const r = await api.editar(base.id, dados)
         onSalvo(r.cartao, r.historico_incompleto ? 'Cartão salvo, mas o histórico não foi registrado.' : undefined)
       }
@@ -197,6 +225,7 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
     if (v === null || v === undefined || v === '') return '—'
     if (k === 'status') return STATUS.find((s) => s.id === v)?.nome ?? String(v)
     if (k === 'responsavel_id') return nomeDe(String(v))
+    if (k === 'apoios_ids') return Array.isArray(v) && v.length ? v.map((id) => nomeDe(String(id))).join(', ') : '—'
     if (k === 'prazo') return dataBr(String(v))
     if (k === 'origem_tipo') return ORIGENS.find((o) => o.id === v)?.nome ?? String(v)
     if (k === 'concluido_em') return instanteBr(String(v))
@@ -248,7 +277,7 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
               </label>
               <label>
                 Responsável
-                <select value={form.responsavel_id} onChange={set('responsavel_id')} aria-invalid={!!erroDe('responsavel_id')}>
+                <select value={form.responsavel_id} onChange={setResponsavel} aria-invalid={!!erroDe('responsavel_id')}>
                   <option value="">Sem responsável</option>
                   {membros.map((m) => (
                     <option key={m.id} value={m.id}>{m.name || m.id}</option>
@@ -260,6 +289,21 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
                 {erroDe('responsavel_id') && <span className="erro-campo">{erroDe('responsavel_id')}</span>}
               </label>
             </div>
+            <fieldset className="apoios" aria-invalid={!!erroDe('apoios_ids')}>
+              <legend>Apoios <small>(até 10; ser apoio não dá acesso à Central)</small></legend>
+              {candidatosApoio.length === 0 && <p className="vazio">Ninguém além do responsável.</p>}
+              {candidatosApoio.map((p) => {
+                const marcado = apoiosEscolhidos.includes(p.id)
+                return (
+                  <label key={p.id} className="apoio">
+                    <input type="checkbox" checked={marcado} disabled={!marcado && apoiosEscolhidos.length >= 10}
+                      onChange={(e) => alternarApoio(p.id, e.target.checked)} />
+                    {p.nome}
+                  </label>
+                )
+              })}
+              {erroDe('apoios_ids') && <span className="erro-campo">{erroDe('apoios_ids')}</span>}
+            </fieldset>
             <div className="duas">
               <label>
                 Prazo

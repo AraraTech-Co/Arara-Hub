@@ -176,3 +176,10 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--acento);
 .papeis-legenda { margin: 0 0 12px; padding-left: 18px; font-size: 14px; }
 table.acessos { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.acessos th, table.acessos td { text-align: left; padding: 8px; border-bottom: 1px solid var(--linha); vertical-align: middle; }
+
+/* Apoios do cartão */
+.formulario fieldset.apoios { display: flex; flex-wrap: wrap; gap: 6px 16px; border: 1px solid var(--linha); border-radius: 8px; padding: 8px 12px; }
+.formulario fieldset.apoios legend { padding: 0 4px; font-weight: 600; }
+.formulario fieldset.apoios legend small { font-weight: 400; opacity: 0.75; }
+.formulario label.apoio { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
+.formulario fieldset.apoios .vazio { margin: 0; opacity: 0.75; }
