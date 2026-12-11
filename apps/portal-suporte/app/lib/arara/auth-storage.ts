@@ -162,10 +162,27 @@ export function getJwt(): string | null {
   return localStorage.getItem(JWT_KEY)
 }
 
+// Horário LOCAL em que o token foi gravado. A renovação antecipada (client.ts)
+// conta a validade a partir dele, e não do relógio da máquina contra o `exp`:
+// um relógio atrasado faria o token vencer antes da renovação.
+const JWT_RECEBIDO_KEY = 'arara_jwt_recebido_em'
+
 export function setJwt(token: string | null) {
   if (typeof window === 'undefined') return
-  if (token) localStorage.setItem(JWT_KEY, token)
-  else localStorage.removeItem(JWT_KEY)
+  if (token) {
+    localStorage.setItem(JWT_KEY, token)
+    localStorage.setItem(JWT_RECEBIDO_KEY, String(Date.now()))
+  } else {
+    localStorage.removeItem(JWT_KEY)
+    localStorage.removeItem(JWT_RECEBIDO_KEY)
+  }
+}
+
+/** Quando (relógio local, ms) o token atual foi gravado; null se não se sabe. */
+export function getJwtRecebidoEm(): number | null {
+  if (typeof window === 'undefined') return null
+  const n = Number(localStorage.getItem(JWT_RECEBIDO_KEY))
+  return Number.isFinite(n) && n > 0 ? n : null
 }
 
 export function getStoredUser(): AraraUser | null {
