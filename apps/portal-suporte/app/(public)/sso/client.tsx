@@ -16,33 +16,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ARARA_URL, ARARA_SLUG, arara } from '@/lib/arara/client'
 import { setJwt } from '@/lib/arara/auth-storage'
+import { destinoInterno } from '@/lib/destino-interno'
 
 const HUB = 'https://hub.arara-tech.com'
 // Habilita a rota pública de troca no app do Hub. NÃO é segredo — viaja neste
 // pacote. Quem autentica a troca é o código de uso único.
 const TOKEN_ROTA = 'arara-hub-troca-publica'
-
-/**
- * Só caminho relativo. Um `?destino=https://sitedeoutro/` transformaria o
- * portal em trampolim: o link sai de um domínio confiável e leva para qualquer
- * lugar — que é justamente o que faz a vítima clicar.
- *
- * A BARRA FINAL É OBRIGATÓRIA. O portal é exportado com `trailingSlash: true`,
- * então `/admin` não existe como arquivo: o servidor estático cai no
- * `index.html` da raiz e a pessoa aterrissa na página pública, achando que o
- * login falhou. Foi o que aconteceu no primeiro teste, em 28/08.
- */
-function destinoSeguro(cru: string | null): string {
-  const d = String(cru || '')
-  if (!d.startsWith('/') || d.startsWith('//')) return '/admin/'
-
-  const corte = d.search(/[?#]/)
-  const caminho = corte === -1 ? d : d.slice(0, corte)
-  const resto = corte === -1 ? '' : d.slice(corte)
-  // Arquivo com extensão não leva barra; rota leva.
-  const precisaBarra = !caminho.endsWith('/') && !/\.[a-z0-9]+$/i.test(caminho)
-  return (precisaBarra ? caminho + '/' : caminho) + resto
-}
 
 export default function SsoClient() {
   const params = useSearchParams()
@@ -58,7 +37,7 @@ export default function SsoClient() {
     jaTentou.current = true
 
     const codigo = params?.get('c') || ''
-    const destino = destinoSeguro(params?.get('destino') ?? null)
+    const destino = destinoInterno(params?.get('destino'), '/admin/')
     if (!codigo) {
       setErro('Link de entrada incompleto.')
       return
