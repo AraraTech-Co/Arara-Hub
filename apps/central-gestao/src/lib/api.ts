@@ -2,6 +2,8 @@
  * Cliente da Central de Gestão. Entrada só pelo Hub (SSO); chama a própria API
  * só com o JWT da pessoa — nunca com chave de app.
  */
+import type { Vinculo } from './vinculos'
+
 const API = (import.meta.env.VITE_ARARA_API_URL ?? '').replace(/\/$/, '')
 const SLUG = import.meta.env.VITE_ARARA_APP_SLUG || 'central-gestao'
 const JWT_KEY = 'arara_jwt'
@@ -44,7 +46,9 @@ export type Cartao = {
   prazo: string | null
   origem_tipo: string | null
   origem_texto: string | null
+  /** Link único de antes dos vínculos: a tela só mostra. */
   referencia_url: string | null
+  vinculos: Vinculo[]
   decisao: string | null
   criado_por: string
   criado_em: string

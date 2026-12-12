@@ -2,6 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { parecidos as acharParecidos } from './lib/quadro'
 import { CAMPOS_PASSO, faltaEvidencia, semPasso } from './lib/fechamento'
 import {
+  abrir as abrirVinculo,
+  acrescentar,
+  alterar,
+  doServidor,
+  linhas,
+  paraApi,
+  remover,
+  resumo as resumoVinculos,
+  TIPOS_VINCULO,
+  tornarPrincipal,
+  urlSegura,
+  VINCULOS_MAX,
+} from './lib/vinculos'
+import {
   api,
   type Cartao,
   ErroApi,
@@ -25,7 +39,8 @@ type Form = {
   prazo: string
   origem_tipo: string
   origem_texto: string
-  referencia_url: string
+  /** Vínculos em JSON, sempre na mesma ordem de campos: compara como texto. */
+  vinculos: string
   decisao: string
   passo_texto: string
   passo_resp: string
@@ -43,7 +58,7 @@ const vazio: Form = {
   prazo: '',
   origem_tipo: '',
   origem_texto: '',
-  referencia_url: '',
+  vinculos: '[]',
   decisao: '',
   passo_texto: '',
   passo_resp: '',
@@ -54,8 +69,9 @@ const vazio: Form = {
 
 const listaApoios = (s: string) => (s ? s.split(',') : [])
 
-/** O formulário guarda os apoios como texto; a API recebe a lista. */
+/** O formulário guarda apoios e vínculos como texto; a API recebe as listas. */
 function paraEnvio(k: keyof Form, v: string): unknown {
+  if (k === 'vinculos') return paraApi(v)
   return k === 'apoios_ids' ? listaApoios(v) : v
 }
 
@@ -69,7 +85,7 @@ function doCartao(c: Cartao): Form {
     prazo: c.prazo ?? '',
     origem_tipo: c.origem_tipo ?? '',
     origem_texto: c.origem_texto ?? '',
-    referencia_url: c.referencia_url ?? '',
+    vinculos: doServidor(c.vinculos),
     decisao: c.decisao ?? '',
     passo_texto: c.proximo_passo?.texto ?? '',
     passo_resp: c.proximo_passo?.responsavel_id ?? '',
@@ -89,6 +105,7 @@ const NOMES_CAMPO: Record<string, string> = {
   origem_tipo: 'Origem',
   origem_texto: 'Detalhe da origem',
   referencia_url: 'Referência',
+  vinculos: 'Vínculos',
   decisao: 'Decisão',
   proximo_passo: 'Próximo passo',
   evidencia: 'Evidência',
@@ -104,6 +121,7 @@ const TIPOS: Record<string, string> = {
   apoios: 'mudou os apoios',
   proximo_passo: 'mudou o próximo passo',
   fechamento: 'registrou o fechamento',
+  vinculo: 'mudou os vínculos',
   arquivado: 'arquivou',
   restaurado: 'restaurou',
 }
@@ -144,6 +162,11 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
     return () => window.removeEventListener('keydown', esc)
   }, [onFechar])
 
+  // O erro de um campo pode estar longe do botão Salvar: leva a tela até ele.
+  useEffect(() => {
+    if (erro?.campo) document.querySelector('.painel .erro-campo')?.scrollIntoView({ block: 'center' })
+  }, [erro])
+
   useEffect(() => {
     if (!base) return
     let vivo = true
@@ -173,6 +196,10 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
       return { ...f, apoios_ids: l.sort().join(',') }
     })
   const apoiosEscolhidos = listaApoios(form.apoios_ids)
+  const mudarVinculos = (f: (t: string) => string) => setForm((x) => ({ ...x, vinculos: f(x.vinculos) }))
+  const listaVinculos = linhas(form.vinculos)
+  // Link único de antes dos vínculos: aparece só para leitura, sem converter.
+  const refAntiga = urlSegura(base?.referencia_url)
   // Membros da Central, mais quem já é apoio e não está mais na lista (continua marcado e pode sair).
   const candidatosApoio = [
     ...membros.filter((m) => m.id !== form.responsavel_id).map((m) => ({ id: m.id, nome: m.name || m.id })),
@@ -212,7 +239,7 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
         }
       }
       if (!base) {
-        const r = await api.criar(semPasso({ ...form, apoios_ids: listaApoios(form.apoios_ids), chave_criacao: chave.current }, form, !!form.passo_texto.trim()))
+        const r = await api.criar(semPasso({ ...form, apoios_ids: listaApoios(form.apoios_ids), vinculos: paraApi(form.vinculos), chave_criacao: chave.current }, form, !!form.passo_texto.trim()))
         onSalvo(r.cartao, r.historico_incompleto ? 'Cartão salvo, mas o histórico não foi registrado.' : undefined)
       } else {
         const b = doCartao(base)
@@ -265,6 +292,7 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
     if (k === 'status') return STATUS.find((s) => s.id === v)?.nome ?? String(v)
     if (k === 'responsavel_id') return nomeDe(String(v))
     if (k === 'apoios_ids') return Array.isArray(v) && v.length ? v.map((id) => nomeDe(String(id))).join(', ') : '—'
+    if (k === 'vinculos') return resumoVinculos(v)
     if (k === 'prazo') return dataBr(String(v))
     if (k === 'marco') return MARCOS.find((m) => m.id === v)?.nome ?? String(v)
     if (k === 'proximo_passo' && typeof v === 'object') {
@@ -381,17 +409,59 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
               <textarea value={form.descricao} onChange={set('descricao')} rows={4} maxLength={5000} />
               {erroDe('descricao') && <span className="erro-campo">{erroDe('descricao')}</span>}
             </label>
-            <label>
-              Referência (https://)
-              <input type="url" inputMode="url" value={form.referencia_url} onChange={set('referencia_url')}
-                placeholder="https://…" aria-invalid={!!erroDe('referencia_url')} />
-              {erroDe('referencia_url') && <span className="erro-campo">{erroDe('referencia_url')}</span>}
-              {base?.referencia_url && /^https:\/\//i.test(base.referencia_url) && (
-                <a className="link-ref" href={base.referencia_url} target="_blank" rel="noopener noreferrer">
-                  Abrir referência ↗
-                </a>
+            <fieldset className="grupo" aria-invalid={!!erroDe('vinculos')}>
+              <legend>Vínculos</legend>
+              {listaVinculos.length === 0 && !refAntiga && <p className="vazio">Nenhum vínculo.</p>}
+              {listaVinculos.map((v, i) => {
+                const destino = abrirVinculo(v)
+                const n = i + 1
+                return (
+                  <div key={i} className="vinculo">
+                    <select value={v.tipo} aria-label={`Tipo do vínculo ${n}`}
+                      onChange={(e) => mudarVinculos((t) => alterar(t, i, { tipo: e.target.value }))}>
+                      {TIPOS_VINCULO.map((t) => (
+                        <option key={t.id} value={t.id}>{t.nome}</option>
+                      ))}
+                    </select>
+                    <input value={v.codigo} maxLength={60} aria-label={`Código do vínculo ${n}`}
+                      placeholder={v.tipo === 'dev' ? 'Código *' : 'Código'}
+                      onChange={(e) => mudarVinculos((t) => alterar(t, i, { codigo: e.target.value }))} />
+                    <input className="vinculo-url" type="url" inputMode="url" value={v.url} aria-label={`Link do vínculo ${n}`}
+                      placeholder={v.tipo === 'dev' ? 'https://… (opcional)' : 'https://… *'}
+                      onChange={(e) => mudarVinculos((t) => alterar(t, i, { url: e.target.value }))} />
+                    <div className="vinculo-acoes">
+                      <label className="vinculo-principal">
+                        <input type="radio" name="vinculo-principal" checked={v.principal}
+                          onChange={() => mudarVinculos((t) => tornarPrincipal(t, i))} />
+                        Principal
+                      </label>
+                      {destino && (
+                        <a className="link-ref" href={destino.href} target="_blank" rel="noopener noreferrer">{destino.texto} ↗</a>
+                      )}
+                      {!somenteLeitura && (
+                        <button type="button" className="botao fantasma" aria-label={`Remover o vínculo ${n}`}
+                          onClick={() => mudarVinculos((t) => remover(t, i))}>
+                          Remover
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+              {refAntiga && (
+                <p className="vinculo-antigo">
+                  Externo (referência antiga):{' '}
+                  <a className="link-ref" href={refAntiga} target="_blank" rel="noopener noreferrer">Abrir origem ↗</a>
+                </p>
               )}
-            </label>
+              {erroDe('vinculos') && <span className="erro-campo" role="alert">{erroDe('vinculos')}</span>}
+              {!somenteLeitura && (
+                <button type="button" className="botao" disabled={listaVinculos.length >= VINCULOS_MAX}
+                  onClick={() => mudarVinculos(acrescentar)}>
+                  Adicionar vínculo
+                </button>
+              )}
+            </fieldset>
             <label>
               Decisão tomada
               <textarea value={form.decisao} onChange={set('decisao')} rows={3} maxLength={5000}

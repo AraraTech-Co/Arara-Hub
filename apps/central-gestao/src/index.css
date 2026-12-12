@@ -189,3 +189,12 @@ table.acessos th, table.acessos td { text-align: left; padding: 8px; border-bott
 .item-passo { font-size: 0.85em; opacity: 0.85; margin-top: 4px; }
 .formulario fieldset.grupo { border: 1px solid var(--linha); border-radius: 8px; padding: 8px 12px; }
 .formulario fieldset.grupo legend { padding: 0 4px; font-weight: 600; }
+
+/* Vínculos do cartão */
+.formulario .vinculo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; padding: 8px 0; border-bottom: 1px solid var(--linha); }
+.formulario .vinculo-url, .formulario .vinculo-acoes { grid-column: 1 / -1; }
+.formulario .vinculo-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.formulario label.vinculo-principal { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
+.formulario .vinculo-antigo, .formulario .grupo .vazio { margin: 8px 0; }
+.formulario .grupo > .botao { margin-top: 8px; }
+.formulario .vinculo-principal input { width: auto; }
