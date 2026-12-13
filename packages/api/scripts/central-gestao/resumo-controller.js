@@ -6,7 +6,6 @@ async function _rota(ctx) {
   var g = await _guarda(ctx);
   if (g.resposta) return g.resposta;
   var TZ = 'America/Sao_Paulo';
-  var BASE = 'https://api.arara-tech.com';
   var q = ctx.query || {};
   var hoje = _hojeSP();
 
@@ -53,36 +52,8 @@ async function _rota(ctx) {
     return { area_key: key, label: label, state: state, reason_code: reason, indicadores: [] };
   }
 
-  // Chama a rota de resumo de outra fonte com o JWT de quem consulta.
-  async function consultar(caminho) {
-    if (typeof ctx.fetch !== 'function') return { motivo: 'fonte_nao_configurada' };
-    var auth = ctx.headers && typeof ctx.headers.authorization === 'string' ? ctx.headers.authorization : '';
-    if (!auth) return { motivo: 'sem_permissao' };
-    var res;
-    try {
-      res = await ctx.fetch(BASE + caminho, { method: 'GET', headers: { authorization: auth, accept: 'application/json' } });
-    } catch (e) {
-      var msg = String((e && e.message) || e);
-      return { motivo: /allowlist|ALLOWLIST/.test(msg) ? 'fonte_nao_configurada' : 'falha_leitura' };
-    }
-    if (!res || typeof res.status !== 'number') return { motivo: 'falha_leitura' };
-    if (res.status === 401 || res.status === 403) return { motivo: 'sem_permissao' };
-    if (res.status === 404) return { motivo: 'fonte_nao_configurada' };
-    if (res.status < 200 || res.status >= 300 || res.truncated) return { motivo: 'falha_leitura' };
-    var corpo;
-    try {
-      corpo = JSON.parse(res.body);
-    } catch (e) {
-      return { motivo: 'falha_leitura' };
-    }
-    if (!corpo || corpo.complete !== true) return { motivo: 'leitura_incompleta' };
-    return { corpo: corpo };
-  }
-  function estadoDe(motivo) {
-    if (motivo === 'sem_permissao') return 'sem_permissao';
-    if (motivo === 'fonte_nao_configurada') return 'sem_configuracao';
-    return 'erro';
-  }
+  function consultar(caminho) { return _consultarFonte(ctx, caminho); }
+  var estadoDe = _estadoDaFonte;
 
   var resultados = await Promise.all([
     consultar('/v1/r/portal-suporte/tickets/resumo-gestao?mes=' + mes),

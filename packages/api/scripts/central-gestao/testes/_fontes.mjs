@@ -27,9 +27,10 @@ function modelLivre(nome, linhas = []) {
 export function fontes({ membros = {}, suporte = {}, crm: dCrm = {}, horas = {}, falhar = {} } = {}) {
   const chamadas = [];
   const suporteH = literal('portal-suporte', '/tickets/resumo-gestao');
+  const origensH = literal('portal-suporte', '/tickets/origens');
   const horasH = literal('portal-horas', '/hour-entries/resumo');
   const custoH = literal('portal-horas', '/finance/resumo-gestao');
-  const mSup = { Ticket: modelLivre('Ticket', suporte.tickets || []), Profile: modelLivre('ProfileSup', suporte.perfis || []) };
+  const mSup = { Ticket: modelLivre('Ticket', suporte.tickets || []), Profile: modelLivre('ProfileSup', suporte.perfis || []), SLATracking: modelLivre('SLATracking', suporte.slas || []) };
   const mCrm = { Deal: modelLivre('Deal', dCrm.deals || []), Goal: modelLivre('Goal', dCrm.goals || []) };
   const mHor = {
     HourEntries: modelLivre('HourEntries', horas.lancamentos || []),
@@ -55,6 +56,7 @@ export function fontes({ membros = {}, suporte = {}, crm: dCrm = {}, horas = {},
     if (slug === 'central-gestao' && rota === '/me') return { status: 200, headers: {}, body: JSON.stringify({ id: uid, role: 'membro' }) };
     if (slug === 'portal-horas' && rota === '/finance/resumo-gestao') res = await custoH({ ...ctx, headers: { authorization: auth }, fetch, models: mHor });
     else if (slug === 'portal-suporte' && rota === '/tickets/resumo-gestao') res = await suporteH({ ...ctx, models: mSup });
+    else if (slug === 'portal-suporte' && rota === '/tickets/origens') res = suporte.semRota ? { status: 404, body: {} } : await origensH({ ...ctx, models: mSup });
     else if (slug === 'portal-horas' && rota === '/hour-entries/resumo') res = await horasH({ ...ctx, models: mHor });
     else if (slug === 'portal-crm' && rota === '/vendas/resumo-gestao') {
       let st = 200, sent;

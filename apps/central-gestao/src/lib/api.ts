@@ -2,6 +2,7 @@
  * Cliente da Central de Gestão. Entrada só pelo Hub (SSO); chama a própria API
  * só com o JWT da pessoa — nunca com chave de app.
  */
+import type { RespostaOrigens } from './origens'
 import type { Vinculo } from './vinculos'
 
 const API = (import.meta.env.VITE_ARARA_API_URL ?? '').replace(/\/$/, '')
@@ -255,6 +256,7 @@ export const api = {
     chamar<{ cartao: Cartao }>(`/cartoes/${encodeURIComponent(id)}/arquivar`, { method: 'POST' }),
   restaurar: (id: string) =>
     chamar<{ cartao: Cartao }>(`/cartoes/${encodeURIComponent(id)}/restaurar`, { method: 'POST' }),
+  origens: (consulta: string) => chamar<RespostaOrigens>(`/origens?${consulta}`),
   eventos: (id: string) => chamar<{ itens: Evento[] }>(`/cartoes/${encodeURIComponent(id)}/eventos`),
 }
 

@@ -212,6 +212,44 @@ const MUTANTES = [
   ['fontes: allowlist vira erro', '/allowlist|ALLOWLIST/.test(msg)', 'false'],
   ['vendas: percentual sem meta', "var temMeta = rv.corpo && typeof vc.meta === 'number' && vc.meta > 0;", 'var temMeta = rv.corpo;'],
   ['horas: média sem analistas vira 0', 'hc.avg_approved_minutes_per_analyst == null', 'false'],
+  // ── onda 3 · situação na origem ──
+  ["origens: corpo: aceita código sem prefixo", "cru.toUpperCase().match(/^(TCK|DEV)-?(\\d{1,9})$/)", "cru.toUpperCase().match(/^(TCK|DEV)?-?(\\d{1,9})$/)", 'origens'],
+  ["origens: não aceita minúscula", "cru.toUpperCase().match", "cru.match", 'origens'],
+  ["origens: teto a mais", "total > MAX)", "total > MAX + 1)", 'origens'],
+  ["origens: vazio passa", "if (!total || total", "if (total", 'origens'],
+  ["origens: lista em vez de texto passa", "if (typeof v !== \"string\") return null;", "if (typeof v !== \"string\") return [];", 'origens'],
+  ["origens: quadro não conta no código", "if (tipoDe(t) !== tipo || codigoDe(t)", "if (codigoDe(t)", 'origens'],
+  ["origens: código exibido não conta", "|| codigoDe(t) !== codigo || vistos", "|| vistos", 'origens'],
+  ["origens: repete o mesmo registro", "vistos[String(t.id)] = true;\n        achados", "achados", 'origens'],
+  ["origens: ambíguo escolhe o primeiro", "achados.length > 1 ?", "achados.length > 2 ?", 'origens'],
+  ["origens: não procura pelo número do chamado", ", { ticket_number: \"TCK\" + zeros(num, 6) }]", "]", 'origens'],
+  ["origens: não procura dev_ticket_number", "[{ dev_ticket_number: codigo }, { ticket_number: codigo }", "[{ ticket_number: codigo }", 'origens'],
+  ["origens: id sem formato", "if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) return { estado: \"invalido\" };", "", 'origens'],
+  ["origens: perfil só por id", "if (!p) p = ((await P.findMany({ user_id: quem, limit: 1 })) || [])[0];", "", 'origens'],
+  ["origens: falha no perfil derruba", ".catch(function () { return \"Responsável não identificado\"; })", "", 'origens'],
+  ["origens: falha no SLA vira sem prazo", "{ data: null, fonte: \"indisponivel\" }", "null", 'origens'],
+  ["origens: SLA de qualquer chamado", "findMany({ ticket_id: ticketId, limit: 20 })", "findMany({ limit: 20 })", 'origens'],
+  ["origens: encerrado cobra prazo", "if (ENCERRADOS[tipo].indexOf(String(t.status || \"\")) >= 0) return SEM;", "", 'origens'],
+  ["origens: projeto usa SLA", "if (String(t.projeto_id || \"\").trim()) return prev;", "", 'origens'],
+  ["origens: ASAP ignorado", "if (t.esforco_entrega === \"asap\") return { data: null, fonte: \"asap\" };", "", 'origens'],
+  ["origens: Dev ignora SLA da origem", "(t.origem_ticket_id && (await slaDe(String(t.origem_ticket_id)))) || prev", "prev", 'origens'],
+  ["origens: Dev sem previsão de reserva", "(await slaDe(String(t.origem_ticket_id)))) || prev", "(await slaDe(String(t.origem_ticket_id)))) || SEM", 'origens'],
+  ["origens: link do Dev vai ao chamado", "(tipo === \"dev\" ? \"kanban-dev/?cardId=\" : \"tickets/view/?id=\")", "\"tickets/view/?id=\"", 'origens'],
+  ["origens: ignora assignedTo", "var quem = t.assigned_to || t.assignedTo;", "var quem = t.assigned_to;", 'origens'],
+  ["origens: devolve o título", "codigo: codigoDe(t),\n      url", "codigo: codigoDe(t), titulo: t.title,\n      url", 'origens'],
+  ["origens: só o primeiro lote", "l < pedidos.length; l += 5", "l < 5; l += 5", 'origens'],
+  ["origens: nível de cliente entra", "eu.nivel < _gsRANK[\"support\"]", "eu.nivel < _gsRANK[\"user\"]", 'origens'],
+  ["origens: sem pessoa entra", "if (!eu) {", "if (false) {", 'origens'],
+  ["origens: desativado entra", "if (eu.desativado) {", "if (false) {", 'origens'],
+  ["origens central: formato livre", "if (!/^[A-Za-z0-9_-]{1,100}$/.test(l[i])) return _erro", "if (false) return _erro"],
+  ["origens central: lista de parâmetro", "if (typeof v !== 'string') return _erro(ctx, 400, 'filtro_invalido', 'Código ou registro inválido.');", "if (typeof v !== 'string') continue;"],
+  ["origens central: teto a mais", "if (!total || total > VINCULOS_MAX)", "if (!total || total > VINCULOS_MAX + 1)"],
+  ["origens central: vazio consulta", "if (!total || total > VINCULOS_MAX)", "if (total > VINCULOS_MAX)"],
+  ["origens central: soma só o último", "total += l.length;", "total = l.length;"],
+  ["origens central: sem motivo", "reason_code: motivo,\n    lido_em", "reason_code: null,\n    lido_em"],
+  ["origens central: link sem https", "texto(x.url) && x.url.indexOf('https://') === 0 ? x.url : null", "texto(x.url)"],
+  ["origens central: repassa tudo", "if (x.estado !== 'ok') return o;", "if (x.estado === 'ok') return Object.assign(o, x);\n      return o;"],
+  ["origens central: guarda fora", "var g = await _guarda(ctx);\n  if (g.resposta) return g.resposta;\n  var q = ctx.query || {};\n  var partes", "var q = ctx.query || {};\n  var partes"],
   // ── rota no Suporte ──
   ['suporte: conta arquivado', 'if (t.is_archived === true) continue;', '', 'portal-suporte'],
   ['suporte: conta quadro dev', 'if (String(t.quadro || "suporte") !== "suporte") continue;', '', 'portal-suporte'],
@@ -260,6 +298,7 @@ const MUTANTES = [
 
 // Fontes externas: só o literal da rota nova é mutado (o resto do arquivo é de outros apps).
 const EXTERNOS = {
+  origens: { arq: path.resolve(AQUI, '../../../src/apps/portal-suporte/routes.generated.ts'), rota: '/tickets/origens', env: 'CG_GEN_PORTAL_SUPORTE' },
   'portal-suporte': { arq: path.resolve(AQUI, '../../../src/apps/portal-suporte/routes.generated.ts'), rota: '/tickets/resumo-gestao', env: 'CG_GEN_PORTAL_SUPORTE' },
   'portal-horas': { arq: path.resolve(AQUI, '../../../src/apps/portal-horas/routes.generated.ts'), rota: '/hour-entries/resumo', env: 'CG_GEN_PORTAL_HORAS' },
   crm: { arq: path.resolve(AQUI, '../../../src/apps/portal-crm/resumo-gestao.ts'), env: 'CG_CRM_TS', texto: true },
@@ -290,7 +329,10 @@ const arquivos = fs.readdirSync(AQUI).filter((f) => f.endsWith('.test.mjs')).map
 let mortos = 0;
 const vivos = [];
 const naoAplicados = [];
-for (const [nome, de, para, onde] of MUTANTES) {
+// CG_MUT_SO=texto roda só os mutantes com esse texto no nome.
+const SO = process.env.CG_MUT_SO || '';
+const ESCOLHIDOS = MUTANTES.filter(([nome]) => nome.includes(SO));
+for (const [nome, de, para, onde] of ESCOLHIDOS) {
   let texto, total, env;
   if (!onde) {
     ({ texto, total } = mutar(ORIGINAL, de, para));
@@ -320,6 +362,6 @@ for (const [nome, de, para, onde] of MUTANTES) {
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fs.readFileSync(GEN, 'utf8') !== ORIGINAL) throw new Error('o arquivo real mudou!');
 for (const [k, v] of Object.entries(EXTERNOS)) if (fs.readFileSync(v.arq, 'utf8') !== ORIGINAIS[k]) throw new Error('o arquivo real mudou: ' + k);
-console.log(`\nmutantes: ${MUTANTES.length} · aplicados: ${MUTANTES.length - naoAplicados.length} · mortos: ${mortos} · vivos: ${vivos.length}`);
+console.log(`\nmutantes: ${ESCOLHIDOS.length} de ${MUTANTES.length} · aplicados: ${ESCOLHIDOS.length - naoAplicados.length} · mortos: ${mortos} · vivos: ${vivos.length}`);
 if (naoAplicados.length) console.log('NÃO aplicados: ' + naoAplicados.join(' | '));
 process.exit(vivos.length || naoAplicados.length ? 1 : 0);

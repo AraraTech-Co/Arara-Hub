@@ -15,6 +15,7 @@ import {
   urlSegura,
   VINCULOS_MAX,
 } from './lib/vinculos'
+import { chave as chaveOrigem, codigoDiverge, codigoPadrao, consulta, type Pedido, pedidoDe, type RespostaOrigens, type Situacao, situacoes, textoSituacao } from './lib/origens'
 import {
   api,
   type Cartao,
@@ -65,6 +66,17 @@ const vazio: Form = {
   passo_data: '',
   evidencia: '',
   marco: '',
+}
+
+/** Consulta a origem. Falha (rede, rota ainda fora do ar) vira aviso na linha; nunca impede usar o cartão. */
+async function lerOrigens(pedidos: Pedido[]): Promise<Record<string, Situacao>> {
+  let r: RespostaOrigens | null = null
+  try {
+    r = await api.origens(consulta(pedidos))
+  } catch (e) {
+    if (e instanceof ErroApi && e.status === 404) r = { state: 'sem_configuracao', lido_em: '', itens: [] }
+  }
+  return situacoes(pedidos, r)
 }
 
 const listaApoios = (s: string) => (s ? s.split(',') : [])
@@ -178,6 +190,35 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
       vivo = false
     }
   }, [base])
+
+  // Situação na origem, lida ao abrir o cartão e a cada "Buscar". Fica só na tela.
+  const [origens, setOrigens] = useState<Record<string, Situacao>>({})
+  const [buscas, setBuscas] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const pedidos = linhas(doServidor(base?.vinculos)).flatMap((v) => pedidoDe(v) ?? [])
+    if (!pedidos.length) return
+    let vivo = true
+    void lerOrigens(pedidos).then((s) => vivo && setOrigens((o) => ({ ...o, ...s })))
+    return () => {
+      vivo = false
+    }
+  }, [base])
+
+  async function buscarNaOrigem(i: number, cru: string) {
+    const codigo = codigoPadrao(cru)
+    if (!codigo) return
+    setBuscas((b) => ({ ...b, [codigo]: 'Buscando…' }))
+    const s = (await lerOrigens([{ codigo }]))[`codigo:${codigo}`]
+    if (!('item' in s) || !s.item.url) {
+      setBuscas((b) => ({ ...b, [codigo]: `${'aviso' in s ? s.aviso : 'Sem link na origem.'} Você pode colar o link e salvar mesmo assim.` }))
+      return
+    }
+    const { tipo, url, id } = s.item
+    setBuscas(({ [codigo]: _, ...resto }) => resto)
+    setOrigens((o) => ({ ...o, [`codigo:${codigo}`]: s, [`id:${id}`]: s }))
+    // Só preenche se a linha ainda é a mesma: a pessoa pode ter mudado enquanto buscava.
+    mudarVinculos((t) => (linhas(t)[i]?.codigo === cru ? alterar(t, i, { tipo: tipo ?? undefined, codigo: s.item.codigo ?? codigo, url }) : t))
+  }
 
   const mudou = useMemo(() => {
     if (!base) return true
@@ -413,8 +454,14 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
               <legend>Vínculos</legend>
               {listaVinculos.length === 0 && !refAntiga && <p className="vazio">Nenhum vínculo.</p>}
               {listaVinculos.map((v, i) => {
-                const destino = abrirVinculo(v)
                 const n = i + 1
+                const pedido = pedidoDe(v)
+                const situacao = pedido ? origens[chaveOrigem(pedido)] : undefined
+                const codigo = v.tipo === 'tck' || v.tipo === 'dev' ? codigoPadrao(v.codigo) : null
+                const busca = codigo ? buscas[codigo] : undefined
+                const diverge = codigoDiverge(v, situacao)
+                // Sem link salvo, abre o endereço que a origem acabou de informar.
+                const destino = abrirVinculo({ ...v, url: v.url.trim() || (situacao && 'item' in situacao && situacao.item.url) || '' })
                 return (
                   <div key={i} className="vinculo">
                     <select value={v.tipo} aria-label={`Tipo do vínculo ${n}`}
@@ -424,12 +471,23 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
                       ))}
                     </select>
                     <input value={v.codigo} maxLength={60} aria-label={`Código do vínculo ${n}`}
-                      placeholder={v.tipo === 'dev' ? 'Código *' : 'Código'}
+                      placeholder={v.tipo === 'dev' ? 'DEV-00194 *' : v.tipo === 'tck' ? 'TCK001002' : 'Código'}
                       onChange={(e) => mudarVinculos((t) => alterar(t, i, { codigo: e.target.value }))} />
                     <input className="vinculo-url" type="url" inputMode="url" value={v.url} aria-label={`Link do vínculo ${n}`}
                       placeholder={v.tipo === 'dev' ? 'https://… (opcional)' : 'https://… *'}
                       onChange={(e) => mudarVinculos((t) => alterar(t, i, { url: e.target.value }))} />
+                    {(busca || diverge || situacao) && (
+                      <p className="vinculo-situacao" role="status">
+                        {busca ?? diverge ?? (situacao && 'item' in situacao ? textoSituacao(situacao) : situacao?.aviso)}
+                      </p>
+                    )}
                     <div className="vinculo-acoes">
+                      {!somenteLeitura && (v.tipo === 'tck' || v.tipo === 'dev') && (
+                        <button type="button" className="botao" disabled={!codigo || busca === 'Buscando…'} aria-label={`Buscar o código do vínculo ${n} na origem`}
+                          onClick={() => void buscarNaOrigem(i, v.codigo)}>
+                          Buscar
+                        </button>
+                      )}
                       <label className="vinculo-principal">
                         <input type="radio" name="vinculo-principal" checked={v.principal}
                           onChange={() => mudarVinculos((t) => tornarPrincipal(t, i))} />

@@ -1,6 +1,8 @@
 // Onda 2 · M3: vínculos do cartão. Mesmas regras do POST/PATCH /cartoes; o servidor confere de novo.
 // A Central só guarda e abre o endereço: não lê nem grava na origem.
 
+import { idDoLink } from './origens.ts'
+
 export type TipoVinculo = 'tck' | 'dev' | 'projeto' | 'documento' | 'crm' | 'horas' | 'externo'
 export type Vinculo = { id: string; tipo: TipoVinculo; codigo: string | null; url: string | null; principal: boolean }
 export type LinhaVinculo = { id: string; tipo: string; codigo: string; url: string; principal: boolean }
@@ -15,7 +17,7 @@ export const TIPOS_VINCULO: { id: TipoVinculo; nome: string }[] = [
   { id: 'horas', nome: 'Horas' },
   { id: 'externo', nome: 'Externo' },
 ]
-/** O cartão do Kanban Dev não tem endereço próprio: abre o quadro, e a pessoa busca pelo código. */
+/** Vínculo do Kanban Dev sem o link do cartão: abre o quadro, e a pessoa busca pelo código. */
 export const URL_KANBAN_DEV = 'https://suporte.arara-tech.com/admin/kanban-dev'
 
 const nomeTipo = (t: string) => TIPOS_VINCULO.find((x) => x.id === t)?.nome ?? t
@@ -66,9 +68,9 @@ export function urlSegura(u: string | null | undefined): string | null {
   }
 }
 
-/** O botão de abrir. Kanban Dev diz "Buscar", porque não há link direto para o cartão de lá. */
+/** O botão de abrir. Kanban Dev diz "Buscar" enquanto o vínculo não tiver o link direto do cartão. */
 export function abrir(v: { tipo: string; url: string | null }): { href: string; texto: string } | null {
-  if (v.tipo === 'dev') return { href: urlSegura(v.url) ?? URL_KANBAN_DEV, texto: 'Buscar no Kanban Dev' }
+  if (v.tipo === 'dev' && !idDoLink(v.url ?? '')) return { href: urlSegura(v.url) ?? URL_KANBAN_DEV, texto: 'Buscar no Kanban Dev' }
   const href = urlSegura(v.url)
   return href ? { href, texto: 'Abrir origem' } : null
 }
