@@ -27,6 +27,7 @@ import {
   droppableProdutoId, isDevProdutoGithub, produtoDoCard, produtoDoDroppableId, produtosDaUrl, produtosNaUrl,
   type DevProdutoAtribuivel,
 } from '@/lib/dev-produto'
+import { cardIdDaUrl, cardIdNaUrl, passoDoLink } from '@/lib/dev-link'
 import { DevFilterBar } from '@/components/kanban-dev/dev-filter-bar'
 import { DevSortBar } from '@/components/kanban-dev/dev-sort-bar'
 import {
@@ -79,7 +80,26 @@ export default function KanbanDevPage() {
     tempo_por_etapa: Record<string, { media_horas: number; amostras: number }>
   } | null>(null)
   const [reestimando, setReestimando] = useState<Card | null>(null)
-  const [detalhe, setDetalhe] = useState<Card | null>(null)
+  const [detalhe, setDetalheEstado] = useState<Card | null>(null)
+  // Cartão pedido no endereço ao entrar. Lido uma vez, na montagem, como os filtros.
+  const [linkPedido, setLinkPedido] = useState('')
+  const [linkNaoAchado, setLinkNaoAchado] = useState(false)
+  // O cartão aberto vive no endereço (`?cardId=`), como os filtros: copiar o
+  // endereço é mandar o link daquele cartão. Abrir e fechar passam por aqui.
+  const abrirDetalhe = useCallback((c: Card | null) => {
+    setDetalheEstado(c)
+    setLinkPedido('')
+    setLinkNaoAchado(false)
+    if (typeof window !== 'undefined') {
+      const url = window.location.pathname + cardIdNaUrl(window.location.search, c ? c.id : null) + window.location.hash
+      window.history.replaceState(window.history.state, '', url)
+    }
+  }, [])
+  // Com que recorte o quadro na tela foi lido; nulo até a primeira resposta.
+  const [lido, setLido] = useState<{ comArquivados: boolean; ocultos: number } | null>(null)
+  useEffect(() => {
+    if (typeof window !== 'undefined') setLinkPedido(cardIdDaUrl(window.location.search))
+  }, [])
   // Equipe elegível a responsável de desenvolvimento: developer+.
   const [devs, setDevs] = useState<{ id: string; nome: string }[]>([])
   // Quem pode ser RESPONSÁVEL no filtro: suporte para cima. `devs` continua
@@ -124,11 +144,21 @@ export default function KanbanDevPage() {
             : c,
         )
         setCards(lista)
+        setLido({ comArquivados: verArquivados, ocultos: Number(r.aplicados_ocultos) || 0 })
       })
       .catch((e) => setErro(e.message))
       .finally(() => setCarregando(false))
   }, [verArquivados])
   useEffect(() => { carregar() }, [carregar])
+
+  // Link direto: abre o cartão pedido assim que o quadro carrega. Se ele pode
+  // estar entre os aplicados arquivados, busca com eles antes de desistir.
+  useEffect(() => {
+    const passo = passoDoLink(linkPedido, lido && { cards, ...lido })
+    if (passo.tipo === 'abrir') abrirDetalhe(passo.card)
+    else if (passo.tipo === 'buscar_arquivados') setVerArquivados(true)
+    else if (passo.tipo === 'nao_encontrado') { setLinkPedido(''); setLinkNaoAchado(true) }
+  }, [linkPedido, lido, cards, abrirDetalhe])
 
   const sincronizarGithub = useCallback(async () => {
     if (sincronizando) return
@@ -335,13 +365,13 @@ export default function KanbanDevPage() {
     }
     const anterior = card.status
     setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, status: para } : c)))
-    if (detalhe?.id === card.id) setDetalhe((d) => (d ? { ...d, status: para } : d))
+    if (detalhe?.id === card.id) setDetalheEstado((d) => (d ? { ...d, status: para } : d))
     try {
       await kanbanDevApi.mover(card.id, para)
       carregar()
     } catch (err) {
       setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, status: anterior } : c)))
-      if (detalhe?.id === card.id) setDetalhe((d) => (d ? { ...d, status: anterior } : d))
+      if (detalhe?.id === card.id) setDetalheEstado((d) => (d ? { ...d, status: anterior } : d))
       setAvisoDrag(err instanceof Error ? err.message : String(err))
     }
   }, [cards, carregar, detalhe?.id])
@@ -380,7 +410,7 @@ export default function KanbanDevPage() {
       : { product: produto }
     setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, ...patchLocal } : c)))
     if (detalhe?.id === card.id) {
-      setDetalhe((d) => (d ? { ...d, ...patchLocal } : d))
+      setDetalheEstado((d) => (d ? { ...d, ...patchLocal } : d))
     }
     try {
       await kanbanDevApi.definirProduto(card.id, produto)
@@ -390,7 +420,7 @@ export default function KanbanDevPage() {
         c.id === card.id ? { ...c, product: anterior.product, github_repo: anterior.github_repo } : c
       )))
       if (detalhe?.id === card.id) {
-        setDetalhe((d) => (d ? { ...d, product: anterior.product, github_repo: anterior.github_repo } : d))
+        setDetalheEstado((d) => (d ? { ...d, product: anterior.product, github_repo: anterior.github_repo } : d))
       }
       setAvisoDrag(err instanceof Error ? err.message : String(err))
     }
@@ -446,6 +476,12 @@ export default function KanbanDevPage() {
   return (
     <div className="flex flex-col overflow-hidden pt-14 lg:pt-0" style={{ height: '100dvh' }}>
       <main className="flex flex-1 min-h-0 flex-col overflow-hidden px-4">
+        {linkNaoAchado && (
+          <div role="alert" className="mt-4 flex shrink-0 items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+            <span>Cartão não encontrado ou sem acesso. O link pode ser de um cartão que não existe mais.</span>
+            <button onClick={() => abrirDetalhe(null)} className="rounded-md border px-2 py-1 text-muted-foreground hover:bg-muted">Fechar</button>
+          </div>
+        )}
         <DndContext sensors={sensores} onDragStart={aoComecarArrasto} onDragEnd={aoSoltar}>
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 py-5">
           <div>
@@ -560,7 +596,7 @@ export default function KanbanDevPage() {
                     <div className="flex-1 space-y-2 overflow-y-auto px-2 pb-2">
                       {mostrados.map((c) => (
                         <CartaoArrastavel key={c.id} card={c} habilitado={podeMover} alvoDeOrdem={manual && podeMover}>
-                          <CardDev card={c} podeMover={podeMover} onAbrir={setDetalhe}
+                          <CardDev card={c} podeMover={podeMover} onAbrir={abrirDetalhe}
                             projeto={c.projeto_id ? (projetoPorId[c.projeto_id] || null) : null}
                             onMover={(para) => { void executarMover(c, para) }}
                             onReestimar={podeMover ? setReestimando : undefined}
@@ -602,7 +638,7 @@ export default function KanbanDevPage() {
                         key={c.id}
                         card={c}
                         podeMover={false}
-                        onAbrir={setDetalhe}
+                        onAbrir={abrirDetalhe}
                         onMover={() => {}}
                         projeto={c.projeto_id ? (projetoPorId[c.projeto_id] || null) : null}
                       />
@@ -619,12 +655,12 @@ export default function KanbanDevPage() {
       {reestimando && (
         <DialogoReestimar card={reestimando}
           onFechar={() => setReestimando(null)}
-          onFeito={() => { setReestimando(null); setDetalhe(null); carregar() }} />
+          onFeito={() => { setReestimando(null); abrirDetalhe(null); carregar() }} />
       )}
       {detalhe && (
-        <PainelDetalhe card={detalhe} devs={devs} onFechar={() => setDetalhe(null)}
+        <PainelDetalhe card={detalhe} devs={devs} onFechar={() => abrirDetalhe(null)}
           onAtualizado={carregar}
-          onReestimar={podeMover ? () => { setReestimando(detalhe); setDetalhe(null) } : undefined} />
+          onReestimar={podeMover ? () => { setReestimando(detalhe); abrirDetalhe(null) } : undefined} />
       )}
       {criando && (
         <DialogoCriar onFechar={() => setCriando(false)}

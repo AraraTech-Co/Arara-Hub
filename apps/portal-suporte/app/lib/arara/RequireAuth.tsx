@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/arara/AuthProvider'
+import { loginComRetorno } from '@/lib/destino-interno'
 
 /** Client-side gate replacing server auth.require / middleware cookies. */
 export function RequireAuth({
@@ -14,18 +15,18 @@ export function RequireAuth({
 }) {
   const { ready, user, isStaff } = useAuth()
   const router = useRouter()
-  const pathname = usePathname()
 
   useEffect(() => {
     if (!ready) return
     if (!user) {
-      router.replace(`/auth/login?next=${encodeURIComponent(pathname)}`)
+      // O endereço inteiro: sem a busca, o link de um registro (`?id=`) se perdia no login.
+      router.replace(loginComRetorno(window.location))
       return
     }
     if (staffOnly && !isStaff) {
       router.replace('/dashboard')
     }
-  }, [ready, user, isStaff, staffOnly, router, pathname])
+  }, [ready, user, isStaff, staffOnly, router])
 
   if (!ready) {
     return (

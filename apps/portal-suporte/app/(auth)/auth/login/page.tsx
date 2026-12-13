@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/lib/arara/AuthProvider'
 import { destinoDaEntrada } from '@/lib/entrada-pelo-hub'
+import { destinoInterno } from '@/lib/destino-interno'
 
 // Map of URL error params to human-readable messages
 const LINK_ERRORS: Record<string, string> = {
@@ -45,7 +46,7 @@ function LoginForm() {
     if (authReady && authUser) {
       // Respeita o ?next= que o RequireAuth anexa ao mandar alguém para cá.
       const next = new URLSearchParams(window.location.search).get('next')
-      window.location.href = next && next.startsWith('/') ? next : (authStaff ? '/admin' : '/dashboard')
+      window.location.href = destinoInterno(next, authStaff ? '/admin/' : '/dashboard/')
     }
   }, [authReady, authUser, authStaff])
   const [showPw, setShowPw] = useState(false)
@@ -86,7 +87,8 @@ function LoginForm() {
         const { criarSessao } = await import('@/lib/arara/sessao')
         await criarSessao()
       }
-      window.location.href = staff ? '/admin' : '/dashboard'
+      const next = new URLSearchParams(window.location.search).get('next')
+      window.location.href = destinoInterno(next, staff ? '/admin/' : '/dashboard/')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Credenciais inválidas')
     } finally {
