@@ -3,6 +3,9 @@ import { api, type Cartao, dataBr, ErroApi, type Eu, type Filtros, type PapelNoC
 import { Acessos } from './Acessos'
 import { moverPedeEvidencia } from './lib/fechamento'
 import { aplicarSalvo } from './lib/quadro'
+import { colunasCartao, conferir, exigirEquipe, montarArquivo, recorteDoQuadro } from './lib/exportar'
+import { montarAba } from './lib/planilha'
+import { BaixarExcel } from './BaixarExcel'
 import { CartaoPainel } from './CartaoPainel'
 import { Lista } from './Lista'
 import { pedidoDaUrl } from './lib/lista'
@@ -218,6 +221,16 @@ function Quadro({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => void }
     carregar()
   }
 
+  async function preparar() {
+    setErro(null)
+    const f = { ...filtros, q: busca }
+    const r = await api.cartoes(f)
+    const linhas = conferir(r)
+    exigirEquipe(membros)
+    setDados(r)
+    return montarArquivo('kanban', montarAba('Kanban', colunasCartao(nomeDe), linhas), recorteDoQuadro(f, nomeDe), new Date())
+  }
+
   const colunas = filtros.arquivados ? null : STATUS
 
   return (
@@ -227,11 +240,14 @@ function Quadro({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => void }
             <h1>Kanban da gestão</h1>
             <p className="mudo">Decisões e atividades da gestão. Não altera tickets, negócios nem outros sistemas.</p>
           </div>
-          {editor && (
-            <button type="button" className="botao primario" onClick={() => abrir('novo')}>
-              + Novo cartão
-            </button>
-          )}
+          <div className="cabeca-acoes">
+            <BaixarExcel preparar={preparar} onFalha={tratar} desligado={!dados} />
+            {editor && (
+              <button type="button" className="botao primario" onClick={() => abrir('novo')}>
+                + Novo cartão
+              </button>
+            )}
+          </div>
         </div>
 
         <section className="filtros" aria-label="Filtros">

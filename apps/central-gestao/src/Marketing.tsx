@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, dataBr, ErroApi, hojeSP, instanteBr, type Membro, novaChave, type RegistroMkt, STATUS_MKT } from './lib/api'
+import { colunasMarketing, conferir, exigirEquipe, montarArquivo, recorteDoMarketing } from './lib/exportar'
+import { montarAba } from './lib/planilha'
+import { BaixarExcel } from './BaixarExcel'
 
 type Props = { membros: Membro[]; nomeDe: (id: string | null) => string; onSessaoPerdida: () => void; leitura?: boolean }
 
@@ -12,16 +15,20 @@ export function Marketing({ membros, nomeDe, onSessaoPerdida, leitura }: Props) 
   const [aberto, setAberto] = useState<RegistroMkt | 'novo' | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
 
+  const tratar = useCallback(
+    (e: unknown) => {
+      if (e instanceof ErroApi && (e.status === 401 || (e.status === 403 && e.codigo !== 'sem_permissao'))) return onSessaoPerdida()
+      setErro(e instanceof Error ? e.message : 'Falha ao carregar.')
+    },
+    [onSessaoPerdida],
+  )
   const carregar = useCallback(() => {
     setErro(null)
     api
       .marketing({ status, q })
       .then(setDados)
-      .catch((e) => {
-        if (e instanceof ErroApi && (e.status === 401 || (e.status === 403 && e.codigo !== 'sem_permissao'))) return onSessaoPerdida()
-        setErro(e instanceof Error ? e.message : 'Falha ao carregar.')
-      })
-  }, [status, q, onSessaoPerdida])
+      .catch(tratar)
+  }, [status, q, tratar])
 
   useEffect(carregar, [carregar])
   useEffect(() => {
@@ -34,6 +41,15 @@ export function Marketing({ membros, nomeDe, onSessaoPerdida, leitura }: Props) 
     return () => clearTimeout(t)
   }, [aviso])
 
+  async function preparar() {
+    setErro(null)
+    const r = await api.marketing({ status, q: busca })
+    const linhas = conferir(r)
+    exigirEquipe(membros)
+    setDados(r)
+    return montarArquivo('marketing', montarAba('Marketing', colunasMarketing(nomeDe), linhas), recorteDoMarketing(status, busca), new Date())
+  }
+
   const filtroAtivo = !!(status || q.trim())
 
   return (
@@ -43,7 +59,10 @@ export function Marketing({ membros, nomeDe, onSessaoPerdida, leitura }: Props) 
           <h1>Marketing</h1>
           <p className="mudo">Ações e atividades de marketing registradas na Central. Não há ligação com redes sociais, anúncios ou o CRM.</p>
         </div>
-        {!leitura && <button type="button" className="botao primario" onClick={() => setAberto('novo')}>+ Novo registro</button>}
+        <div className="cabeca-acoes">
+          <BaixarExcel preparar={preparar} onFalha={tratar} desligado={!dados} />
+          {!leitura && <button type="button" className="botao primario" onClick={() => setAberto('novo')}>+ Novo registro</button>}
+        </div>
       </div>
 
       <section className="filtros" aria-label="Filtros">

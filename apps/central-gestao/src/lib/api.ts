@@ -15,19 +15,7 @@ const JWT_KEY = 'arara_jwt'
 
 export const HUB_URL = 'https://hub.arara-tech.com'
 
-export const MARCOS = [
-  { id: 'adiado', nome: 'Adiado' },
-  { id: 'aplicado_no_cliente', nome: 'Aplicado no cliente' },
-  { id: 'aceito_pelo_cliente', nome: 'Aceito pelo cliente' },
-]
-
 export type ProximoPasso = { texto: string; responsavel_id: string | null; data: string | null }
-
-export const ORIGENS = [
-  { id: 'reuniao', nome: 'Reunião' },
-  { id: 'area', nome: 'Área' },
-  { id: 'outro', nome: 'Outro' },
-]
 
 export type Cartao = {
   id: string
