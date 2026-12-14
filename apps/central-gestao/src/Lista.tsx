@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type Cartao, ErroApi, instanteBr, type Membro, nomeMes, type RegistroMkt } from './lib/api'
 import { avisoDoEstado, avisoFaltou, avisoMudou, type ItemLista, juntar, linhaDe, type PedidoLista, type RespostaLista } from './lib/lista'
+import { abaDaLista, conferir, exigirEquipe, lerTudo, montarArquivo, recorteDaLista } from './lib/exportar'
+import { BaixarExcel } from './BaixarExcel'
 import { CartaoPainel } from './CartaoPainel'
 import { MktPainel } from './Marketing'
 
@@ -15,6 +17,15 @@ export function Lista({ pedido, membros, nomeDe, leitura, onResumo, onSessaoPerd
   const [cartao, setCartao] = useState<Cartao | null>(null)
   const [mkt, setMkt] = useState<RegistroMkt | null>(null)
 
+  const tratar = useCallback(
+    (e: unknown) => {
+      if (e instanceof ErroApi && (e.status === 401 || (e.status === 403 && e.codigo !== 'sem_permissao'))) return onSessaoPerdida()
+      // API de antes desta tela: a rota ainda não existe.
+      if (e instanceof ErroApi && e.status === 404) return setErro('Esta lista ainda não está disponível.')
+      setErro(e instanceof Error ? e.message : 'Falha ao carregar a lista.')
+    },
+    [onSessaoPerdida],
+  )
   const ler = useCallback(
     (offset: number) => {
       setCarregando(true)
@@ -27,17 +38,22 @@ export function Lista({ pedido, membros, nomeDe, leitura, onResumo, onSessaoPerd
           setDados(r)
           setItens((a) => (offset ? juntar(a, r.itens) : r.itens))
         })
-        .catch((e) => {
-          if (e instanceof ErroApi && (e.status === 401 || (e.status === 403 && e.codigo !== 'sem_permissao'))) return onSessaoPerdida()
-          // API de antes desta tela: a rota ainda não existe.
-          if (e instanceof ErroApi && e.status === 404) return setErro('Esta lista ainda não está disponível.')
-          setErro(e instanceof Error ? e.message : 'Falha ao carregar a lista.')
-        })
+        .catch(tratar)
         .finally(() => setCarregando(false))
     },
-    [pedido, onSessaoPerdida],
+    [pedido, tratar],
   )
   useEffect(() => ler(0), [ler])
+
+  async function preparar() {
+    setErro(null)
+    const r = await lerTudo((offset) => api.lista(pedido.indicador, pedido.mes, offset))
+    const linhas = conferir(r)
+    if (linhas.some((i) => i.tipo === 'cartao' || i.tipo === 'marketing')) exigirEquipe(membros)
+    setDados(r)
+    setItens(linhas)
+    return montarArquivo(pedido.indicador.replace(/[._]/g, '-'), abaDaLista(linhas, nomeDe), recorteDaLista(r), new Date())
+  }
 
   const naoVeio = dados && avisoDoEstado(dados)
   const mudou = dados && avisoMudou(pedido.antes, dados.total)
@@ -54,7 +70,10 @@ export function Lista({ pedido, membros, nomeDe, leitura, onResumo, onSessaoPerd
             {dados && dados.total !== null ? <>{dados.total} {dados.total === 1 ? 'registro' : 'registros'} · lido em {instanteBr(dados.lido_em)}</> : carregando ? 'Carregando…' : ''}
           </p>
         </div>
-        <button type="button" className="botao" onClick={() => ler(0)} disabled={carregando}>{carregando ? 'Atualizando…' : 'Atualizar'}</button>
+        <div className="cabeca-acoes">
+          {dados && !naoVeio && <BaixarExcel preparar={preparar} onFalha={tratar} desligado={carregando} />}
+          <button type="button" className="botao" onClick={() => ler(0)} disabled={carregando}>{carregando ? 'Atualizando…' : 'Atualizar'}</button>
+        </div>
       </div>
 
       {mudou && <p className="aviso" role="status">{mudou}</p>}

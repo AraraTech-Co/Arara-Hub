@@ -60,6 +60,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .cabeca { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .cabeca p { margin: 4px 0 0; font-size: 0.92rem; }
+.cabeca-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: 8px; }
+.baixar { display: grid; justify-items: end; gap: 4px; max-width: 340px; }
+.baixar-aviso { font-size: 0.85rem; text-align: right; }
 
 .botao { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--linha); background: var(--superficie); cursor: pointer; text-decoration: none; color: var(--tinta); font-weight: 600; }
 .botao:hover { background: var(--superficie-2); }
@@ -122,6 +125,9 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--acento);
   .duas { grid-template-columns: 1fr; }
   .filtros label:not(.check) { flex: 1 1 100%; }
   .cabeca .botao { width: 100%; justify-content: center; }
+  .cabeca-acoes, .baixar { width: 100%; max-width: none; }
+  .baixar { justify-items: stretch; }
+  .baixar-aviso { text-align: left; }
 }
 
 .abas { display: flex; gap: 4px; margin-right: auto; margin-left: 16px; }

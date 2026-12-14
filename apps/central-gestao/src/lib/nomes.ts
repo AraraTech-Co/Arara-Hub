@@ -15,6 +15,18 @@ export const STATUS_MKT: { id: StatusMkt; nome: string }[] = [
   { id: 'cancelado', nome: 'Cancelado' },
 ]
 
+export const ORIGENS = [
+  { id: 'reuniao', nome: 'Reunião' },
+  { id: 'area', nome: 'Área' },
+  { id: 'outro', nome: 'Outro' },
+]
+
+export const MARCOS = [
+  { id: 'adiado', nome: 'Adiado' },
+  { id: 'aplicado_no_cliente', nome: 'Aplicado no cliente' },
+  { id: 'aceito_pelo_cliente', nome: 'Aceito pelo cliente' },
+]
+
 /** Data AAAA-MM-DD → DD/MM/AAAA, sem passar por fuso. */
 export function dataBr(d: string | null): string {
   if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return ''
