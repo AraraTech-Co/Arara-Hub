@@ -36,23 +36,34 @@ export function compileController(controllerCode: string): Compiled {
   return async (ctx: HandlerCtx): Promise<HandlerResult> => {
     let status = 200
     let sent: unknown
+    const headers: Record<string, string> = {}
     const reply = {
       send(value: unknown) {
         sent = value
-        return { status, body: value }
+        return { status, body: value, headers }
       },
       status(code: number) {
         status = code
         return this
       },
+      header(nome: string, valor: string) {
+        headers[nome] = String(valor)
+        return this
+      },
+      redirect(destino: string, codigo = 302) {
+        status = codigo
+        headers.Location = String(destino)
+        sent = null
+        return { status, body: null, headers }
+      },
     }
 
     const result = await userHandler({ ...ctx, reply })
-    if (sent !== undefined) return { status, body: sent }
+    if (sent !== undefined) return { status, body: sent, headers }
     if (result && typeof result === 'object' && 'body' in (result as object)) {
       const r = result as { status?: number; body: unknown }
-      return { status: r.status || status, body: r.body }
+      return { status: r.status || status, body: r.body, headers }
     }
-    return { status, body: result == null ? null : result }
+    return { status, body: result == null ? null : result, headers }
   }
 }

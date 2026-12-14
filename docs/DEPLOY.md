@@ -25,13 +25,36 @@ Flags de produção na API: `DISABLE_HOSTING_RESTORE=1`, `DISABLE_APP_HOSTING=1`
 
 `ALLOW_DB_CONTROLLER_PUBLISH=1` com `NODE_ENV=production` impede o boot da API. Fora de produção, a flag em `1` libera `PUT /v1/apps/:slug/modules/:name/routes` só para ferramenta legada; o runtime não executa esse código.
 
+## Arquivos em disco
+
+Anexos de chamado (`Attachment.file_url`) e mídia do WhatsApp (`WhatsAppMessage.media_data`) ficam em disco, não no banco.
+
+| Item | Valor |
+|------|-------|
+| Pasta no servidor | `~/arara-platform-api/arquivos` (montada em `/data/arquivos`, dono `arara`) |
+| No banco | só `arquivo:<uuid>.<ext>` no próprio campo |
+| Leitura | a camada de modelos devolve URL assinada `https://api.arara-tech.com/v1/files/<chave>?exp=…&sig=…` |
+| Env | `ARQUIVOS_DIR`, `PUBLIC_API_URL` |
+| Backup | incluir `~/arara-platform-api/arquivos` junto do dump do banco |
+
+O `rsync --delete` do deploy exclui `/arquivos`. Apagar o registro não apaga o arquivo.
+
+Migrar o que ainda está em base64 no banco (simulação por padrão):
+
+```bash
+ssh Hostinger-Suporte 'docker exec arara-platform-prd node dist/src/cli/migrar-arquivos.js'
+ssh Hostinger-Suporte 'docker exec arara-platform-prd node dist/src/cli/migrar-arquivos.js --aplicar --modelo=portal-suporte-Attachment'
+```
+
+Depois de migrar, `VACUUM FULL model_records` devolve o espaço (trava a tabela enquanto roda).
+
 ## Rebuild / restart API
 
 ```bash
 # do monorepo local
 rsync -az --delete \
   --exclude node_modules --exclude dist --exclude coverage --exclude .git \
-  --exclude '*.log' --exclude data/hosting \
+  --exclude '*.log' --exclude data/hosting --exclude /arquivos \
   packages/api/ Hostinger-Suporte:~/arara-platform-api/
 
 ssh Hostinger-Suporte 'bash -s' <<'REMOTE'

@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { nomeDeModelReservado } from './reserved-models.js'
+import { CAMPOS_EM_DISCO, dadosParaGravar, dadosParaLer } from './arquivos-em-disco.js'
 
 type JsonSchemaLike = {
   type?: string
@@ -54,6 +55,17 @@ export type ModelApi = {
   create: (data: Record<string, unknown>) => Promise<unknown>
   update: (id: string, data: Record<string, unknown>) => Promise<unknown>
   delete: (id: string) => Promise<{ ok: true }>
+}
+
+export function comArquivosEmDisco(api: ModelApi, campos: readonly string[] | undefined): ModelApi {
+  if (!campos || campos.length === 0) return api
+  return {
+    findMany: async (filter) => (await api.findMany(filter)).map((r) => dadosParaLer(r, campos)),
+    findById: async (id) => dadosParaLer(await api.findById(id), campos),
+    create: async (data) => dadosParaLer(await api.create(await dadosParaGravar(data, campos)), campos),
+    update: async (id, data) => dadosParaLer(await api.update(id, await dadosParaGravar(data, campos)), campos),
+    delete: (id) => api.delete(id),
+  }
 }
 
 /** App-scoped storage name: `{appSlug}-{ShortName}` e.g. portal-suporte-Ticket.
@@ -328,11 +340,13 @@ export async function buildModelsApi(
       },
     }
 
+    const exposta = comArquivosEmDisco(api, CAMPOS_EM_DISCO[modelName])
+
     // Controllers use short name; catalog/admin uses full name
-    apis[fullName] = api
-    apis[short] = api
+    apis[fullName] = exposta
+    apis[short] = exposta
     if (modelName !== fullName && modelName !== short) {
-      apis[modelName] = api
+      apis[modelName] = exposta
     }
   }
 

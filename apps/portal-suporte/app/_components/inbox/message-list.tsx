@@ -264,8 +264,13 @@ function blobDe(dataUri: string): { url: string; ext: string } | null {
   return { url: URL.createObjectURL(new Blob([buf], { type: mime })), ext }
 }
 
+function paraDownload(url: string, nome: string): string {
+  if (!url.includes('/v1/files/')) return url
+  return `${url}&dl=1&n=${encodeURIComponent(nome)}`
+}
+
 function baixar(url: string, nome: string) {
-  const b = url.startsWith('data:') ? blobDe(url) : { url, ext: 'bin' }
+  const b = url.startsWith('data:') ? blobDe(url) : { url: paraDownload(url, nome), ext: 'bin' }
   if (!b) return
   const a = document.createElement('a')
   a.href = b.url

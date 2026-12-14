@@ -45,7 +45,7 @@ jobs:
           RSYNC_SSH="ssh -F ${SSH_CONFIG}"
           rsync -az --delete \
             --exclude node_modules --exclude dist --exclude coverage --exclude .git \
-            --exclude '*.log' --exclude data/hosting \
+            --exclude '*.log' --exclude data/hosting --exclude /arquivos \
             -e "$RSYNC_SSH" \
             packages/api/ "deploy-target:${REMOTE_DIR}/"
           scp -F "$SSH_CONFIG" deploy/api.compose.yml "deploy-target:${REMOTE_DIR}/api.compose.yml"
@@ -119,6 +119,8 @@ jobs:
           ensure_env ALLOW_DB_CONTROLLER_PUBLISH 0
           ensure_env SANDBOX_FETCH_ALLOWLIST_BY_APP "\$DEFAULT_FETCH_BY_APP"
           ensure_env SANDBOX_FETCH_TIMEOUT_MS 15000
+          ensure_env ARQUIVOS_DIR /data/arquivos
+          ensure_env PUBLIC_API_URL https://api.arara-tech.com
 
           if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*api\.anthropic\.com' "\$ENV_FILE" \\
             && ! grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*openrouter\.ai' "\$ENV_FILE"; then
@@ -205,12 +207,22 @@ jobs:
             exit 1
           fi
 
+          # Anexos e midia do WhatsApp ficam em disco, fora da imagem e do banco.
+          ARQUIVOS_HOST="\$DIR/arquivos"
+          install -d "\$ARQUIVOS_HOST"
+          docker run --rm --user root --entrypoint chown \\
+            -v "\$ARQUIVOS_HOST:/data/arquivos" "\$IMAGE" -R arara:arara /data/arquivos
+          # Antes de remover o container antigo: a pasta tem que aceitar escrita do usuario da API.
+          docker run --rm --entrypoint touch \\
+            -v "\$ARQUIVOS_HOST:/data/arquivos" "\$IMAGE" /data/arquivos/.escrita-ok
+
           docker rm -f arara-platform-prd
           docker run -d \\
             --name arara-platform-prd \\
             --restart unless-stopped \\
             --network arara_net \\
             -p 127.0.0.1:4100:4100 \\
+            -v "\$ARQUIVOS_HOST:/data/arquivos" \\
             --env-file "\$ENV_FILE" \\
             "\$IMAGE"
 

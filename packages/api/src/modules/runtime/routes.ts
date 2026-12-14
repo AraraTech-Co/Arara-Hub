@@ -143,7 +143,8 @@ export const runtimeRoutes: FastifyPluginAsync = async (app) => {
     try {
       const result = await matched.route.handler(ctx)
       if (result && typeof result === 'object' && 'body' in (result as object)) {
-        const r = result as { status?: number; body: unknown }
+        const r = result as { status?: number; body: unknown; headers?: Record<string, string> }
+        for (const [nome, valor] of Object.entries(r.headers ?? {})) reply.header(nome, valor)
         return reply.status(r.status || 200).send(r.body)
       }
       return reply.status(200).send(result == null ? null : result)

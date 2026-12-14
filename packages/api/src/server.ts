@@ -14,6 +14,7 @@ import { appSecretRoutes } from './modules/app-secrets/routes.js'
 import { moduleRoutes } from './modules/modules/routes.js'
 import { modelRoutes } from './modules/models/routes.js'
 import { runtimeRoutes } from './modules/runtime/routes.js'
+import { arquivosRoutes } from './modules/arquivos/routes.js'
 import { docsRoutes } from './modules/docs/routes.js'
 import { hostingProxyRoutes, hostingRoutes, hostingDesligado } from './modules/hosting/routes.js'
 import { notificationRoutes } from './modules/notifications/routes.js'
@@ -99,6 +100,7 @@ async function main() {
   await app.register(moduleRoutes, { prefix: '/v1/apps' })
   await app.register(modelRoutes, { prefix: '/v1/apps' })
   await app.register(hostingRoutes, { prefix: '/v1/apps' })
+  await app.register(arquivosRoutes, { prefix: '/v1/files' })
   await app.register(runtimeRoutes, { prefix: '/v1/r' })
   await app.register(hostingProxyRoutes, { prefix: '/h' })
 

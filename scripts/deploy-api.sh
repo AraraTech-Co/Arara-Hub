@@ -13,7 +13,7 @@ DEFAULT_FETCH_BY_APP='portal-suporte:www.avisaapi.com.br,portal-suporte:openrout
 echo "==> rsync packages/api → ${REMOTE_HOST}:${REMOTE_DIR}"
 rsync -az --delete \
   --exclude node_modules --exclude dist --exclude coverage --exclude .git \
-  --exclude '*.log' --exclude data/hosting \
+  --exclude '*.log' --exclude data/hosting --exclude /arquivos \
   "${ROOT}/packages/api/" "${REMOTE_HOST}:${REMOTE_DIR}/"
 
 # Ship compose next to build context for optional docker compose usage
@@ -50,6 +50,8 @@ ensure_env DISABLE_APP_HOSTING 1
 ensure_env ALLOW_DB_CONTROLLER_PUBLISH 0
 ensure_env SANDBOX_FETCH_ALLOWLIST_BY_APP "${DEFAULT_FETCH_BY_APP}"
 ensure_env SANDBOX_FETCH_TIMEOUT_MS 15000
+ensure_env ARQUIVOS_DIR /data/arquivos
+ensure_env PUBLIC_API_URL https://api.arara-tech.com
 
 # Anthropic → OpenRouter (portal-suporte IA); keep other slug:host entries.
 if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=.*api\.anthropic\.com' "${ENV_FILE}" \
@@ -77,12 +79,20 @@ if grep -q '^SANDBOX_FETCH_ALLOWLIST_BY_APP=' "${ENV_FILE}" \
   sed -i "s|^SANDBOX_FETCH_ALLOWLIST_BY_APP=\\(.*\\)|SANDBOX_FETCH_ALLOWLIST_BY_APP=portal-horas:api.arara-tech.com,\\1|" "${ENV_FILE}"
 fi
 
+ARQUIVOS_HOST="$(pwd)/arquivos"
+install -d "${ARQUIVOS_HOST}"
+docker run --rm --user root --entrypoint chown \
+  -v "${ARQUIVOS_HOST}:/data/arquivos" "${IMAGE}" -R arara:arara /data/arquivos
+docker run --rm --entrypoint touch \
+  -v "${ARQUIVOS_HOST}:/data/arquivos" "${IMAGE}" /data/arquivos/.escrita-ok
+
 docker rm -f arara-platform-prd
 docker run -d \
   --name arara-platform-prd \
   --restart unless-stopped \
   --network arara_net \
   -p 127.0.0.1:4100:4100 \
+  -v "${ARQUIVOS_HOST}:/data/arquivos" \
   --env-file "${ENV_FILE}" \
   "${IMAGE}"
 

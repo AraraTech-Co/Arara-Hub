@@ -74,10 +74,12 @@ export type HandlerCtx = {
   reply: {
     status: (code: number) => { send: (value: unknown) => { status: number; body: unknown } }
     send: (value: unknown) => { status: number; body: unknown }
+    header?: (nome: string, valor: string) => unknown
+    redirect?: (destino: string, codigo?: number) => unknown
   }
 }
 
-export type HandlerResult = { status: number; body: unknown }
+export type HandlerResult = { status: number; body: unknown; headers?: Record<string, string> }
 
 export type AppRouteHandler = (ctx: HandlerCtx) => Promise<HandlerResult | unknown>
 

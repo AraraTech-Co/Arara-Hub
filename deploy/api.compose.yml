@@ -36,6 +36,10 @@ services:
       # Defaults only apply when the key is absent from prd.env (compose merge).
       SANDBOX_FETCH_ALLOWLIST_BY_APP: ${SANDBOX_FETCH_ALLOWLIST_BY_APP:-portal-suporte:www.avisaapi.com.br,portal-suporte:mmg.whatsapp.net,portal-suporte:openrouter.ai,portal-suporte:api.github.com,portal-horas:api.arara-tech.com,central-gestao:api.arara-tech.com}
       SANDBOX_FETCH_TIMEOUT_MS: ${SANDBOX_FETCH_TIMEOUT_MS:-15000}
+      ARQUIVOS_DIR: /data/arquivos
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-https://api.arara-tech.com}
+    volumes:
+      - ${ARQUIVOS_HOST_DIR:-./arquivos}:/data/arquivos
     healthcheck:
       test:
         [
