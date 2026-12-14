@@ -22,14 +22,15 @@ test('resumo: formato, ordem das áreas e áreas sem fonte sem número', async (
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys(r.body).sort(), ['areas', 'gerado_em', 'periodo', 'timezone']);
   assert.equal(r.body.timezone, 'America/Sao_Paulo');
-  assert.deepEqual(r.body.areas.map((a) => a.area_key), ['tickets', 'marketing', 'vendas', 'horas', 'kanban']);
-  assert.deepEqual(r.body.areas.slice(0, 4).map((a) => [a.state, a.reason_code]), [
+  assert.deepEqual(r.body.areas.map((a) => a.area_key), ['tickets', 'dev', 'marketing', 'vendas', 'horas', 'kanban']);
+  assert.deepEqual(r.body.areas.slice(0, 5).map((a) => [a.state, a.reason_code]), [
+    ['sem_configuracao', 'fonte_nao_configurada'],
     ['sem_configuracao', 'fonte_nao_configurada'],
     ['sem_configuracao', 'base_nao_cadastrada'],
     ['sem_configuracao', 'fonte_nao_configurada'],
     ['sem_configuracao', 'fonte_nao_configurada'],
   ]);
-  for (const a of r.body.areas.slice(0, 4)) {
+  for (const a of r.body.areas.slice(0, 5)) {
     assert.ok(a.indicadores.every((i) => i.value === null), a.area_key + ': sem fonte, sem número');
   }
   const k = kanban(r);
@@ -39,7 +40,7 @@ test('resumo: formato, ordem das áreas e áreas sem fonte sem número', async (
   ]);
   assert.deepEqual(Object.keys(k.indicadores[0]).sort(), [
     'detail', 'fetched_at', 'label', 'last_success_at', 'metric_key', 'period_end', 'period_start', 'reason_code', 'snapshot_at',
-    'source_key', 'source_label', 'state', 'timezone', 'tipo', 'unit', 'universe', 'value',
+    'source_key', 'source_label', 'state', 'tem_lista', 'timezone', 'tipo', 'unit', 'universe', 'value',
   ]);
   const agora = k.indicadores[0];
   assert.equal(agora.tipo, 'agora');
@@ -116,7 +117,7 @@ test('resumo: leitura falhou → Kanban em erro sem número, demais áreas prese
   assert.equal(k.state, 'erro');
   assert.equal(k.reason_code, 'falha_leitura');
   assert.ok(k.indicadores.every((i) => i.value === null && i.state === 'erro' && i.last_success_at === null));
-  assert.equal(r.body.areas.length, 5);
+  assert.equal(r.body.areas.length, 6);
 });
 
 test('resumo: model Cartao ausente → Kanban em erro, não 500', async () => {

@@ -2,8 +2,12 @@
  * Cliente da Central de Gestão. Entrada só pelo Hub (SSO); chama a própria API
  * só com o JWT da pessoa — nunca com chave de app.
  */
+import type { RespostaLista } from './lista'
+import type { Status, StatusMkt } from './nomes'
 import type { RespostaOrigens } from './origens'
 import type { Vinculo } from './vinculos'
+
+export * from './nomes'
 
 const API = (import.meta.env.VITE_ARARA_API_URL ?? '').replace(/\/$/, '')
 const SLUG = import.meta.env.VITE_ARARA_APP_SLUG || 'central-gestao'
@@ -11,13 +15,6 @@ const JWT_KEY = 'arara_jwt'
 
 export const HUB_URL = 'https://hub.arara-tech.com'
 
-export type Status = 'para_decidir' | 'em_andamento' | 'aguardando' | 'concluido'
-export const STATUS: { id: Status; nome: string }[] = [
-  { id: 'para_decidir', nome: 'Para decidir' },
-  { id: 'em_andamento', nome: 'Em andamento' },
-  { id: 'aguardando', nome: 'Aguardando' },
-  { id: 'concluido', nome: 'Concluído' },
-]
 export const MARCOS = [
   { id: 'adiado', nome: 'Adiado' },
   { id: 'aplicado_no_cliente', nome: 'Aplicado no cliente' },
@@ -164,17 +161,12 @@ export type Indicador = {
   reason_code: string | null
   /** Complemento curto do card (ex.: "3 analistas" na média). */
   detail?: string | null
+  /** O número abre a lista dos registros que o formam. */
+  tem_lista?: boolean
 }
 export type Area = { area_key: string; label: string; state: string; reason_code: string | null; indicadores: Indicador[] }
 export type Resumo = { gerado_em: string; timezone: string; periodo: { inicio: string; fim: string; mes: string }; areas: Area[] }
 
-export type StatusMkt = 'planejado' | 'em_andamento' | 'concluido' | 'cancelado'
-export const STATUS_MKT: { id: StatusMkt; nome: string }[] = [
-  { id: 'planejado', nome: 'Planejado' },
-  { id: 'em_andamento', nome: 'Em andamento' },
-  { id: 'concluido', nome: 'Concluído' },
-  { id: 'cancelado', nome: 'Cancelado' },
-]
 export type RegistroMkt = {
   id: string
   titulo: string
@@ -215,6 +207,8 @@ export const api = {
   editarMkt: (id: string, dados: Record<string, unknown>) =>
     chamar<{ registro: RegistroMkt }>(`/marketing/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(dados) }),
   resumo: (mes?: string) => chamar<Resumo>(`/resumo${mes ? `?mes=${encodeURIComponent(mes)}` : ''}`),
+  lista: (indicador: string, mes: string, offset: number) =>
+    chamar<RespostaLista>(`/lista?${new URLSearchParams({ indicador, ...(mes ? { mes } : {}), offset: String(offset) })}`),
   membros: () => chamar<Membro[]>('/membros'),
   acessos: () => chamar<{ itens: Acesso[]; incompleto?: boolean }>('/acessos'),
   mudarPapel: (id: string, papel: Papel, papel_atual: Papel) =>
@@ -288,18 +282,6 @@ export async function consumirSsoDoHub(): Promise<void> {
       /* noop */
     }
   }
-}
-
-/** Data AAAA-MM-DD → DD/MM/AAAA, sem passar por fuso. */
-export function dataBr(d: string | null): string {
-  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return ''
-  return `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`
-}
-
-export function instanteBr(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })
 }
 
 /** Hoje no fuso de São Paulo, AAAA-MM-DD. */

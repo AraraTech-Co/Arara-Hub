@@ -136,9 +136,11 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--acento);
 .estado { margin: 0; color: var(--mudo); font-size: 0.92rem; }
 .estado-erro { color: var(--perigo); font-weight: 600; }
 .indicadores { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-.indicador-botao { all: unset; box-sizing: border-box; width: 100%; display: grid; gap: 2px; padding: 10px; border-radius: 8px; background: var(--superficie-2); cursor: pointer; }
-.indicador-botao:hover { outline: 1px solid var(--linha); }
-.indicador-botao:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+.indicador { display: grid; }
+.indicador-caixa { box-sizing: border-box; width: 100%; display: grid; gap: 2px; align-content: start; padding: 10px; border-radius: 8px; background: var(--superficie-2); color: inherit; text-decoration: none; }
+.indicador-link:hover { outline: 1px solid var(--acento); }
+.indicador-abrir { font-size: 0.78rem; color: var(--acento); text-decoration: underline; }
+.indicador-link:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 .indicador-valor { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .indicador-nome { font-size: 0.88rem; }
 .selo { display: inline-block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 1px 6px; border-radius: 4px; }
@@ -165,7 +167,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--acento);
 .selo-mkt-cancelado { background: transparent; color: var(--mudo); border: 1px dashed var(--linha); text-decoration: line-through; }
 .indicador-motivo { font-size: 0.78rem; color: var(--mudo); }
 .indicador-detalhe { font-size: 0.78rem; color: var(--mudo); }
-.area-tickets, .area-vendas, .area-horas { grid-column: 1 / -1; }
+.area-tickets, .area-dev, .area-vendas, .area-horas { grid-column: 1 / -1; }
 .area-vendas .indicadores, .area-tickets .indicadores { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 900px) {
   .area-vendas .indicadores, .area-tickets .indicadores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -199,3 +201,11 @@ table.acessos th, table.acessos td { text-align: left; padding: 8px; border-bott
 .formulario .vinculo-antigo, .formulario .grupo .vazio { margin: 8px 0; }
 .formulario .grupo > .botao { margin-top: 8px; }
 .formulario .vinculo-principal input { width: auto; }
+
+/* Lista por trás de um número */
+a.mkt-item { color: inherit; }
+div.mkt-item { cursor: default; }
+div.mkt-item:hover { border-color: var(--linha); }
+.lista-codigo { margin-right: 8px; color: var(--mudo); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lista-mais { margin: 12px 0; }
+.lista-nota { margin-top: 12px; }

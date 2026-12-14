@@ -116,7 +116,7 @@ const doReg = (r: RegistroMkt): Form => ({
   data_referencia: r.data_referencia ?? '',
 })
 
-function MktPainel({ registro, membros, onFechar, onSalvo, leitura }: { registro: RegistroMkt | null; membros: Membro[]; onFechar: () => void; onSalvo: () => void; leitura?: boolean }) {
+export function MktPainel({ registro, membros, onFechar, onSalvo, leitura }: { registro: RegistroMkt | null; membros: Membro[]; onFechar: () => void; onSalvo: () => void; leitura?: boolean }) {
   const [base, setBase] = useState(registro)
   const [form, setForm] = useState<Form>(registro ? doReg(registro) : { titulo: '', descricao: '', status: 'planejado', responsavel_id: '', data_referencia: hojeSP() })
   const [salvando, setSalvando] = useState(false)

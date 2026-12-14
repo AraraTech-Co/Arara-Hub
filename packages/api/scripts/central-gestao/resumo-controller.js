@@ -9,29 +9,23 @@ async function _rota(ctx) {
   var q = ctx.query || {};
   var hoje = _hojeSP();
 
-  var mes = hoje.slice(0, 7);
-  if (q.mes !== undefined && q.mes !== '') {
-    if (typeof q.mes !== 'string' || !/^\d{4}-\d{2}$/.test(q.mes)) {
-      return _erro(ctx, 400, 'filtro_invalido', 'Período deve ser AAAA-MM.');
-    }
-    var am = Number(q.mes.slice(0, 4));
-    var mm = Number(q.mes.slice(5, 7));
-    if (am < 2000 || am > 2100 || mm < 1 || mm > 12) return _erro(ctx, 400, 'filtro_invalido', 'Período inválido.');
-    mes = q.mes;
-  }
-  var ano = Number(mes.slice(0, 4));
-  var m = Number(mes.slice(5, 7));
-  var inicio = mes + '-01';
-  var fim = (m === 12 ? ano + 1 + '-01' : ano + '-' + (m + 1 < 10 ? '0' : '') + (m + 1)) + '-01';
+  var per = _periodo(q.mes, hoje);
+  if (per.erro) return _erro(ctx, 400, 'filtro_invalido', per.erro);
+  var mes = per.mes;
+  var inicio = per.inicio;
+  var fim = per.fim;
 
   // Envelope de um indicador. `valor` só é publicado quando o estado é ok.
   function ind(o, agora) {
+    var d = LISTAVEIS[o.key];
+    if (d) o = Object.assign({}, d, o);
     var per = o.tipo === 'periodo';
     var ok = o.state === 'ok';
     return {
       metric_key: o.key,
       label: o.label,
       unit: o.unit,
+      tem_lista: !!d && ok && o.semLista !== true,
       value: ok && typeof o.valor === 'number' ? o.valor : null,
       tipo: o.tipo,
       source_key: o.source_key,
@@ -67,33 +61,52 @@ async function _rota(ctx) {
   var rt = resultados[0];
   var tEstado = rt.corpo ? 'ok' : estadoDe(rt.motivo);
   var tc = rt.corpo || {};
+  // O Portal só manda o Kanban Dev (e só abre as listas) para suporte ou acima.
+  var dv = tc.dev && typeof tc.dev === 'object' ? tc.dev : null;
   var tFonte = { source_key: 'portal-suporte.tickets', source_label: 'Portal de Suporte' };
   function tInd(o) {
     o.source_key = tFonte.source_key;
     o.source_label = tFonte.source_label;
-    o.unit = 'tickets';
+    o.semLista = !dv;
     if (o.state === undefined) {
       o.state = tEstado;
       o.reason = rt.motivo;
     }
     return ind(o, agoraFontes);
   }
-  var UNIV_T = 'Quadro suporte, sem arquivados';
   var areaTickets = {
     area_key: 'tickets',
     label: 'Tickets de Suporte',
     state: tEstado,
     reason_code: rt.corpo ? null : rt.motivo,
     indicadores: [
-      tInd({ key: 'tickets.ativos', label: 'Ativos agora', tipo: 'agora', valor: tc.ativos,
-        universo: UNIV_T + '; status novos chamados, triagem, em atendimento, em teste, aguardando cliente, pendência suporte e pendência dev' }),
-      tInd({ key: 'tickets.sem_responsavel', label: 'Ativos sem responsável', tipo: 'agora', valor: tc.sem_responsavel,
-        universo: 'Dentro de "Ativos agora", os que não têm responsável' }),
-      tInd({ key: 'tickets.criados_periodo', label: 'Criados no período', tipo: 'periodo', valor: tc.criados_no_mes,
-        universo: UNIV_T + '; data de criação (fuso de São Paulo) no período, qualquer status' }),
-      tInd({ key: 'tickets.resolvidos_periodo', label: 'Resolvidos no período', tipo: 'periodo',
+      tInd({ key: 'tickets.ativos', valor: tc.ativos }),
+      tInd({ key: 'tickets.sem_responsavel', valor: tc.sem_responsavel }),
+      tInd({ key: 'tickets.criados_periodo', valor: tc.criados_no_mes }),
+      tInd({ key: 'tickets.resolvidos_periodo', label: 'Resolvidos no período', tipo: 'periodo', unit: 'tickets',
         state: 'definicao_pendente', reason: 'resolucao_sem_data_confiavel',
         universo: 'A data de resolução não é gravada em todas as mudanças de status do Suporte' }),
+    ],
+  };
+
+  // ── Kanban Dev ── (mesma leitura dos chamados)
+  var dMotivo = !rt.corpo ? rt.motivo : dv ? null : 'sem_permissao';
+  var dEstado = dMotivo ? estadoDe(dMotivo) : 'ok';
+  function dInd(key, valor, detalhe) {
+    return ind({ key: key, valor: valor, detalhe: detalhe, state: dEstado, reason: dMotivo,
+      source_key: 'portal-suporte.kanban-dev', source_label: tFonte.source_label }, agoraFontes);
+  }
+  var semPrevisao = dv ? dv.sem_previsao : 0;
+  var areaDev = {
+    area_key: 'dev',
+    label: 'Kanban Dev',
+    state: dEstado,
+    reason_code: dMotivo,
+    indicadores: [
+      dInd('dev.ativos', dv && dv.ativos),
+      dInd('dev.sem_responsavel', dv && dv.sem_responsavel),
+      dInd('dev.previsao_vencida', dv && dv.previsao_vencida,
+        semPrevisao > 0 ? semPrevisao + ' sem data de previsão' : undefined),
     ],
   };
 
@@ -203,18 +216,8 @@ async function _rota(ctx) {
       } else {
         mv = { criados: 0, abertos: 0 };
         for (var x = 0; x < rm.itens.length; x++) {
-          var reg = rm.itens[x];
-          if (typeof reg.titulo !== 'string') continue;
-          if (reg.status === 'planejado' || reg.status === 'em_andamento') mv.abertos += 1;
-          // Mês a que o registro se refere; registro antigo sem a data usa o dia da criação (SP).
-          var diaR = null;
-          if (typeof reg.data_referencia === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(reg.data_referencia)) {
-            diaR = reg.data_referencia;
-          } else {
-            var dc = new Date(reg.criado_em);
-            if (!isNaN(dc.getTime())) diaR = _dataSP(dc);
-          }
-          if (diaR && diaR >= inicio && diaR < fim) mv.criados += 1;
+          if (_mktNoIndicador(rm.itens[x], 'marketing.nao_concluidos', per)) mv.abertos += 1;
+          if (_mktNoIndicador(rm.itens[x], 'marketing.criados_periodo', per)) mv.criados += 1;
         }
       }
     } catch (e) {
@@ -222,28 +225,21 @@ async function _rota(ctx) {
       mMotivo = 'falha_leitura';
       mv = null;
     }
-    var mFonte = { source_key: 'central-gestao.marketing', source_label: 'Marketing (base da Central)', unit: 'registros' };
+    var mInd = function (key, valor) {
+      return ind({ key: key, valor: valor, state: mEstado, reason: mMotivo,
+        source_key: 'central-gestao.marketing', source_label: 'Marketing (base da Central)' }, agora);
+    };
     areaMkt = {
       area_key: 'marketing', label: 'Marketing', state: mEstado, reason_code: mMotivo,
       indicadores: [
-        ind({ key: 'marketing.criados_periodo', label: 'Registros de referência no período', tipo: 'periodo', unit: mFonte.unit,
-          source_key: mFonte.source_key, source_label: mFonte.source_label, state: mEstado, reason: mMotivo, valor: mv && mv.criados,
-          universo: 'Registros de marketing da Central com data de referência no período, em qualquer status; sem data de referência, vale o dia da criação (fuso de São Paulo)' }, agora),
-        ind({ key: 'marketing.nao_concluidos', label: 'Não concluídos', tipo: 'agora', unit: mFonte.unit,
-          source_key: mFonte.source_key, source_label: mFonte.source_label, state: mEstado, reason: mMotivo, valor: mv && mv.abertos,
-          universo: 'Registros de marketing da Central com status Planejado ou Em andamento' }, agora),
+        mInd('marketing.criados_periodo', mv && mv.criados),
+        mInd('marketing.nao_concluidos', mv && mv.abertos),
       ],
     };
   }
 
   // ── Kanban da gestão ──
-  var defs = [
-    { key: 'kanban.para_decidir', label: 'Para decidir', tipo: 'agora', universo: 'Cartões não arquivados com status Para decidir' },
-    { key: 'kanban.em_andamento', label: 'Em andamento', tipo: 'agora', universo: 'Cartões não arquivados com status Em andamento' },
-    { key: 'kanban.aguardando', label: 'Aguardando', tipo: 'agora', universo: 'Cartões não arquivados com status Aguardando' },
-    { key: 'kanban.concluidos_periodo', label: 'Concluídos no período', tipo: 'periodo', universo: 'Cartões não arquivados concluídos com data de conclusão (fuso de São Paulo) no período' },
-    { key: 'kanban.vencidos', label: 'Vencidos não concluídos', tipo: 'agora', universo: 'Cartões não arquivados com prazo anterior a hoje e status diferente de Concluído' },
-  ];
+  var defs = ['kanban.para_decidir', 'kanban.em_andamento', 'kanban.aguardando', 'kanban.concluidos_periodo', 'kanban.vencidos'];
   var valores = null;
   var estado = 'ok';
   var motivo = null;
@@ -254,21 +250,10 @@ async function _rota(ctx) {
       estado = 'erro';
       motivo = 'leitura_incompleta';
     } else {
-      valores = { 'kanban.para_decidir': 0, 'kanban.em_andamento': 0, 'kanban.aguardando': 0, 'kanban.concluidos_periodo': 0, 'kanban.vencidos': 0 };
-      for (var i = 0; i < r.itens.length; i++) {
-        var c = r.itens[i];
-        if (c.arquivado === true) continue;
-        if (c.status === 'para_decidir') valores['kanban.para_decidir'] += 1;
-        else if (c.status === 'em_andamento') valores['kanban.em_andamento'] += 1;
-        else if (c.status === 'aguardando') valores['kanban.aguardando'] += 1;
-        if (_vencido(c, hoje)) valores['kanban.vencidos'] += 1;
-        if (c.status === 'concluido' && c.concluido_em) {
-          var dt = new Date(c.concluido_em);
-          if (!isNaN(dt.getTime())) {
-            var dia = _dataSP(dt);
-            if (dia >= inicio && dia < fim) valores['kanban.concluidos_periodo'] += 1;
-          }
-        }
+      valores = {};
+      for (var k = 0; k < defs.length; k++) {
+        valores[defs[k]] = 0;
+        for (var i = 0; i < r.itens.length; i++) if (_cartaoNoIndicador(r.itens[i], defs[k], per, hoje)) valores[defs[k]] += 1;
       }
     }
   } catch (e) {
@@ -278,10 +263,8 @@ async function _rota(ctx) {
   }
   var indicadores = [];
   for (var j = 0; j < defs.length; j++) {
-    var d = defs[j];
-    indicadores.push(ind({ key: d.key, label: d.label, tipo: d.tipo, unit: 'cartões', universo: d.universo,
-      source_key: 'central-gestao.kanban', source_label: 'Kanban da gestão', state: estado, reason: motivo,
-      valor: valores ? valores[d.key] : null }, agora));
+    indicadores.push(ind({ key: defs[j], source_key: 'central-gestao.kanban', source_label: 'Kanban da gestão', state: estado, reason: motivo,
+      valor: valores ? valores[defs[j]] : null }, agora));
   }
 
   return ctx.reply.status(200).send({
@@ -290,6 +273,7 @@ async function _rota(ctx) {
     periodo: { inicio: inicio, fim: fim, mes: mes },
     areas: [
       areaTickets,
+      areaDev,
       areaMkt,
       areaVendas,
       areaHoras,

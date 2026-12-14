@@ -68,7 +68,7 @@ test('Suporte: chave sem pessoa → 401; sem Profile → 403; mês inválido →
   assert.equal((await h(ctxBase({ id: 'u1', roles: [] }, { mes: '2026-13' }, models))).status, 400);
   const ok = await h(ctxBase({ id: 'u1', roles: [] }, { mes: '2026-11' }, models));
   assert.equal(ok.status, 200);
-  assert.deepEqual(ok.body, { mes: '2026-11', complete: true, ativos: 0, sem_responsavel: 0, criados_no_mes: 0 });
+  assert.deepEqual(ok.body, { mes: '2026-11', complete: true, ativos: 0, sem_responsavel: 0, criados_no_mes: 0, dev: null });
   assert.equal(Ticket.gravacoes() + Profile.gravacoes(), 0);
 });
 
