@@ -57,6 +57,8 @@ test('botão: "Abrir origem"; Kanban Dev diz "Buscar" e abre o quadro', () => {
   assert.equal(abrir({ tipo: 'externo', url: 'javascript:alert(1)' }), null);
   assert.deepEqual(abrir(S[1]), { href: URL_KANBAN_DEV, texto: 'Buscar no Kanban Dev' });
   assert.deepEqual(abrir({ tipo: 'dev', url: 'https://x.test/q' }), { href: 'https://x.test/q', texto: 'Buscar no Kanban Dev' });
+  const direto = 'https://suporte.arara-tech.com/admin/kanban-dev/?cardId=c1';
+  assert.deepEqual(abrir({ tipo: 'dev', url: direto }), { href: direto, texto: 'Abrir origem' });
 });
 
 test('histórico legível', () => {
