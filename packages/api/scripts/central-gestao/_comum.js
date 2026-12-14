@@ -534,3 +534,74 @@ function _estadoDaFonte(motivo) {
   if (motivo === 'fonte_nao_configurada') return 'sem_configuracao';
   return 'erro';
 }
+
+// Números que abrem a lista: rótulo e universo valem para o Resumo e para a lista (GET /lista).
+var UNIV_T = 'Quadro suporte, sem arquivados';
+var UNIV_D = 'Quadro Kanban Dev, fora de aplicado no cliente, descartado e fechado';
+var LISTAVEIS = {
+  'tickets.ativos': { label: 'Ativos agora', tipo: 'agora', unit: 'tickets',
+    universo: UNIV_T + '; status novos chamados, triagem, em atendimento, em teste, aguardando cliente, pendência suporte e pendência dev' },
+  'tickets.sem_responsavel': { label: 'Ativos sem responsável', tipo: 'agora', unit: 'tickets',
+    universo: 'Dentro de "Ativos agora", os que não têm responsável' },
+  'tickets.criados_periodo': { label: 'Criados no período', tipo: 'periodo', unit: 'tickets',
+    universo: UNIV_T + '; data de criação (fuso de São Paulo) no período, qualquer status' },
+  'dev.ativos': { label: 'Ativos agora', tipo: 'agora', unit: 'cartões', universo: UNIV_D },
+  'dev.sem_responsavel': { label: 'Ativos sem responsável', tipo: 'agora', unit: 'cartões',
+    universo: 'Dentro de "Ativos agora", os que não têm responsável' },
+  'dev.previsao_vencida': { label: 'Previsão vencida', tipo: 'agora', unit: 'cartões',
+    universo: 'Dentro de "Ativos agora", os com previsão de entrega anterior a hoje (fuso de São Paulo). Os sem data ficam fora. O filtro "Vencido" do Kanban Dev também usa o SLA e pode dar outro total' },
+  'marketing.criados_periodo': { label: 'Registros de referência no período', tipo: 'periodo', unit: 'registros',
+    universo: 'Registros de marketing da Central com data de referência no período, em qualquer status; sem data de referência, vale o dia da criação (fuso de São Paulo)' },
+  'marketing.nao_concluidos': { label: 'Não concluídos', tipo: 'agora', unit: 'registros',
+    universo: 'Registros de marketing da Central com status Planejado ou Em andamento' },
+  'kanban.para_decidir': { label: 'Para decidir', tipo: 'agora', unit: 'cartões', universo: 'Cartões não arquivados com status Para decidir' },
+  'kanban.em_andamento': { label: 'Em andamento', tipo: 'agora', unit: 'cartões', universo: 'Cartões não arquivados com status Em andamento' },
+  'kanban.aguardando': { label: 'Aguardando', tipo: 'agora', unit: 'cartões', universo: 'Cartões não arquivados com status Aguardando' },
+  'kanban.concluidos_periodo': { label: 'Concluídos no período', tipo: 'periodo', unit: 'cartões',
+    universo: 'Cartões não arquivados concluídos com data de conclusão (fuso de São Paulo) no período' },
+  'kanban.vencidos': { label: 'Vencidos não concluídos', tipo: 'agora', unit: 'cartões',
+    universo: 'Cartões não arquivados com prazo anterior a hoje e status diferente de Concluído' },
+};
+
+// Mês pedido (AAAA-MM; vazio = o corrente em São Paulo). Devolve { mes, inicio, fim } com fim exclusivo, ou { erro }.
+function _periodo(v, hoje) {
+  var mes = hoje.slice(0, 7);
+  if (v !== undefined && v !== '') {
+    if (typeof v !== 'string' || !/^\d{4}-\d{2}$/.test(v)) return { erro: 'Período deve ser AAAA-MM.' };
+    var am = Number(v.slice(0, 4));
+    var mm = Number(v.slice(5, 7));
+    if (am < 2000 || am > 2100 || mm < 1 || mm > 12) return { erro: 'Período inválido.' };
+    mes = v;
+  }
+  var ano = Number(mes.slice(0, 4));
+  var m = Number(mes.slice(5, 7));
+  return { mes: mes, inicio: mes + '-01', fim: (m === 12 ? ano + 1 + '-01' : ano + '-' + (m + 1 < 10 ? '0' : '') + (m + 1)) + '-01' };
+}
+
+// O cartão entra neste número? A mesma regra conta no Resumo e monta a lista.
+function _cartaoNoIndicador(c, key, per, hoje) {
+  if (c.arquivado === true) return false;
+  if (key === 'kanban.vencidos') return _vencido(c, hoje);
+  if (key === 'kanban.concluidos_periodo') {
+    if (c.status !== 'concluido' || !c.concluido_em) return false;
+    var dt = new Date(c.concluido_em);
+    if (isNaN(dt.getTime())) return false;
+    var dia = _dataSP(dt);
+    return dia >= per.inicio && dia < per.fim;
+  }
+  return 'kanban.' + c.status === key;
+}
+
+// Idem para o registro de marketing. Mês a que ele se refere; sem a data, vale o dia da criação (SP).
+function _mktNoIndicador(reg, key, per) {
+  if (typeof reg.titulo !== 'string') return false;
+  if (key === 'marketing.nao_concluidos') return reg.status === 'planejado' || reg.status === 'em_andamento';
+  var diaR = null;
+  if (typeof reg.data_referencia === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(reg.data_referencia)) {
+    diaR = reg.data_referencia;
+  } else {
+    var dc = new Date(reg.criado_em);
+    if (!isNaN(dc.getTime())) diaR = _dataSP(dc);
+  }
+  return !!diaR && diaR >= per.inicio && diaR < per.fim;
+}

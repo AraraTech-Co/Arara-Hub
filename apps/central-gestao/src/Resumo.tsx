@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type Area, dataBr, ErroApi, type Indicador, instanteBr, type Resumo as TResumo } from './lib/api'
+import { api, type Area, dataBr, ErroApi, type Indicador, instanteBr, nomeMes, type Resumo as TResumo } from './lib/api'
+import { enderecoDaLista } from './lib/lista'
 
 const MENSAGEM: Record<string, string> = {
   universo_a_definir: 'Universo de tickets a definir.',
@@ -25,16 +26,13 @@ function formatar(i: Indicador): string {
   return i.value.toLocaleString('pt-BR')
 }
 
-const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
-const nomeMes = (mes: string) => `${MESES[Number(mes.slice(5, 7)) - 1]} de ${mes.slice(0, 4)}`
-
 function fimInclusivo(fimExclusivo: string): string {
   const d = new Date(`${fimExclusivo}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() - 1)
   return d.toISOString().slice(0, 10)
 }
 
-type Props = { onAbrirKanban: (filtro?: { status?: string; vencidos?: boolean }) => void; onAbrirMarketing: () => void; onSessaoPerdida: () => void }
+type Props = { onAbrirKanban: () => void; onAbrirMarketing: () => void; onSessaoPerdida: () => void }
 
 export function Resumo({ onAbrirKanban, onAbrirMarketing, onSessaoPerdida }: Props) {
   const [mes, setMes] = useState('')
@@ -98,26 +96,26 @@ export function Resumo({ onAbrirKanban, onAbrirMarketing, onSessaoPerdida }: Pro
   )
 }
 
-const FILTRO_DO_INDICADOR: Record<string, { status?: string; vencidos?: boolean }> = {
-  'kanban.para_decidir': { status: 'para_decidir' },
-  'kanban.em_andamento': { status: 'em_andamento' },
-  'kanban.aguardando': { status: 'aguardando' },
-  'kanban.concluidos_periodo': { status: 'concluido' },
-  'kanban.vencidos': { vencidos: true },
+/** Áreas que só mostram totais aqui: o detalhe fica no app de origem. */
+const ORIGEM: Record<string, { nome: string; url: string }> = {
+  vendas: { nome: 'Abrir no CRM', url: 'https://crm.arara-tech.com/' },
+  horas: { nome: 'Abrir no Horas', url: 'https://suporte.arara-tech.com/horas/' },
 }
 
 function AreaCartao({ area, onAbrirKanban, onAbrirMarketing }: { area: Area; onAbrirKanban: Props['onAbrirKanban']; onAbrirMarketing: () => void }) {
-  const abrir = (k: string) => (area.area_key === 'kanban' ? onAbrirKanban(FILTRO_DO_INDICADOR[k]) : area.area_key === 'marketing' ? onAbrirMarketing() : undefined)
   const semNumero = area.indicadores.length === 0 || area.state !== 'ok'
   return (
     <section className={`area area-${area.area_key}`} aria-labelledby={`area-${area.area_key}`}>
       <header className="area-topo">
         <h2 id={`area-${area.area_key}`}>{area.label}</h2>
         {area.area_key === 'kanban' && (
-          <button type="button" className="link" onClick={() => onAbrirKanban()}>Abrir o quadro</button>
+          <button type="button" className="link" onClick={onAbrirKanban}>Abrir o quadro</button>
         )}
         {area.area_key === 'marketing' && (
           <button type="button" className="link" onClick={onAbrirMarketing}>Abrir marketing</button>
+        )}
+        {ORIGEM[area.area_key] && (
+          <a className="link" href={ORIGEM[area.area_key].url} target="_blank" rel="noopener noreferrer">{ORIGEM[area.area_key].nome} ↗</a>
         )}
       </header>
       {semNumero && area.indicadores.length === 0 && (
@@ -137,11 +135,11 @@ function AreaCartao({ area, onAbrirKanban, onAbrirMarketing }: { area: Area; onA
         <>
           <ul className="indicadores">
             {area.indicadores.map((i) => (
-              <IndicadorItem key={i.metric_key} i={i} onAbrir={() => abrir(i.metric_key)} />
+              <IndicadorItem key={i.metric_key} i={i} />
             ))}
           </ul>
           {area.indicadores[0] && area.area_key !== 'kanban' && (
-            <p className="mudo nota">Fonte: {area.indicadores[0].source_label}. Passe o mouse sobre um número para ver o universo.</p>
+            <p className="mudo nota">Fonte: {area.indicadores[0].source_label}. Passe o mouse sobre um número para ver o que entra nele.</p>
           )}
           {area.area_key === 'kanban' && (
             <p className="mudo nota">
@@ -154,14 +152,14 @@ function AreaCartao({ area, onAbrirKanban, onAbrirMarketing }: { area: Area; onA
   )
 }
 
-function IndicadorItem({ i, onAbrir }: { i: Indicador; onAbrir: () => void }) {
+function IndicadorItem({ i }: { i: Indicador }) {
+  const lista = enderecoDaLista(i)
   const ref =
     i.tipo === 'periodo' && i.period_start && i.period_end
       ? `no período ${dataBr(i.period_start)} a ${dataBr(fimInclusivo(i.period_end))}`
       : 'agora'
-  return (
-    <li className="indicador">
-      <button type="button" className="indicador-botao" onClick={onAbrir} title={i.universe}>
+  const miolo = (
+    <>
         <span className="indicador-valor">{formatar(i)}</span>
         <span className="indicador-nome">{i.label}</span>
         {i.detail && <span className="indicador-detalhe">{i.detail}</span>}
@@ -170,7 +168,18 @@ function IndicadorItem({ i, onAbrir }: { i: Indicador; onAbrir: () => void }) {
           <span className={`selo selo-${i.tipo}`}>{i.tipo === 'periodo' ? nomeMes(i.period_start!.slice(0, 7)) : 'Agora'}</span>
           <span className="sr"> {ref}. {i.unit}. {i.universe}.</span>
         </span>
-      </button>
+    </>
+  )
+  return (
+    <li className="indicador">
+      {lista ? (
+        <a className="indicador-caixa indicador-link" href={lista} target="_blank" rel="noopener" title={i.universe}>
+          {miolo}
+          <span className="indicador-abrir">Ver lista ↗</span>
+        </a>
+      ) : (
+        <div className="indicador-caixa" title={i.universe}>{miolo}</div>
+      )}
     </li>
   )
 }

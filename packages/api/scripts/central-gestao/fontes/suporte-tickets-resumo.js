@@ -1,57 +1,99 @@
 /**
  * GET /tickets/resumo-gestao?mes=AAAA-MM — contagens para a Central de Gestão, sem devolver tickets.
- * Universo: quadro suporte (campo `quadro` ausente ou "suporte"), sem arquivados (`is_archived === true` fora).
+ * Chamados: quadro suporte (campo `quadro` ausente ou "suporte"), sem arquivados (`is_archived === true` fora).
  *   - ativos: status em novos_chamados, triagem, em_atendimento, em_teste, aguardando_cliente,
  *     pendencia_suporte, pendencia_dev;
  *   - sem_responsavel: ativos sem `assigned_to`/`assignedTo`;
  *   - criados_no_mes: `created_at` (data local de São Paulo) dentro do mês, qualquer status.
+ * Kanban Dev (`dev`): quadro dev, fora de aplicado, descartado e fechado. Só de suporte para cima; abaixo, `null`.
+ *   - previsao_vencida: `previsao_entrega` anterior a hoje (São Paulo); sem_previsao: os sem data.
  * Lê TODOS os tickets de 500 em 500 (limit/offset). Se não terminar a leitura, `complete: false`, sem números.
  * Mesmo nível mínimo de GET /tickets (user), pela guarda de sessão do portal.
+ * A lista de cada número sai de GET /tickets/lista-gestao, com a mesma regra.
  */
 async function handler(ctx) {
   var T = ctx.models && ctx.models.Ticket;
   if (!T) return ctx.reply.status(503).send({ success: false, error: "Model Ticket missing" });
-  var q = ctx.query || {};
-  var mes = q.mes;
+  var mes = (ctx.query || {}).mes;
   if (typeof mes !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) {
     return ctx.reply.status(400).send({ success: false, error: "mes deve ser AAAA-MM" });
   }
+  // ── Regra dos indicadores: este bloco é igual em suporte-tickets-resumo.js e suporte-tickets-lista.js ──
   var ATIVOS = ["novos_chamados", "triagem", "em_atendimento", "em_teste", "aguardando_cliente", "pendencia_suporte", "pendencia_dev"];
-  function diaSP(iso) {
-    var d = new Date(iso);
+  var DEV_FORA = ["aplicado_no_cliente", "descartado", "fechado"];
+  function diaSP(v) {
+    var d = new Date(v);
     if (isNaN(d.getTime())) return "";
     var p = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d);
     var o = {};
     for (var i = 0; i < p.length; i++) o[p[i].type] = p[i].value;
     return o.year + "-" + o.month + "-" + o.day;
   }
-  var LOTE = 500;
-  var TETO = 40;
-  var vistos = {};
-  var itens = [];
-  var completo = false;
-  for (var l = 0; l < TETO; l++) {
-    var linhas = (await T.findMany({ limit: LOTE, offset: l * LOTE })) || [];
-    for (var j = 0; j < linhas.length; j++) {
-      var id = String(linhas[j].id);
-      if (!vistos[id]) { vistos[id] = true; itens.push(linhas[j]); }
-    }
-    if (linhas.length < LOTE) { completo = true; break; }
+  // Dia escrito na previsão (com ou sem hora), como o quadro lê. Vazio quando não há data.
+  function diaPrevisto(t) {
+    var m = String(t.previsao_entrega || "").match(/^\d{4}-\d{2}-\d{2}/);
+    return m ? m[0] : "";
   }
-  if (!completo) return ctx.reply.send({ mes: mes, complete: false });
-  var ativos = 0, semResp = 0, criados = 0;
-  for (var k = 0; k < itens.length; k++) {
-    var t = itens[k];
-    if (String(t.quadro || "suporte") !== "suporte") continue;
-    if (t.is_archived === true) continue;
-    if (ATIVOS.indexOf(String(t.status || "")) >= 0) {
-      ativos += 1;
-      if (!(t.assigned_to || t.assignedTo)) semResp += 1;
+  function noIndicador(t, indicador, mes, hoje) {
+    var quadro = String(t.quadro || "suporte");
+    var status = String(t.status || "");
+    var semPessoa = !(t.assigned_to || t.assignedTo);
+    if (indicador.indexOf("dev.") === 0) {
+      if (quadro !== "dev" || DEV_FORA.indexOf(status) >= 0) return false;
+      if (indicador === "dev.sem_responsavel") return semPessoa;
+      if (indicador === "dev.previsao_vencida") return !!diaPrevisto(t) && diaPrevisto(t) < hoje;
+      if (indicador === "dev.sem_previsao") return !diaPrevisto(t);
+      return indicador === "dev.ativos";
     }
-    var c = t.created_at || t.createdAt;
-    if (c && diaSP(c).slice(0, 7) === mes) criados += 1;
+    if (quadro !== "suporte" || t.is_archived === true) return false;
+    if (indicador === "tickets.criados_periodo") {
+      var c = t.created_at || t.createdAt;
+      return !!c && diaSP(c).slice(0, 7) === mes;
+    }
+    if (ATIVOS.indexOf(status) < 0) return false;
+    if (indicador === "tickets.sem_responsavel") return semPessoa;
+    return indicador === "tickets.ativos";
   }
-  return ctx.reply.send({ mes: mes, complete: true, ativos: ativos, sem_responsavel: semResp, criados_no_mes: criados });
+  // Todos os registros, de 500 em 500. `null` se a leitura não terminar.
+  async function lerTickets() {
+    var LOTE = 500;
+    var TETO = 40;
+    var vistos = {};
+    var itens = [];
+    for (var l = 0; l < TETO; l++) {
+      var linhas = (await T.findMany({ limit: LOTE, offset: l * LOTE })) || [];
+      for (var j = 0; j < linhas.length; j++) {
+        var id = String(linhas[j].id);
+        if (!vistos[id]) { vistos[id] = true; itens.push(linhas[j]); }
+      }
+      if (linhas.length < LOTE) return itens;
+    }
+    return null;
+  }
+  // ── Fim da regra dos indicadores ──
+  var itens = await lerTickets();
+  if (!itens) return ctx.reply.send({ mes: mes, complete: false });
+  var hoje = diaSP(Date.now());
+  function contar(indicador) {
+    var n = 0;
+    for (var k = 0; k < itens.length; k++) if (noIndicador(itens[k], indicador, mes, hoje)) n += 1;
+    return n;
+  }
+  var eu = await _gsEuSou(ctx);
+  var veDev = !!eu && eu.nivel >= _gsRANK["support"];
+  return ctx.reply.send({
+    mes: mes,
+    complete: true,
+    ativos: contar("tickets.ativos"),
+    sem_responsavel: contar("tickets.sem_responsavel"),
+    criados_no_mes: contar("tickets.criados_periodo"),
+    dev: veDev ? {
+      ativos: contar("dev.ativos"),
+      sem_responsavel: contar("dev.sem_responsavel"),
+      previsao_vencida: contar("dev.previsao_vencida"),
+      sem_previsao: contar("dev.sem_previsao"),
+    } : null,
+  });
 }
 
 // ── Guarda de sessão (scripts/guarda-sessao.py) ──

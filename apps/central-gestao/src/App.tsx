@@ -4,6 +4,8 @@ import { Acessos } from './Acessos'
 import { moverPedeEvidencia } from './lib/fechamento'
 import { aplicarSalvo } from './lib/quadro'
 import { CartaoPainel } from './CartaoPainel'
+import { Lista } from './Lista'
+import { pedidoDaUrl } from './lib/lista'
 import { Resumo } from './Resumo'
 import { Marketing } from './Marketing'
 
@@ -69,7 +71,7 @@ export default function App() {
   )
 }
 
-type Aba = 'resumo' | 'kanban' | 'marketing' | 'acessos'
+type Aba = 'resumo' | 'kanban' | 'marketing' | 'acessos' | 'lista'
 
 function Topo({ eu, aba, onAba }: { eu?: Eu; aba?: Aba; onAba?: (a: Aba) => void }) {
   return (
@@ -99,9 +101,16 @@ function Topo({ eu, aba, onAba }: { eu?: Eu; aba?: Aba; onAba?: (a: Aba) => void
 const FILTRO_VAZIO: Filtros = { status: '', responsavel: '', papel: 'dono', vencidos: false, q: '', arquivados: false }
 
 function Principal({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => void }) {
-  const [aba, setAba] = useState<Aba>('resumo')
-  const [filtroInicial, setFiltroInicial] = useState<Filtros>(FILTRO_VAZIO)
-  const [versao, setVersao] = useState(0) // remonta o quadro ao vir do resumo com outro filtro
+  // Aberta por um número do Resumo (`/?lista=…`), começa na lista dele.
+  const [pedido] = useState(() => pedidoDaUrl(window.location.search))
+  const [aba, setAba] = useState<Aba>(pedido ? 'lista' : 'resumo')
+  const [versao, setVersao] = useState(0) // remonta o quadro, sem filtro, a cada vez que a aba é aberta
+  const irPara = (a: Aba) => {
+    // Fora da lista, o endereço volta ao da Central: recarregar não reabre a lista.
+    if (aba === 'lista') window.history.replaceState(null, '', '/')
+    setVersao((v) => v + 1)
+    setAba(a)
+  }
   const [membros, setMembros] = useState<Membro[]>([])
   useEffect(() => {
     api.membros().then(setMembros).catch(() => setMembros([]))
@@ -113,29 +122,27 @@ function Principal({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => voi
   )
   return (
     <div className="casca">
-      <Topo eu={eu} aba={aba} onAba={(a) => { if (a === 'kanban') setFiltroInicial(FILTRO_VAZIO); setVersao((v) => v + 1); setAba(a) }} />
+      <Topo eu={eu} aba={aba} onAba={irPara} />
       <main>
-        {aba === 'resumo' ? (
-          <Resumo
-            onSessaoPerdida={onSessaoPerdida}
-            onAbrirKanban={(f) => { setFiltroInicial({ ...FILTRO_VAZIO, ...f }); setVersao((v) => v + 1); setAba('kanban') }}
-            onAbrirMarketing={() => setAba('marketing')}
-          />
+        {aba === 'lista' && pedido ? (
+          <Lista pedido={pedido} membros={membros} nomeDe={nomeDe} leitura={!podeEditar(eu)} onResumo={() => irPara('resumo')} onSessaoPerdida={onSessaoPerdida} />
+        ) : aba === 'resumo' ? (
+          <Resumo onSessaoPerdida={onSessaoPerdida} onAbrirKanban={() => irPara('kanban')} onAbrirMarketing={() => irPara('marketing')} />
         ) : aba === 'marketing' ? (
           <Marketing membros={membros} nomeDe={nomeDe} onSessaoPerdida={onSessaoPerdida} leitura={!podeEditar(eu)} />
         ) : aba === 'acessos' && eu.role === 'admin' ? (
           <Acessos eu={eu} onSessaoPerdida={onSessaoPerdida} />
         ) : (
-          <Quadro key={versao} eu={eu} filtroInicial={filtroInicial} onSessaoPerdida={onSessaoPerdida} />
+          <Quadro key={versao} eu={eu} onSessaoPerdida={onSessaoPerdida} />
         )}
       </main>
     </div>
   )
 }
 
-function Quadro({ eu, filtroInicial, onSessaoPerdida }: { eu: Eu; filtroInicial: Filtros; onSessaoPerdida: () => void }) {
+function Quadro({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => void }) {
   const [membros, setMembros] = useState<Membro[]>([])
-  const [filtros, setFiltros] = useState<Filtros>(filtroInicial)
+  const [filtros, setFiltros] = useState<Filtros>(FILTRO_VAZIO)
   const [busca, setBusca] = useState('')
   const [dados, setDados] = useState<{ itens: Cartao[]; total: number; incompleto: boolean } | null>(null)
   const [erro, setErro] = useState<string | null>(null)
