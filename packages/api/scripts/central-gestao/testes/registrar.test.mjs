@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.resolve(AQUI, '../registrar.mjs');
-const { registrar, validarPessoas } = await import(SCRIPT);
+const { registrar, registrarTabelas, lerModels, validarPessoas } = await import(SCRIPT);
+const N_MODELS = lerModels().length;
 const URL_PG = process.env.CG_PG_URL || '';
 // Sem banco a suíte REPROVA; pular exige CG_SEM_PG=1 explícito.
 if (!URL_PG && process.env.CG_SEM_PG !== '1') throw new Error('defina CG_PG_URL (banco local descartável) ou CG_SEM_PG=1');
@@ -54,10 +55,10 @@ t('simulação não grava', async () => {
   assert.equal(await tudo(), antes);
   assert.ok(log.at(-1).startsWith('SIMULAÇÃO'));
 });
-t('aplicar grava app, 4 models, memberships e perfis só das contas certas', async () => {
+t('aplicar grava app, todos os models, memberships e perfis só das contas certas', async () => {
   await roda([dono(), b()]);
   assert.deepEqual((await db.app.findMany()).map((a) => [a.slug, a.ownerId]), [['central-gestao', 'u-dono']]);
-  assert.equal(await db.modelDef.count(), 4);
+  assert.equal(await db.modelDef.count(), N_MODELS);
   assert.deepEqual([await papel('u-dono'), await papel('u-b'), await papel('u-errada')], ['admin', 'user', undefined]);
   assert.deepEqual((await perfil('u-b')).data, { id: 'u-b', name: 'B', role: 'membro', active: true });
   assert.equal(await perfil('u-errada'), null);
@@ -155,7 +156,7 @@ t('falha no meio desfaz tudo', async () => {
 t('execuções simultâneas não duplicam perfil', async () => {
   const r = await Promise.allSettled(Array.from({ length: 6 }, () => roda([dono(), b()])));
   assert.deepEqual(r.map((x) => x.status), Array(6).fill('fulfilled'));
-  assert.deepEqual([await db.modelRecord.count(), await db.appMembership.count(), await db.modelDef.count()], [2, 2, 4]);
+  assert.deepEqual([await db.modelRecord.count(), await db.appMembership.count(), await db.modelDef.count()], [2, 2, N_MODELS]);
 });
 t('donos diferentes ao mesmo tempo, app ainda inexistente: um grava, o outro para', async () => {
   const listas = [[dono()], [b({ role: 'admin', dono: true })]];
@@ -316,4 +317,85 @@ test('validação da lista', () => {
     [[dono(), b({ userId: 'u-dono' })], /repetida/], [[dono(), b({ email: 'JOAO_silva@x.test' })], /repetida/],
     [[dono({ reativar: 'sim' })], /booleano/], [[dono({ extra: 1 })], /desconhecido/],
   ]) assert.throws(() => validarPessoas(l), m);
+});
+
+// Só tabelas: publica os models que faltam ou mudaram, sem a lista de pessoas e sem mexer em app, membership ou Profile.
+const pessoasEPerfis = async () => JSON.stringify([await db.app.findMany(), await db.appMembership.findMany({ orderBy: { id: 'asc' } }), await db.modelRecord.findMany({ orderBy: { id: 'asc' } })]);
+const ordena = (v) => (Array.isArray(v) ? v.map(ordena) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordena(v[k])])) : v);
+const canon = (v) => JSON.stringify(ordena(v));
+const defs = async () => (await db.modelDef.findMany({ orderBy: { name: 'asc' } })).map((d) => [d.name, d.version]);
+async function appComDoisModelsAMenos() {
+  await roda([dono(), b()]);
+  const nomes = lerModels().map((m) => `central-gestao-${m.name}`);
+  await db.modelDef.deleteMany({ where: { name: { in: nomes.slice(-2) } } });
+  const d = await db.modelDef.findFirst({ where: { name: nomes[0] } });
+  await db.modelDef.update({ where: { id: d.id }, data: { schema: { type: 'object', properties: {} } } });
+  return nomes;
+}
+t('só tabelas, simulação: diz o que faria e não grava', async () => {
+  const nomes = await appComDoisModelsAMenos();
+  const antes = await tudo();
+  const log = await registrarTabelas(db, false);
+  assert.equal(await tudo(), antes);
+  assert.ok(log.includes(`model ${nomes.at(-1)}: faria criar`), log.join('\n'));
+  assert.ok(log.includes(`model ${nomes[0]}: faria atualizar o schema`), log.join('\n'));
+  assert.ok(log.includes(`model ${nomes[1]}: sem mudança`), log.join('\n'));
+  assert.equal(log.at(-1), 'SIMULAÇÃO: nada foi gravado.');
+});
+t('só tabelas, aplicar: cria os que faltam, atualiza o que mudou, e não toca em pessoas', async () => {
+  const nomes = await appComDoisModelsAMenos();
+  const pessoas = await pessoasEPerfis();
+  const log = await registrarTabelas(db, true);
+  assert.equal(log.at(-1), 'GRAVADO.');
+  assert.equal(await pessoasEPerfis(), pessoas, 'app, memberships e Profiles iguais');
+  const d = await defs();
+  assert.equal(d.length, N_MODELS);
+  const v = Object.fromEntries(d);
+  assert.equal(v[nomes[0]], 2, 'schema mudado sobe a versão');
+  assert.equal(v[nomes[1]], 1);
+  assert.equal(v[nomes.at(-1)], 1);
+  for (const m of lerModels()) {
+    const def = await db.modelDef.findFirst({ where: { name: `central-gestao-${m.name}` } });
+    assert.equal(canon(def.schema), canon(m.schema), m.name);
+  }
+  const outra = await registrarTabelas(db, true);
+  assert.ok(outra.filter((l) => l.startsWith('model ')).every((l) => l.endsWith('sem mudança')), 'segunda vez não muda nada');
+});
+t('só tabelas: sem o app, ou com o app inativo, para sem gravar', async () => {
+  const antes = await tudo();
+  await assert.rejects(() => registrarTabelas(db, true), /o app ainda não existe/);
+  assert.equal(await tudo(), antes);
+  await roda([dono()]);
+  await db.app.updateMany({ data: { status: 'archived' } });
+  await db.modelDef.deleteMany({});
+  const antes2 = await tudo();
+  await assert.rejects(() => registrarTabelas(db, true), /status archived/);
+  assert.equal(await tudo(), antes2);
+});
+const cliTabelas = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { input: '', encoding: 'utf8', env: { ...process.env, DATABASE_URL: URL_PG } });
+t('linha de comando: --so-tabelas não pede lista; misturar com --pessoas é recusado', async () => {
+  await appComDoisModelsAMenos();
+  const antes = await tudo();
+  const s = cliTabelas('--so-tabelas');
+  assert.equal(s.status, 0, s.stderr);
+  assert.match(s.stdout, /SIMULAÇÃO: nada foi gravado\./);
+  assert.equal(await tudo(), antes);
+  for (const args of [['--so-tabelas', '--pessoas', '-'], ['--so-tabelas', '--outra'], []]) {
+    const r = cliTabelas(...args);
+    assert.equal(r.status, 1, args.join(' '));
+    assert.match(r.stderr, /PARADO, nada gravado/);
+  }
+  assert.equal(await tudo(), antes);
+  const a = cliTabelas('--so-tabelas', '--aplicar');
+  assert.equal(a.status, 0, a.stderr);
+  assert.match(a.stdout, /GRAVADO\./);
+  assert.equal(await db.modelDef.count(), N_MODELS);
+});
+t('só tabelas: execuções simultâneas não duplicam nem falham', async () => {
+  await appComDoisModelsAMenos();
+  const r = await Promise.allSettled(Array.from({ length: 6 }, () => registrarTabelas(db, true)));
+  assert.deepEqual(r.map((x) => x.status), Array(6).fill('fulfilled'), JSON.stringify(r.filter((x) => x.status !== 'fulfilled').map((x) => String(x.reason).slice(0, 120))));
+  assert.equal(await db.modelDef.count(), N_MODELS);
+  assert.equal(r.filter((x) => x.value.some((l) => l.endsWith('feito criar'))).length, 1, 'só uma execução cria');
+  assert.equal(Object.fromEntries(await defs())[`central-gestao-${lerModels()[0].name}`], 2, 'o schema mudado sobe a versão uma vez só');
 });

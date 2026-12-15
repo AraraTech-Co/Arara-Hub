@@ -1,6 +1,7 @@
 name: Central de Gestão — registrar app e perfis
 
 # Roda scripts/central-gestao/registrar.mjs no contêiner da API. Só manual, só no master.
+# "so_tabelas" publica só os models, sem a lista e sem mexer em perfis (o app já tem de existir).
 # Simula por padrão; grava só com "aplicar". A lista vem do secret CENTRAL_GESTAO_PESSOAS e
 # segue pela entrada padrão até o processo: não vira arquivo no runner, na VPS nem no contêiner.
 
@@ -9,6 +10,10 @@ on:
     inputs:
       aplicar:
         description: Gravar no banco (desmarcado = só simula)
+        type: boolean
+        default: false
+      so_tabelas:
+        description: Só publicar as tabelas (sem a lista de pessoas; não mexe em perfis)
         type: boolean
         default: false
 
@@ -43,6 +48,7 @@ jobs:
         env:
           PESSOAS: ${{ secrets.CENTRAL_GESTAO_PESSOAS }}
           APLICAR: ${{ inputs.aplicar }}
+          SO_TABELAS: ${{ inputs.so_tabelas }}
         run: bash packages/api/scripts/central-gestao/registrar-remoto.sh executar
 
       - name: Limpar (reprova o job se sobrar algo)

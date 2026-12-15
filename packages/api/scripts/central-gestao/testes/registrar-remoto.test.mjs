@@ -38,6 +38,31 @@ test('executar: lista chega só por stdin e nunca vira arquivo no contêiner', (
   assert.equal(c.roda('limpar').status, 0);
   assert.deepEqual(fs.readdirSync(c.app), []);
 });
+test('só tabelas: sem secret, sem stdin, e chama --so-tabelas', () => {
+  const c = cena();
+  const r = c.roda('executar', { SO_TABELAS: 'true', PESSOAS: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(c.le('recebido'), '', 'nada chega pela entrada padrão');
+  assert.match(c.le('node').trim(), /registrar\.mjs --so-tabelas$/);
+  assert.equal(c.roda('limpar').status, 0);
+  const c2 = cena();
+  const a = c2.roda('executar', { SO_TABELAS: 'true', APLICAR: 'true' });
+  assert.equal(a.status, 0, a.stderr);
+  assert.equal(c2.le('recebido'), '', 'com o secret presente, a lista também não vai');
+  assert.match(c2.le('node').trim(), /registrar\.mjs --so-tabelas --aplicar$/);
+});
+test('só tabelas só com "true" exato; fora disso segue exigindo o secret', () => {
+  for (const v of ['TRUE', '1', 'false', '']) {
+    const c = cena();
+    const r = c.roda('executar', { SO_TABELAS: v, PESSOAS: '' });
+    assert.notEqual(r.status, 0, v);
+    assert.match(r.stdout, /Secret CENTRAL_GESTAO_PESSOAS ausente/, v);
+  }
+  const c = cena();
+  assert.equal(c.roda('executar', { SO_TABELAS: 'false' }).status, 0);
+  assert.doesNotMatch(c.le('node'), /--so-tabelas/);
+  assert.equal(c.le('recebido'), LISTA);
+});
 test('aplicar só com "true" exato', () => {
   for (const [v, tem] of [['true', true], ['false', false], ['', false], ['TRUE', false], ['1', false]]) {
     const c = cena();
@@ -100,4 +125,6 @@ test('workflow: manual, só master, limpeza sempre', () => {
   assert.match(y, /^permissions:\n  contents: read\n\n/m);
   assert.match(y, /^  cancel-in-progress: false$/m);
   assert.doesNotMatch(y, /^\s*(push|pull_request|schedule):/m);
+  assert.match(y, /so_tabelas:\n\s*description: [^\n]+\n\s*type: boolean\n\s*default: false/);
+  assert.match(y, /SO_TABELAS: \$\{\{ inputs\.so_tabelas \}\}/);
 });

@@ -74,6 +74,37 @@ const igual = (a, b) => JSON.stringify(canonico(a)) === JSON.stringify(canonico(
 const conhecido = (papel) => (['user', 'support', 'developer', 'admin'].includes(papel) ? papel : 'outro')
 const final = (id) => (/^[A-Za-z0-9]{12,}$/.test(id) ? id.slice(-4) : '????')
 
+/** Cria os models que faltam e atualiza o schema dos que mudaram. Sem app, só simula a criação. */
+async function publicarModels(db, app, aplicar, log) {
+  const faz = aplicar ? 'feito' : 'faria'
+  for (const m of lerModels()) {
+    const name = `${SLUG}-${m.name}`
+    const d = app ? await db.modelDef.findUnique({ where: { appId_name: { appId: app.id, name } } }) : null
+    if (d && igual(d.schema, m.schema)) {
+      log.push(`model ${name}: sem mudança`)
+      continue
+    }
+    log.push(`model ${name}: ${faz} ${d ? 'atualizar o schema' : 'criar'}`)
+    if (!aplicar) continue
+    if (d) await db.modelDef.update({ where: { id: d.id }, data: { schema: m.schema, version: { increment: 1 } } })
+    else await db.modelDef.create({ data: { appId: app.id, name, schema: m.schema, version: 1 } })
+  }
+}
+
+/** Só os models: exige o app já criado e ativo; não lê nem mexe em pessoas, memberships ou Profiles. */
+async function executarTabelas(db, aplicar) {
+  const log = []
+  await db.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${TRAVA})`)
+  await db.$queryRawUnsafe('SELECT id FROM apps WHERE slug = $1 FOR UPDATE', SLUG)
+  const app = await db.app.findUnique({ where: { slug: SLUG } })
+  if (!app) throw new Parado('o app ainda não existe: rode com a lista de pessoas')
+  if (app.status !== 'active') throw new Parado(`o app existe com status ${app.status}`)
+  log.push(`app ${SLUG}: já existe (pessoas e perfis não são lidos nem alterados)`)
+  await publicarModels(db, app, aplicar, log)
+  log.push(aplicar ? 'GRAVADO.' : 'SIMULAÇÃO: nada foi gravado.')
+  return log
+}
+
 async function executar(db, pessoas, aplicar) {
   const log = []
   const faz = aplicar ? 'feito' : 'faria'
@@ -95,18 +126,7 @@ async function executar(db, pessoas, aplicar) {
   log.push(app ? `app ${SLUG}: já existe, dono confere` : `app ${SLUG}: ${faz} criar (dono ${dono.n})`)
   if (!app && aplicar) app = await db.app.create({ data: { slug: SLUG, name: NOME_APP, ownerId: dono.userId } })
 
-  for (const m of lerModels()) {
-    const name = `${SLUG}-${m.name}`
-    const d = app ? await db.modelDef.findUnique({ where: { appId_name: { appId: app.id, name } } }) : null
-    if (d && igual(d.schema, m.schema)) {
-      log.push(`model ${name}: sem mudança`)
-      continue
-    }
-    log.push(`model ${name}: ${faz} ${d ? 'atualizar o schema' : 'criar'}`)
-    if (!aplicar) continue
-    if (d) await db.modelDef.update({ where: { id: d.id }, data: { schema: m.schema, version: { increment: 1 } } })
-    else await db.modelDef.create({ data: { appId: app.id, name, schema: m.schema, version: 1 } })
-  }
+  await publicarModels(db, app, aplicar, log)
 
   for (const p of pessoas) {
     const papel = p.role === 'admin' ? 'admin' : 'user'
@@ -170,8 +190,27 @@ export function registrar(prisma, pessoas, aplicar) {
   return prisma.$transaction((tx) => executar(tx, pessoas, aplicar === true), { timeout: 30000, maxWait: 10000 })
 }
 
+/** Só os models, na mesma transação com trava. */
+export function registrarTabelas(prisma, aplicar) {
+  return prisma.$transaction((tx) => executarTabelas(tx, aplicar === true), { timeout: 30000, maxWait: 10000 })
+}
+
+async function conectar(f) {
+  const { PrismaClient } = await import('@prisma/client')
+  const prisma = new PrismaClient()
+  try {
+    for (const l of await f(prisma)) console.log(l)
+  } finally {
+    await prisma.$disconnect().catch(() => {})
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2)
+  if (args.includes('--so-tabelas')) {
+    if (args.some((a) => a !== '--so-tabelas' && a !== '--aplicar')) throw new Parado('use --so-tabelas (e --aplicar) sozinho, sem --pessoas')
+    return conectar((prisma) => registrarTabelas(prisma, args.includes('--aplicar')))
+  }
   const i = args.indexOf('--pessoas')
   if (i < 0 || !args[i + 1]) throw new Parado('use --pessoas - (entrada padrão) ou --pessoas arquivo.json')
   const desconhecido = args.some((a, j) => j !== i && j !== i + 1 && a !== '--aplicar')
@@ -184,13 +223,7 @@ async function main() {
     throw new Parado('a lista não é um JSON válido') // sem repetir o conteúdo na saída
   }
   const pessoas = validarPessoas(bruto)
-  const { PrismaClient } = await import('@prisma/client')
-  const prisma = new PrismaClient()
-  try {
-    for (const l of await registrar(prisma, pessoas, args.includes('--aplicar'))) console.log(l)
-  } finally {
-    await prisma.$disconnect().catch(() => {})
-  }
+  return conectar((prisma) => registrar(prisma, pessoas, args.includes('--aplicar')))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
