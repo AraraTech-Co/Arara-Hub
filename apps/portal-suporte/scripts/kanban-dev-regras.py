@@ -60,7 +60,7 @@
 #     backlog → em_desenvolvimento | descartado
 #     em_desenvolvimento → desenvolvimento_finalizado | pausado | descartado
 #     pausado → em_desenvolvimento | descartado
-#     desenvolvimento_finalizado → pronto_para_teste | volta
+#     desenvolvimento_finalizado → pronto_para_teste (exige servidor de teste) | volta
 #     pronto_para_teste → em_testes | volta
 #     em_testes → teste_aprovado | teste_reprovado
 #     teste_reprovado → em_desenvolvimento
@@ -69,7 +69,9 @@
 #     developer+ salta o grafo; sem cadeado de QA.
 #     Dura: um card em em_desenvolvimento por pessoa.
 #
-#     Servidores HML removidos (03/12/2026). Em Revisão removida em 25/09/2026.
+#     Servidores de teste: Ticket.environment = slug (sgc-hefler…). Ocupado
+#     enquanto o card estiver em pronto_para_teste ou em_testes. Em Revisão
+#     removida em 25/09/2026.
 #
 #   Aplicado/descartado com origem: o chamado de Suporte volta SOZINHO para
 #   em_atendimento, com mensagem interna e aviso ao responsável — na mesma
@@ -1283,6 +1285,7 @@ module.exports = { handler };
 # ── Rota 3: a máquina de estados ─────────────────────────────────────────────
 MOVER = ("""// %s — POST /dev/tickets/:id/mover
 // Move soft (03/12/2026): status muda sem exigir campos; a UI lista pendências.
+// Exceção: entrar em Pronto p/ Teste exige environment (servidor de teste).
 // Body opcional ainda grava esforço, PR, versão, motivo, declaração, responsável.
 // Dura: um card em Em Desenvolvimento por pessoa. Sem cadeado de QA.
 // Espelho GitHub: ao ir para aplicado_no_cliente ou descartado, fecha a Issue.
@@ -1293,7 +1296,7 @@ var TRANSICOES = {
   em_desenvolvimento: ["desenvolvimento_finalizado", "pausado", "descartado"],
   // Pausado (06/11/2026): o trabalho parou por uma pendência.
   pausado: ["em_desenvolvimento", "descartado"],
-  // Em Revisão removida (25/09/2026). HML removido (03/12/2026).
+  // Em Revisão removida (25/09/2026).
   desenvolvimento_finalizado: ["pronto_para_teste", "em_desenvolvimento"],
   pronto_para_teste: ["em_testes", "em_desenvolvimento"],
   em_testes: ["teste_aprovado", "teste_reprovado"],
@@ -1302,6 +1305,10 @@ var TRANSICOES = {
   aplicado_no_cliente: [],
   descartado: [],
 };
+
+// Espelho de app/lib/servidores-teste.ts
+var SERVIDORES_TESTE = ["sgc-hefler","sgc-cris","sgc-mayne","sgc-will","sgc-eron"];
+var STATUS_TRAVAM_TESTE = { pronto_para_teste: 1, em_testes: 1 };
 
 async function handler(ctx) {
   var Ticket = ctx.models.Ticket;
@@ -1385,6 +1392,32 @@ async function handler(ctx) {
     var versaoBody = String(body.version || "").trim();
     if (versaoBody) patch.version = versaoBody;
   }
+
+  // Servidor de teste: obrigatório ao ENTRAR em Pronto p/ Teste; opcional no
+  // body soft (completar pendência / mesmo status). Ocupação: findMany filtrado.
+  var precisaServidor = !soCompletar && para === "pronto_para_teste";
+  if (precisaServidor || body.environment !== undefined) {
+    var srv = String(body.environment || "").trim();
+    if (!srv || SERVIDORES_TESTE.indexOf(srv) < 0) {
+      return ctx.reply.status(400).send({
+        error: "Informe o servidor de teste onde o código foi publicado",
+      });
+    }
+    var ocupantes = (await Ticket.findMany({ environment: srv, limit: 500 })) || [];
+    for (var oi = 0; oi < ocupantes.length; oi++) {
+      var o = ocupantes[oi];
+      if (String(o.id) === String(id)) continue;
+      if (String(o.quadro || "suporte") !== "dev") continue;
+      if (!STATUS_TRAVAM_TESTE[String(o.status || "")]) continue;
+      if (String(o.environment || "") !== srv) continue;
+      return ctx.reply.status(400).send({
+        error: "O servidor de teste '" + srv + "' já está em uso pelo card "
+          + (o.ticket_number || o.id) + " (" + String(o.status) + ")",
+      });
+    }
+    patch.environment = srv;
+  }
+
   if (body.declaracao && String(body.declaracao).trim()) {
     declaracaoNova = {
       etapa: para,

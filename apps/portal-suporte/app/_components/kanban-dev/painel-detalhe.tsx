@@ -23,6 +23,8 @@ import {
   type OrigemPacote, type Versao, type Reprovacao,
 } from '@/lib/api/kanban-dev'
 import { araraFetch } from '@/lib/arara/client'
+import { TrocarServidorTeste } from '@/components/kanban-dev/trocar-servidor-teste'
+import { ehServidorTeste, labelServidorTeste, travaTeste } from '@/lib/servidores-teste'
 
 export type CardKanbanDev = {
   id: string
@@ -41,6 +43,8 @@ export type CardKanbanDev = {
   origem_ticket_number?: string | null
   migrado?: boolean
   version?: string | null
+  /** Slug do servidor de teste enquanto em Pronto p/ Teste ou Em Testes. */
+  environment?: string | null
   previsao_entrega?: string | null
   esforco_entrega?: EsforcoEntrega | string | null
   /** Ordem manual da coluna (POST /tickets/reorder). */
@@ -108,6 +112,7 @@ export async function carregarCardKanbanDev(
     origem_ticket_number: (t.origem_ticket_number as string | null) ?? parcial?.origem_ticket_number ?? null,
     migrado: Boolean(t.migrado ?? parcial?.migrado),
     version: (t.version as string | null) ?? parcial?.version ?? null,
+    environment: (t.environment as string | null) ?? parcial?.environment ?? null,
     previsao_entrega: (t.previsao_entrega as string | null) ?? parcial?.previsao_entrega ?? null,
     esforco_entrega: (t.esforco_entrega as string | null) ?? parcial?.esforco_entrega ?? null,
     assignee: assignee ?? parcial?.assignee ?? null,
@@ -210,8 +215,10 @@ function CampoReprovacao({ rotulo, obrigatorio, valor, onChange, placeholder, li
 // Painel do PRÓPRIO quadro, de propósito: a tela de detalhe do Suporte oferece
 // as ações daquele quadro (Em Atendimento, Resolvido…), que corromperiam o
 // estado de um card Dev. Aqui é leitura + o link para o chamado de origem.
-export function PainelDetalhe({ card: cardProp, devs, onFechar, onAtualizado, onReestimar }: {
+export function PainelDetalhe({ card: cardProp, cards = [], devs, onFechar, onAtualizado, onReestimar }: {
   card: CardKanbanDev
+  /** Lista do quadro — ocupação dos servidores de teste. */
+  cards?: { id: string; status: string; environment?: string | null }[]
   devs: { id: string; nome: string }[]
   onFechar: () => void; onAtualizado: () => void
   onReestimar?: () => void
@@ -628,6 +635,13 @@ export function PainelDetalhe({ card: cardProp, devs, onFechar, onAtualizado, on
             )}
           </dd>
           {card.version && <><dt className="text-muted-foreground">Versão</dt><dd>{card.version}</dd></>}
+          {card.environment && (
+            <><dt className="text-muted-foreground">Servidor de teste</dt>
+            <dd>
+              {labelServidorTeste(card.environment)}
+              {travaTeste(card.status) && ehServidorTeste(card.environment) ? ' · ocupado' : ''}
+            </dd></>
+          )}
           {card.esforco_entrega && <><dt className="text-muted-foreground">Esforço</dt>
             <dd>{labelEsforco(card.esforco_entrega as EsforcoEntrega) || card.esforco_entrega}</dd></>}
           {card.previsao_entrega && <><dt className="text-muted-foreground">Previsão (interna)</dt>
@@ -645,6 +659,13 @@ export function PainelDetalhe({ card: cardProp, devs, onFechar, onAtualizado, on
           {card.created_at && <><dt className="text-muted-foreground">Criado em</dt>
             <dd>{new Date(card.created_at).toLocaleDateString('pt-BR')}</dd></>}
         </dl>
+
+        <TrocarServidorTeste
+          card={{ id: card.id, status: card.status, environment: card.environment }}
+          cards={cards}
+          podeEditar={podeEditar}
+          aoTrocar={onAtualizado}
+        />
 
         {(card.github_issue_url || card.github_sync_status === 'error' || card.github_repo) && (
           <div className="mt-4">

@@ -112,6 +112,8 @@ export const DEV_EXIGE: Partial<Record<DevStatus, {
   responsavel?: boolean
   revisor?: boolean
   linkGithub?: boolean
+  /** Servidor de teste (Ticket.environment) ao entrar em Pronto p/ Teste. */
+  servidorTeste?: boolean
   /** Reprovação estruturada: motivo, encontrado e esperado obrigatórios. */
   reprovacao?: boolean
   /** Ao entrar em Aguardando Início: ASAP | ½ | 1 | 2 | 4+ sprints. */
@@ -125,7 +127,7 @@ export const DEV_EXIGE: Partial<Record<DevStatus, {
     declaracao: 'Declaro que o código está versionado, as alterações identificadas e os critérios de aceite atendidos.',
     linkGithub: true,
   },
-  pronto_para_teste: {},
+  pronto_para_teste: { servidorTeste: true },
   teste_aprovado: { qa: true, declaracao: 'Declaro que os cenários e critérios de aceite foram validados.' },
   teste_reprovado: { qa: true, reprovacao: true },
   aplicado_no_cliente: { versao: true },
@@ -160,6 +162,7 @@ export type PendenciaId =
   | 'declaracao_qa'
   | 'reprovacao'
   | 'versao'
+  | 'servidorTeste'
   | 'motivo_pausa'
   | 'motivo_descarte'
 
@@ -174,9 +177,15 @@ const LABEL: Record<PendenciaId, string> = {
   declaracao_qa: 'Registrar declaração de aprovação do teste',
   reprovacao: 'Registrar motivo da reprovação',
   versao: 'Informar versão aplicada',
+  servidorTeste: 'Escolher servidor de teste',
   motivo_pausa: 'Informar motivo da pausa',
   motivo_descarte: 'Informar motivo do descarte',
 }
+
+/** Slugs válidos — espelho de `servidores-teste.ts` (evita import circular na checklist). */
+const SERVIDORES_TESTE_CHECK = new Set([
+  'sgc-hefler', 'sgc-cris', 'sgc-mayne', 'sgc-will', 'sgc-eron',
+])
 
 export type CardPendencias = {
   status: string
@@ -186,6 +195,7 @@ export type CardPendencias = {
   description?: string | null
   pull_request_url?: string | null
   version?: string | null
+  environment?: string | null
   motivo_pausa?: string | null
   declaracoes?: { etapa?: string | null; texto?: string | null }[] | null
   reprovacoes?: { motivo?: string | null; encontrado?: string | null; esperado?: string | null }[] | null
@@ -221,6 +231,10 @@ function temPr(card: CardPendencias): boolean {
 
 function temVersao(card: CardPendencias): boolean {
   return !!String(card.version || '').trim()
+}
+
+function temServidorTeste(card: CardPendencias): boolean {
+  return SERVIDORES_TESTE_CHECK.has(String(card.environment || '').trim())
 }
 
 function temMotivoPausa(card: CardPendencias): boolean {
@@ -282,6 +296,8 @@ function exigenciasDaEtapa(etapa: DevStatus, card: CardPendencias): PendenciaId[
       return ['descricao']
     case 'desenvolvimento_finalizado':
       return ['linkGithub', 'declaracao_dev']
+    case 'pronto_para_teste':
+      return ['servidorTeste']
     case 'teste_aprovado':
       return ['declaracao_qa']
     case 'teste_reprovado':
@@ -307,6 +323,7 @@ function preenchida(id: PendenciaId, card: CardPendencias): boolean {
     case 'declaracao_qa': return temDeclaracao(card, 'teste_aprovado') || !!card.migrado
     case 'reprovacao': return temReprovacao(card) || !!card.migrado
     case 'versao': return temVersao(card) || !!card.migrado
+    case 'servidorTeste': return temServidorTeste(card) || !!card.migrado
     case 'motivo_pausa': return temMotivoPausa(card)
     case 'motivo_descarte': return temMotivoDescarte(card) || !!card.migrado
     default: return true

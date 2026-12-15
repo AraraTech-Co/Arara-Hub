@@ -109,6 +109,7 @@ export const kanbanDevApi = {
   /**
    * Máquina de estados (move soft): só `status` basta. Campos extras são
    * opcionais — gravam se vierem; faltantes viram "!" no card, não 400.
+   * Exceção: entrar em Pronto p/ Teste exige `environment` (servidor de teste).
    * Com o mesmo status, aplica só os campos (completar pendências no painel).
    */
   mover: (
@@ -123,9 +124,20 @@ export const kanbanDevApi = {
       previsao_entrega?: string | null
       /** ASAP | meio_sprint | um_sprint | dois_sprints | indeterminado */
       esforco_entrega?: string | null
+      /** Slug do servidor de teste ao entrar em Pronto p/ Teste. */
+      environment?: string | null
       reprovacao?: Reprovacao
     },
   ) => araraFetch.post<Ok<Record<string, unknown>>>(`/api/dev/tickets/${id}/mover`, { status, ...extras }),
+
+  /**
+   * Troca o servidor de teste de um card já em Pronto p/ Teste ou Em Testes.
+   * Resposta traz `mudou: false` se o valor for igual ao gravado.
+   */
+  trocarServidorTeste: (id: string, environment: string) =>
+    araraFetch.patch<Ok<Record<string, unknown>> & { mudou?: boolean }>(
+      `/api/dev/tickets/${id}/servidor-teste`, { environment },
+    ),
 
   /**
    * Reestima prazo de card atrasado (não-ASAP). Servidor recalcula a sexta 12:00

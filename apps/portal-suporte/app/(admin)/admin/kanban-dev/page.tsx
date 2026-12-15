@@ -56,6 +56,9 @@ import { arara } from '@/lib/arara/client'
 import { projetosApi } from '@/lib/api/projetos'
 import { corDoProjeto, corDoProjetoId, hexComAlpha } from '@/lib/projetos-cores'
 import { PainelDetalhe, PrazoSelo, dataCurta, tiposDoCard, type CardKanbanDev } from '@/components/kanban-dev/painel-detalhe'
+import { DialogoServidorTeste } from '@/components/kanban-dev/dialogo-servidor-teste'
+import { ServidoresTestePanel } from '@/components/kanban-dev/servidores-teste-panel'
+import { ehServidorTeste, labelServidorTeste, travaTeste } from '@/lib/servidores-teste'
 
 type Card = CardKanbanDev
 
@@ -80,6 +83,10 @@ export default function KanbanDevPage() {
     tempo_por_etapa: Record<string, { media_horas: number; amostras: number }>
   } | null>(null)
   const [reestimando, setReestimando] = useState<Card | null>(null)
+  /** Escolha de máquina ao entrar em Pronto p/ Teste (demais moves continuam soft). */
+  const [escolhendoServidor, setEscolhendoServidor] = useState<Card | null>(null)
+  const [salvandoServidor, setSalvandoServidor] = useState(false)
+  const [erroServidor, setErroServidor] = useState('')
   const [detalhe, setDetalheEstado] = useState<Card | null>(null)
   // Cartão pedido no endereço ao entrar. Lido uma vez, na montagem, como os filtros.
   const [linkPedido, setLinkPedido] = useState('')
@@ -351,8 +358,18 @@ export default function KanbanDevPage() {
 
   // ── Drag-and-drop ──
   // Soltar numa coluna move na hora (soft). Campos faltantes viram "!" no card.
-  const executarMover = useCallback(async (card: Card, para: DevStatus) => {
-    if (card.status === para) return
+  // Exceção: Pronto p/ Teste exige escolher o servidor de teste antes.
+  const executarMover = useCallback(async (
+    card: Card,
+    para: DevStatus,
+    extras?: { environment?: string },
+  ): Promise<{ ok: true } | { ok: false; erro?: string }> => {
+    if (card.status === para) return { ok: true }
+    if (para === 'pronto_para_teste' && !ehServidorTeste(extras?.environment)) {
+      setErroServidor('')
+      setEscolhendoServidor(card)
+      return { ok: false }
+    }
     // Cortesia: um em desenvolvimento por pessoa — o servidor também recusa.
     if (para === 'em_desenvolvimento') {
       const ocupado = cardAtivoDaPessoa(cards, card.assignee?.id, card.id)
@@ -360,19 +377,30 @@ export default function KanbanDevPage() {
         setAvisoDrag(
           `${ocupado.assignee?.full_name || 'Essa pessoa'} já tem o card ${numeroDev(ocupado.ticket_number, ocupado.dev_ticket_number ?? ocupado.devTicketNumber)} em desenvolvimento. Pause ou finalize esse antes de começar outro.`,
         )
-        return
+        return { ok: false }
       }
     }
     const anterior = card.status
-    setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, status: para } : c)))
-    if (detalhe?.id === card.id) setDetalheEstado((d) => (d ? { ...d, status: para } : d))
+    const envAnterior = card.environment
+    const patchLocal = extras?.environment
+      ? { status: para, environment: extras.environment }
+      : { status: para }
+    setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, ...patchLocal } : c)))
+    if (detalhe?.id === card.id) setDetalheEstado((d) => (d ? { ...d, ...patchLocal } : d))
     try {
-      await kanbanDevApi.mover(card.id, para)
+      await kanbanDevApi.mover(card.id, para, extras)
       carregar()
+      return { ok: true }
     } catch (err) {
-      setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, status: anterior } : c)))
-      if (detalhe?.id === card.id) setDetalheEstado((d) => (d ? { ...d, status: anterior } : d))
-      setAvisoDrag(err instanceof Error ? err.message : String(err))
+      setCards((prev) => prev.map((c) => (
+        c.id === card.id ? { ...c, status: anterior, environment: envAnterior } : c
+      )))
+      if (detalhe?.id === card.id) {
+        setDetalheEstado((d) => (d ? { ...d, status: anterior, environment: envAnterior } : d))
+      }
+      const msg = err instanceof Error ? err.message : String(err)
+      setAvisoDrag(msg)
+      return { ok: false, erro: msg }
     }
   }, [cards, carregar, detalhe?.id])
 
@@ -648,17 +676,40 @@ export default function KanbanDevPage() {
               )}
             </div>
           </div>
+          <ServidoresTestePanel cards={cards} />
         </div>
         </DndContext>
       </main>
 
+      {escolhendoServidor && (
+        <DialogoServidorTeste
+          card={escolhendoServidor}
+          cards={cards}
+          salvando={salvandoServidor}
+          erro={erroServidor}
+          onFechar={() => { if (!salvandoServidor) { setEscolhendoServidor(null); setErroServidor('') } }}
+          onConfirmar={(environment) => {
+            const card = escolhendoServidor
+            setSalvandoServidor(true)
+            setErroServidor('')
+            void executarMover(card, 'pronto_para_teste', { environment }).then((r) => {
+              if (r.ok) {
+                setEscolhendoServidor(null)
+                setErroServidor('')
+              } else if (r.erro) {
+                setErroServidor(r.erro)
+              }
+            }).finally(() => { setSalvandoServidor(false) })
+          }}
+        />
+      )}
       {reestimando && (
         <DialogoReestimar card={reestimando}
           onFechar={() => setReestimando(null)}
           onFeito={() => { setReestimando(null); abrirDetalhe(null); carregar() }} />
       )}
       {detalhe && (
-        <PainelDetalhe card={detalhe} devs={devs} onFechar={() => abrirDetalhe(null)}
+        <PainelDetalhe card={detalhe} cards={cards} devs={devs} onFechar={() => abrirDetalhe(null)}
           onAtualizado={carregar}
           onReestimar={podeMover ? () => { setReestimando(detalhe); abrirDetalhe(null) } : undefined} />
       )}
@@ -788,6 +839,14 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar, onChutarFundo
           </a>
         )}
         {card.version && <span>v{card.version}</span>}
+        {card.environment && travaTeste(card.status) && (
+          <span
+            className="rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary"
+            title="Servidor de teste"
+          >
+            {labelServidorTeste(card.environment)}
+          </span>
+        )}
         <PrazoSelo card={card} />
         {card.assignee?.full_name && <span className="truncate">· {card.assignee.full_name}</span>}
       </div>
