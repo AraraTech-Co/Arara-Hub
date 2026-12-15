@@ -11,6 +11,9 @@
  * dentro da linha vai para o disco (ARQUIVOS_DIR), como a API já faz com os
  * novos; marcador `arquivo:` é copiado como está.
  *
+ * Campo `created_at`/`updated_at` ausente na linha recebe o carimbo do registro
+ * (é o que o código de hoje lê quando o campo falta: `createdAt`/`updatedAt`).
+ *
  * Ordem: por `created_at` da plataforma, então a ordem de gravação no banco
  * novo (`seq`) repete a ordem que o findMany de hoje devolve.
  *
@@ -102,17 +105,23 @@ export async function copiar(o: Opcoes): Promise<{ contagens: Contagem[]; naoMap
       for (;;) {
         const r: pg.QueryResult = depoisDe
           ? await o.plataforma.query(
-              `SELECT id, data, created_at FROM model_records WHERE app_id = $1 AND model_name = $2 AND (created_at, id) > ($3, $4) ORDER BY created_at, id LIMIT ${LOTE}`,
+              `SELECT id, data, created_at, to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS criado_iso, to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS atualizado_iso FROM model_records WHERE app_id = $1 AND model_name = $2 AND (created_at, id) > ($3, $4) ORDER BY created_at, id LIMIT ${LOTE}`,
               [appId, nome, depoisDe.em, depoisDe.id],
             )
           : await o.plataforma.query(
-              `SELECT id, data, created_at FROM model_records WHERE app_id = $1 AND model_name = $2 ORDER BY created_at, id LIMIT ${LOTE}`,
+              `SELECT id, data, created_at, to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS criado_iso, to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS atualizado_iso FROM model_records WHERE app_id = $1 AND model_name = $2 ORDER BY created_at, id LIMIT ${LOTE}`,
               [appId, nome],
             )
         if (!r.rows.length) break
         for (const row of r.rows) {
           const data = (row.data ?? {}) as Record<string, unknown>
           const obj: Record<string, unknown> = { ...data, id: (typeof data.id === 'string' && data.id) || row.id }
+          // Linha sem os carimbos: o código de hoje cai no createdAt/updatedAt do
+          // registro (`c.created_at || c.createdAt`); aqui o registro some, então
+          // os carimbos dele entram no campo. `created_at` é timestamp sem fuso
+          // gravado em UTC pela plataforma, daí o to_char.
+          if (obj.created_at === undefined) obj.created_at = row.criado_iso
+          if (obj.updated_at === undefined) obj.updated_at = row.atualizado_iso
           for (const campo of t.arquivos) {
             const v = obj[campo]
             if (typeof v === 'string' && v.startsWith('data:')) {

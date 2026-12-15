@@ -68,8 +68,12 @@ test('copia só o app pedido, na ordem de criação, igual campo a campo, e avis
   const c = await T.conversas.porId(destino.pool, 'wac_c')
   const { createdAt, updatedAt, ...semApelidos } = c!
   void createdAt; void updatedAt
-  assert.deepEqual(semApelidos, { id: 'wac_c', remote_jid: '553', status: 'open', unread_count: 1, resposta_1: 'X', created_at: '2026-01-03T00:00:00.000Z' })
+  assert.deepEqual(semApelidos, { id: 'wac_c', remote_jid: '553', status: 'open', unread_count: 1, resposta_1: 'X', created_at: '2026-01-03T00:00:00.000Z', updated_at: '2026-01-03T00:00:00.000Z' })
   assert.equal('contact_name' in (await T.conversas.porId(destino.pool, 'wac_a'))!, true)
+  // Sem carimbo na linha: recebe o do registro, em UTC (o processo pode estar em outro fuso).
+  const semCarimbo = await T.conversas.porId(destino.pool, 'pk2')
+  assert.equal(semCarimbo!.created_at, '2026-01-02T00:00:00.000Z')
+  assert.equal(semCarimbo!.updated_at, '2026-01-02T00:00:00.000Z')
   const msgs = await T.mensagens.buscar(destino.pool, {}, { ordem: 'seq asc' })
   assert.deepEqual(msgs.map((m) => m.media_data), ['arquivo:abc.jpg', 'arquivo:novo.png'])
   assert.deepEqual(r.anexos, ['data:image/png;base64,AAAA'])
