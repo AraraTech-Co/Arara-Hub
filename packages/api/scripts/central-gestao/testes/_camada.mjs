@@ -103,10 +103,10 @@ export const B = 'usr-b-0002';
 export const INATIVO = 'usr-c-0003';
 export const ESTRANHO = 'usr-x-0009';
 
-// Um "mundo": os 3 models com dois membros ativos e um inativo.
+// Um "mundo": os models da Central, com dois membros ativos e um inativo.
 // `plataforma`: quem a plataforma dá como membro do app (ctx.users.membrosDoApp); `null` = função ausente.
 export function mundo({ semModel = [], fetch, plataforma = [{ id: A, name: 'Pessoa A' }, { id: B, name: 'Pessoa B' }, { id: INATIVO, name: 'Pessoa C' }] } = {}) {
-  const models = { Profile: criarModel('Profile'), Cartao: criarModel('Cartao'), CartaoEvento: criarModel('CartaoEvento'), RegistroMarketing: criarModel('RegistroMarketing') };
+  const models = { Profile: criarModel('Profile'), Cartao: criarModel('Cartao'), CartaoEvento: criarModel('CartaoEvento'), RegistroMarketing: criarModel('RegistroMarketing'), Documento: criarModel('Documento') };
   models.Profile.inserirCru('pkA', { id: A, name: 'Pessoa A', role: 'admin', active: true });
   models.Profile.inserirCru('pkB', { id: B, name: 'Pessoa B', role: 'membro', active: true });
   models.Profile.inserirCru('pkC', { id: INATIVO, name: 'Pessoa C', role: 'membro', active: false });

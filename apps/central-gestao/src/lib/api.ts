@@ -2,6 +2,7 @@
  * Cliente da Central de Gestão. Entrada só pelo Hub (SSO); chama a própria API
  * só com o JWT da pessoa — nunca com chave de app.
  */
+import type { CartaoQueCita, Documento } from './documentos'
 import type { RespostaLista } from './lista'
 import type { Status, StatusMkt } from './nomes'
 import type { RespostaOrigens } from './origens'
@@ -62,7 +63,7 @@ export type Eu = { id: string; name: string; role: Papel }
 /** Editor e admin gravam; leitor só lê. A recusa de verdade é no servidor. */
 export const podeEditar = (eu: Eu) => eu.role === 'editor' || eu.role === 'admin'
 export const PAPEIS: { id: Papel; nome: string; texto: string }[] = [
-  { id: 'leitor', nome: 'Leitor', texto: 'Vê o resumo, o quadro e o marketing.' },
+  { id: 'leitor', nome: 'Leitor', texto: 'Vê o resumo, o quadro, o marketing e os documentos.' },
   { id: 'editor', nome: 'Editor', texto: 'Também cria, edita, move e arquiva.' },
   { id: 'admin', nome: 'Admin', texto: 'Também muda o papel das pessoas.' },
 ]
@@ -194,6 +195,37 @@ export const api = {
     chamar<{ registro: RegistroMkt }>('/marketing', { method: 'POST', body: JSON.stringify(dados) }),
   editarMkt: (id: string, dados: Record<string, unknown>) =>
     chamar<{ registro: RegistroMkt }>(`/marketing/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(dados) }),
+  /** Todos os documentos que a pessoa vê, no filtro, de 200 em 200. */
+  async documentos(f: { tipo?: string; q?: string }): Promise<{ itens: Documento[]; total: number; incompleto: boolean }> {
+    const itens: Documento[] = []
+    let offset: number | null = 0
+    let total = 0
+    let incompleto = false
+    while (offset !== null) {
+      const qs = new URLSearchParams()
+      if (f.tipo) qs.set('tipo', f.tipo)
+      if (f.q?.trim()) qs.set('q', f.q.trim())
+      if (offset) qs.set('offset', String(offset))
+      const r: { itens: Documento[]; total: number; proximo_offset: number | null; incompleto?: boolean } = await chamar(`/documentos?${qs.toString()}`)
+      itens.push(...r.itens)
+      total = r.total
+      incompleto = incompleto || !!r.incompleto
+      offset = r.proximo_offset
+    }
+    return { itens, total, incompleto }
+  },
+  /** Primeira página da busca, para o seletor do cartão. */
+  buscarDocumentos: (q: string) =>
+    chamar<{ itens: Documento[]; total: number }>(`/documentos?${new URLSearchParams(q.trim() ? { q: q.trim() } : {})}`),
+  /** Só os que a pessoa vê voltam: o que faltar é sem acesso. */
+  documentosPorIds: (ids: string[]) => chamar<{ itens: Documento[] }>(`/documentos?ids=${ids.map(encodeURIComponent).join(',')}`),
+  documento: (id: string) => chamar<{ documento: Documento; cartoes: CartaoQueCita[]; cartoes_incompleto?: boolean }>(`/documentos/${encodeURIComponent(id)}`),
+  criarDoc: (dados: Record<string, unknown>) =>
+    chamar<{ documento: Documento; repetido?: boolean }>('/documentos', { method: 'POST', body: JSON.stringify(dados) }),
+  editarDoc: (id: string, dados: Record<string, unknown>) =>
+    chamar<{ documento: Documento }>(`/documentos/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(dados) }),
+  novaVersao: (id: string, dados: Record<string, unknown>) =>
+    chamar<{ documento: Documento }>(`/documentos/${encodeURIComponent(id)}/versoes`, { method: 'POST', body: JSON.stringify(dados) }),
   resumo: (mes?: string) => chamar<Resumo>(`/resumo${mes ? `?mes=${encodeURIComponent(mes)}` : ''}`),
   lista: (indicador: string, mes: string, offset: number) =>
     chamar<RespostaLista>(`/lista?${new URLSearchParams({ indicador, ...(mes ? { mes } : {}), offset: String(offset) })}`),

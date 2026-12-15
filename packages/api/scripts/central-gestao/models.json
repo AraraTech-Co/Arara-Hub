@@ -182,5 +182,130 @@
         }
       }
     }
+  },
+  {
+    "name": "Documento",
+    "schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "chave_criacao",
+        "titulo",
+        "tipo",
+        "dono_id",
+        "visibilidade",
+        "versoes",
+        "versao"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chave_criacao": {
+          "type": "string"
+        },
+        "titulo": {
+          "type": "string"
+        },
+        "tipo": {
+          "type": "string"
+        },
+        "dono_id": {
+          "type": "string"
+        },
+        "visibilidade": {
+          "type": "string"
+        },
+        "versoes": {
+          "type": "array"
+        },
+        "vigente_id": {
+          "type": "string"
+        },
+        "criado_por": {
+          "type": "string"
+        },
+        "criado_em": {
+          "type": "string"
+        },
+        "alterado_por": {
+          "type": "string"
+        },
+        "alterado_em": {
+          "type": "string"
+        },
+        "versao": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  {
+    "name": "ResumoDiario",
+    "schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "data",
+        "situacao",
+        "versao"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chave_criacao": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string"
+        },
+        "titulo": {
+          "type": "string"
+        },
+        "texto": {
+          "type": "string"
+        },
+        "cartoes_ids": {
+          "type": "array"
+        },
+        "documentos_ids": {
+          "type": "array"
+        },
+        "situacao": {
+          "type": "string"
+        },
+        "autor_id": {
+          "type": "string"
+        },
+        "publicado_por": {
+          "type": "string"
+        },
+        "publicado_em": {
+          "type": "string"
+        },
+        "versoes_texto": {
+          "type": "array"
+        },
+        "repetido_de": {
+          "type": "string"
+        },
+        "criado_por": {
+          "type": "string"
+        },
+        "criado_em": {
+          "type": "string"
+        },
+        "alterado_por": {
+          "type": "string"
+        },
+        "alterado_em": {
+          "type": "string"
+        },
+        "versao": {
+          "type": "integer"
+        }
+      }
+    }
   }
 ]

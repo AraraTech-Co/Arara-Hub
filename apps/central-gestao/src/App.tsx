@@ -12,6 +12,7 @@ import { Lista } from './Lista'
 import { pedidoDaUrl } from './lib/lista'
 import { Resumo } from './Resumo'
 import { Marketing } from './Marketing'
+import { Documentos } from './Documentos'
 
 type Estado =
   | { tipo: 'carregando' }
@@ -75,7 +76,7 @@ export default function App() {
   )
 }
 
-type Aba = 'resumo' | 'kanban' | 'marketing' | 'acessos' | 'lista'
+type Aba = 'resumo' | 'kanban' | 'marketing' | 'documentos' | 'acessos' | 'lista'
 
 function Topo({ eu, aba, onAba }: { eu?: Eu; aba?: Aba; onAba?: (a: Aba) => void }) {
   return (
@@ -89,6 +90,7 @@ function Topo({ eu, aba, onAba }: { eu?: Eu; aba?: Aba; onAba?: (a: Aba) => void
           <button type="button" className={aba === 'resumo' ? 'ativa' : ''} aria-current={aba === 'resumo' ? 'page' : undefined} onClick={() => onAba('resumo')}>Resumo</button>
           <button type="button" className={aba === 'kanban' ? 'ativa' : ''} aria-current={aba === 'kanban' ? 'page' : undefined} onClick={() => onAba('kanban')}>Kanban</button>
           <button type="button" className={aba === 'marketing' ? 'ativa' : ''} aria-current={aba === 'marketing' ? 'page' : undefined} onClick={() => onAba('marketing')}>Marketing</button>
+          <button type="button" className={aba === 'documentos' ? 'ativa' : ''} aria-current={aba === 'documentos' ? 'page' : undefined} onClick={() => onAba('documentos')}>Documentos</button>
           {eu?.role === 'admin' && (
             <button type="button" className={aba === 'acessos' ? 'ativa' : ''} aria-current={aba === 'acessos' ? 'page' : undefined} onClick={() => onAba('acessos')}>Acessos</button>
           )}
@@ -134,6 +136,8 @@ function Principal({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => voi
           <Resumo onSessaoPerdida={onSessaoPerdida} onAbrirKanban={() => irPara('kanban')} onAbrirMarketing={() => irPara('marketing')} />
         ) : aba === 'marketing' ? (
           <Marketing membros={membros} nomeDe={nomeDe} onSessaoPerdida={onSessaoPerdida} leitura={!podeEditar(eu)} />
+        ) : aba === 'documentos' ? (
+          <Documentos eu={eu} nomeDe={nomeDe} onSessaoPerdida={onSessaoPerdida} />
         ) : aba === 'acessos' && eu.role === 'admin' ? (
           <Acessos eu={eu} onSessaoPerdida={onSessaoPerdida} />
         ) : (
