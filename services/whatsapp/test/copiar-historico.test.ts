@@ -28,6 +28,7 @@ before(async () => {
   await ins('pk2', 'app1', 'portal-suporte-WhatsAppConversation', { remote_jid: '552' }, '2026-01-02 00:00:00')
   await ins('pk4', 'app1', 'portal-suporte-WhatsAppMessage', { id: 'wam_1', conversation_id: 'wac_a', body: 'oi', media_data: 'arquivo:abc.jpg' }, '2026-01-01 00:00:01')
   await ins('pk5', 'app1', 'portal-suporte-WhatsAppMessage', { id: 'wam_2', conversation_id: 'wac_a', media_data: 'data:image/png;base64,AAAA' }, '2026-01-01 00:00:02')
+  await ins('pk9', 'app1', 'portal-suporte-WhatsAppMessage', { id: 'wam_3', conversationId: 'wac_a', body: 'só camelCase' }, '2026-01-01 00:00:03')
   await ins('pk6', 'app1', 'portal-suporte-WaFlow', { id: 'velho' }, '2026-01-01 00:00:00')
   await ins('pk7', 'app2', 'portal-crm-WhatsAppConversation', { id: 'outro_app' }, '2026-01-01 00:00:00')
   await ins('pk8', 'app1', 'portal-suporte-Ticket', { id: 'tk1' }, '2026-01-01 00:00:00')
@@ -75,7 +76,11 @@ test('copia só o app pedido, na ordem de criação, igual campo a campo, e avis
   assert.equal(semCarimbo!.created_at, '2026-01-02T00:00:00.000Z')
   assert.equal(semCarimbo!.updated_at, '2026-01-02T00:00:00.000Z')
   const msgs = await T.mensagens.buscar(destino.pool, {}, { ordem: 'seq asc' })
-  assert.deepEqual(msgs.map((m) => m.media_data), ['arquivo:abc.jpg', 'arquivo:novo.png'])
+  assert.deepEqual(msgs.map((m) => m.media_data), ['arquivo:abc.jpg', 'arquivo:novo.png', undefined])
+  const camel = msgs[2]
+  assert.equal(camel.conversationId, 'wac_a')
+  assert.equal(camel.conversation_id, '')
+  assert.equal(r.contagens.find((c) => c.model === 'WhatsAppMessage')!.semConversa, 1)
   assert.deepEqual(r.anexos, ['data:image/png;base64,AAAA'])
 })
 
@@ -83,5 +88,5 @@ test('rodar de novo não duplica', async () => {
   const r = await rodar()
   assert.equal(r.ok, true)
   assert.equal(await T.conversas.contar(destino.pool), 3)
-  assert.equal(await T.mensagens.contar(destino.pool), 2)
+  assert.equal(await T.mensagens.contar(destino.pool), 3)
 })

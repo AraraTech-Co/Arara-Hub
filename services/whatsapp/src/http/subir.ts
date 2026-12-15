@@ -9,7 +9,7 @@ import { abrirAmbiente } from '../ambiente.js'
 import { Agendador } from '../agendador/agendador.js'
 import { tarefasDoAgendador } from '../agendador/tarefas.js'
 import { contextoInterno } from '../nucleo/interno.js'
-import { registroCompleto } from '../rotas/registro.js'
+import { registroCompleto, esperarSegundoPlano } from '../rotas/registro.js'
 import { Envelope, executarEnvelope, type Ambiente } from './executar.js'
 import { CABECALHO_TOKEN, tokenConfere } from './token-interno.js'
 
@@ -93,6 +93,7 @@ export async function subirApi(config: Config): Promise<void> {
   agendador.iniciar()
   app.addHook('onClose', async () => {
     await agendador.parar()
+    await esperarSegundoPlano()
     await amb.fechar()
   })
   await app.listen({ port: config.porta, host: config.host })

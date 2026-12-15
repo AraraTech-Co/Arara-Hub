@@ -44,7 +44,7 @@ export const MAPA: Record<string, keyof typeof T> = {
 
 const LOTE = 500
 
-export type Contagem = { model: string; origem: number; destino: number; gravadas: number; anexosParaDisco: number }
+export type Contagem = { model: string; origem: number; destino: number; gravadas: number; anexosParaDisco: number; semConversa: number }
 
 function q(nome: string): string {
   return '"' + nome.split('"').join('""') + '"'
@@ -96,7 +96,7 @@ export async function copiar(o: Opcoes): Promise<{ contagens: Contagem[]; naoMap
   for (const [model, tabela] of Object.entries(MAPA)) {
     const t = T[tabela]
     const nome = `${o.slug}-${model}`
-    const c: Contagem = { model, origem: 0, destino: 0, gravadas: 0, anexosParaDisco: 0 }
+    const c: Contagem = { model, origem: 0, destino: 0, gravadas: 0, anexosParaDisco: 0, semConversa: 0 }
     const total = await o.plataforma.query(`SELECT count(*)::int AS n FROM model_records WHERE app_id = $1 AND model_name = $2`, [appId, nome])
     c.origem = total.rows[0].n
     if (!o.soContar) {
@@ -122,6 +122,13 @@ export async function copiar(o: Opcoes): Promise<{ contagens: Contagem[]; naoMap
           // gravado em UTC pela plataforma, daí o to_char.
           if (obj.created_at === undefined) obj.created_at = row.criado_iso
           if (obj.updated_at === undefined) obj.updated_at = row.atualizado_iso
+          // `mensagens.conversation_id` é NOT NULL. Mensagem antiga só com o
+          // apelido camelCase (ou sem nenhum) recebe '' — o mesmo que os leitores
+          // novos esperam (ver conversas/mensagens.ts) — e é contada no relatório.
+          if (tabela === 'mensagens' && (obj.conversation_id === undefined || obj.conversation_id === null)) {
+            obj.conversation_id = ''
+            c.semConversa++
+          }
           for (const campo of t.arquivos) {
             const v = obj[campo]
             if (typeof v === 'string' && v.startsWith('data:')) {
@@ -138,7 +145,7 @@ export async function copiar(o: Opcoes): Promise<{ contagens: Contagem[]; naoMap
     }
     c.destino = await t.contar(o.destino)
     contagens.push(c)
-    o.log(`${model.padEnd(22)} origem ${String(c.origem).padStart(7)}  destino ${String(c.destino).padStart(7)}  gravadas ${c.gravadas}${c.anexosParaDisco ? `  anexos para o disco ${c.anexosParaDisco}` : ''}`)
+    o.log(`${model.padEnd(22)} origem ${String(c.origem).padStart(7)}  destino ${String(c.destino).padStart(7)}  gravadas ${c.gravadas}${c.anexosParaDisco ? `  anexos para o disco ${c.anexosParaDisco}` : ''}${c.semConversa ? `  sem conversation_id ${c.semConversa}` : ''}`)
   }
   const ok = o.soContar || contagens.every((c) => c.destino >= c.origem)
   return { contagens, naoMapeados, ok }
