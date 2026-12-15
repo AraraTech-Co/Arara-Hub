@@ -58,7 +58,7 @@ export function montarServidor(deps: Dependencias): FastifyInstance {
       const e = Envelope.safeParse(req.body)
       if (!e.success) return reply.status(400).send({ success: false, error: 'Envelope inválido' })
       const r = await executarEnvelope(amb, e.data)
-      return reply.status(200).send({ status: r.status, headers: r.headers ?? {}, body: r.body ?? null })
+      return reply.status(200).send({ status: r.status, headers: r.headers ?? {}, body: r.body ?? null, ...(r.naoTenho ? { naoTenho: true } : {}) })
     })
   }
 

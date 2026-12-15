@@ -58,6 +58,7 @@ test('rota que o serviço não tem volta 404 dentro do envelope', async () => {
   const r = await executar({ chave: 'GET /whatsapp/nao-existe' })
   assert.equal(r.statusCode, 200)
   assert.equal(r.json().status, 404)
+  assert.equal(r.json().naoTenho, true)
 })
 
 test('repasse de ponta a ponta: guarda, rota e resposta no envelope', async () => {

@@ -51,9 +51,10 @@ function atorDe(user: unknown): string | null {
   return null
 }
 
-export async function executarEnvelope(amb: Ambiente, e: Envelope): Promise<Resposta> {
+/** `naoTenho`: a API usa o handler de sempre para esta rota. */
+export async function executarEnvelope(amb: Ambiente, e: Envelope): Promise<Resposta & { naoTenho?: true }> {
   const rota = amb.registro.achar(e.chave)
-  if (!rota) return naoEncontrada(e.chave)
+  if (!rota) return { ...naoEncontrada(e.chave), naoTenho: true }
   const ctx: Contexto = {
     method: e.chave.split(' ')[0],
     params: e.params,
