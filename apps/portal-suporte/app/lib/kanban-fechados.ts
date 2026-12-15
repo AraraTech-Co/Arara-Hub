@@ -2,15 +2,12 @@
  * Fechados arquivados no Kanban de Suporte.
  *
  * O quadro recebe só os 50 fechados mais recentes; o servidor diz quantos ficaram
- * de fora em `fechados_ocultos`. O botão "Arquivados (N)" busca de novo com
- * `?arquivados=1`, que devolve todos. Nada é apagado.
+ * de fora em `fechados_ocultos`. O botão "Arquivados (N)" abre a página
+ * "Chamados arquivados", que lista todos com busca. Nada é apagado.
  */
 
 export const URL_DO_QUADRO = '/api/tickets/kanban'
-
-export function urlDoQuadro(verArquivados: boolean): string {
-  return verArquivados ? `${URL_DO_QUADRO}?arquivados=1` : URL_DO_QUADRO
-}
+export const PAGINA_DOS_ARQUIVADOS = '/admin/tickets/arquivados'
 
 /** Quantos fechados o servidor deixou de fora (0 quando o campo falta ou não é número). */
 export function fechadosOcultos(res: unknown): number {
@@ -20,7 +17,6 @@ export function fechadosOcultos(res: unknown): number {
 }
 
 /** Texto do botão; `null` = o botão não aparece. */
-export function rotuloDosArquivados(verArquivados: boolean, ocultos: number): string | null {
-  if (verArquivados) return 'Ocultar arquivados'
+export function rotuloDosArquivados(ocultos: number): string | null {
   return ocultos > 0 ? `Arquivados (${ocultos})` : null
 }

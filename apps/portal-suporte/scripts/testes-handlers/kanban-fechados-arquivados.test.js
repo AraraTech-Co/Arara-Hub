@@ -6,8 +6,11 @@
 //   - handler EXPORTADO de GET /tickets/kanban: 55 fechados → 50 mais recentes e
 //     ocultos 5; com `arquivados=1`, os 55 e ocultos 0; outro valor não libera;
 //     com 50 fechados nada sai; os abertos nunca saem;
-//   - lib/kanban-fechados.ts (o arquivo real): URL, leitura do número e rótulo;
-//   - a tela usa a lib, relê ao trocar e mostra o botão.
+//   - lib/kanban-fechados.ts (o arquivo real): leitura do número e rótulo; o
+//     botão do quadro é um link para /admin/tickets/arquivados;
+//   - lib/chamados-arquivados.ts (o arquivo real): lê todos os fechados em lotes
+//     (passa dos 500), separa o Suporte, ordena, marca os 50 do quadro e busca;
+//   - a página usa a lib.
 // MUTAÇÕES: aplicadas uma vez cada no handler, reprovadas pela bateria.
 //
 // Roda com: node kanban-fechados-arquivados.test.js
@@ -20,6 +23,8 @@ const { reply, ok, fim, ARQ } = require('./_carregar.js')
 const APP = path.resolve(__dirname, '../../app')
 const LIB = process.env.KANBAN_FECHADOS_LIB || path.join(APP, 'lib/kanban-fechados.ts')
 const TELA = process.env.KANBAN_FECHADOS_TELA || path.join(APP, '(admin)/admin/kanban/page.tsx')
+const PAG_LIB = process.env.ARQUIVADOS_LIB || path.join(APP, 'lib/chamados-arquivados.ts')
+const PAG = process.env.ARQUIVADOS_PAG || path.join(APP, '(admin)/admin/tickets/arquivados/page.tsx')
 
 function codigoDe(marca) {
   const s = fs.readFileSync(ARQ, 'utf8')
@@ -144,29 +149,78 @@ function semComentarios(src) {
     caso(`mutação "${nome}" é pega (${fm.slice(0, 1).join('')})`, fm.length > 0, 'sobreviveu')
   }
 
-  // ── Lib real ──
+  // ── Lib do botão (arquivo real) ──
   let lib = null
   try { lib = await import(pathToFileURL(LIB).href) } catch (e) { lib = { erro: String(e && e.message) } }
   const r = (fn) => { try { return fn() } catch (e) { return 'ERRO:' + (e && e.message) } }
-  caso('lib: URL sem arquivados', r(() => lib.urlDoQuadro(false)) === '/api/tickets/kanban', r(() => lib.urlDoQuadro(false)))
-  caso('lib: URL com arquivados', r(() => lib.urlDoQuadro(true)) === '/api/tickets/kanban?arquivados=1', r(() => lib.urlDoQuadro(true)))
-  caso('lib: lê fechados_ocultos', r(() => lib.fechadosOcultos({ fechados_ocultos: 319 })) === 319, r(() => lib.fechadosOcultos({ fechados_ocultos: 319 })))
-  caso('lib: sem o campo, lixo ou negativo dá 0',
+  caso('botão: lê fechados_ocultos', r(() => lib.fechadosOcultos({ fechados_ocultos: 319 })) === 319, r(() => lib.fechadosOcultos({ fechados_ocultos: 319 })))
+  caso('botão: sem o campo, lixo ou negativo dá 0',
     r(() => [lib.fechadosOcultos({}), lib.fechadosOcultos(null), lib.fechadosOcultos({ fechados_ocultos: 'x' }), lib.fechadosOcultos({ fechados_ocultos: -2 })].join()) === '0,0,0,0',
     r(() => [lib.fechadosOcultos({}), lib.fechadosOcultos(null), lib.fechadosOcultos({ fechados_ocultos: 'x' }), lib.fechadosOcultos({ fechados_ocultos: -2 })].join()))
-  caso('lib: botão some sem ocultos', r(() => lib.rotuloDosArquivados(false, 0)) === null, r(() => lib.rotuloDosArquivados(false, 0)))
-  caso('lib: botão "Arquivados (N)"', r(() => lib.rotuloDosArquivados(false, 5)) === 'Arquivados (5)', r(() => lib.rotuloDosArquivados(false, 5)))
-  caso('lib: aberto mostra "Ocultar arquivados" (o servidor manda ocultos 0)', r(() => lib.rotuloDosArquivados(true, 0)) === 'Ocultar arquivados', r(() => lib.rotuloDosArquivados(true, 0)))
+  caso('botão: some sem ocultos', r(() => lib.rotuloDosArquivados(0)) === null, r(() => lib.rotuloDosArquivados(0)))
+  caso('botão: "Arquivados (N)"', r(() => lib.rotuloDosArquivados(5)) === 'Arquivados (5)', r(() => lib.rotuloDosArquivados(5)))
+  caso('botão: leva à página dos arquivados', r(() => lib.PAGINA_DOS_ARQUIVADOS) === '/admin/tickets/arquivados', r(() => lib.PAGINA_DOS_ARQUIVADOS))
 
-  // ── Tela (texto sem comentários) ──
+  // ── Quadro (texto sem comentários) ──
   const tela = semComentarios(fs.readFileSync(TELA, 'utf8'))
   const um = (t) => tela.split(t).length - 1 === 1
-  caso('tela: busca pela URL da lib', um('araraFetch.get<Resposta>(urlDoQuadro(verArquivados))'), 'ausente')
-  caso('tela: não busca mais a URL fixa', !tela.includes("araraFetch.get<Resposta>('/api/tickets/kanban')"), 'URL fixa')
-  caso('tela: guarda o número do servidor', um('setOcultos(fechadosOcultos(t))'), 'ausente')
-  caso('tela: relê ao trocar', um('}, [verArquivados])'), 'dependência')
-  caso('tela: botão com o rótulo da lib e alterna', um('rotuloDosArquivados(verArquivados, ocultos)') && um('onClick={() => setVerArquivados((v) => !v)}') && um('{rotuloArquivados && ('), 'botão')
+  caso('quadro: busca a URL de sempre', um('araraFetch.get<Resposta>(URL_DO_QUADRO)'), 'ausente')
+  caso('quadro: guarda o número do servidor', um('setOcultos(fechadosOcultos(t))'), 'ausente')
+  caso('quadro: o botão é um link para a página', um('href={PAGINA_DOS_ARQUIVADOS}') && um('{rotuloArquivados && (') && um('rotuloDosArquivados(ocultos)'), 'link')
 
-  caso('SENTINELA: total de casos', casos === 25, casos)
+  // ── Página "Chamados arquivados" (lib real) ──
+  let pg = null
+  try { pg = await import(pathToFileURL(PAG_LIB).href) } catch (e) { pg = { erro: String(e && e.message) } }
+  // 450 linhas na tabela, mais novas primeiro (como a plataforma devolve):
+  // 430 fechados do Suporte, 10 fechados do Dev e 10 abertos. Lotes de 200.
+  const BANCO = []
+  for (let k = 0; k < 450; k++) {
+    const tipo = k % 45 === 7 ? 'dev' : k % 45 === 8 ? 'aberto' : 'sup'
+    BANCO.push({
+      id: 'c' + k, ticket_number: 'TCK' + String(k).padStart(4, '0'),
+      title: k === 3 ? 'Nota fiscal não sai' : 'Chamado ' + k, company_name: k === 3 ? 'Padaria São João' : 'Empresa',
+      contact_email: k === 4 ? 'Maria@Exemplo.com' : null,
+      status: tipo === 'aberto' ? 'em_atendimento' : 'fechado', quadro: tipo === 'dev' ? 'dev' : null,
+      updated_at: new Date(AGORA - ((k * 7919) % 450) * MIN).toISOString(),
+    })
+  }
+  const pedidos = []
+  async function getFake(url) {
+    pedidos.push(url)
+    const q = new URL('http://x' + url).searchParams
+    // O servidor filtra só pelo que vem na query (status); quadro=todos não filtra.
+    let rows = BANCO.filter((t) => !q.get('status') || t.status === q.get('status'))
+    const off = Number(q.get('offset') || 0), lim = Math.min(500, Number(q.get('limit') || 500))
+    return { data: rows.slice(off, off + lim) }
+  }
+  const SUP_FECHADOS = BANCO.filter((t) => t.status === 'fechado' && !t.quadro).length
+  let lidos = null
+  try { lidos = await pg.lerFechados(getFake) } catch (e) { lidos = 'ERRO:' + (e && e.message) }
+  caso('página: lê todos os fechados do Suporte, passando dos lotes', Array.isArray(lidos) && lidos.length === SUP_FECHADOS && SUP_FECHADOS > 400, [Array.isArray(lidos) ? lidos.length : lidos, SUP_FECHADOS])
+  caso('página: pede status=fechado e quadro=todos, em lotes de 200 até o lote curto',
+    pedidos.join('|') === [0, 200, 400].map((o) => `/api/tickets?status=fechado&quadro=todos&limit=200&offset=${o}`).join('|'), pedidos)
+  caso('página: deixa de fora fechados do Dev e abertos', Array.isArray(lidos) && lidos.every((t) => t.status === 'fechado' && !t.quadro), 'misturou')
+  let lotesFake = 0
+  const r2 = await pg.lerFechados(async () => { lotesFake++; return { data: Array.from({ length: 200 }, (_, n) => ({ id: 'z' + lotesFake + '-' + n, status: 'fechado' })) } }).then(() => 'voltou', (e) => 'lançou')
+  caso('página: lote sempre cheio para no limite e avisa', r2 === 'lançou' && lotesFake === 50, [r2, lotesFake])
+  const r3 = await pg.lerFechados(async () => ({ erro: 'x' })).then((x) => x.length, (e) => 'lançou')
+  caso('página: resposta sem lista dá vazio, sem laço', r3 === 0, r3)
+  const ord = Array.isArray(lidos) ? pg.ordenar(lidos) : []
+  const datas = ord.map((t) => t.updated_at)
+  caso('página: mais recente primeiro', datas.length > 0 && datas.every((d, n) => n === 0 || datas[n - 1] >= d), datas.slice(0, 3))
+  const nq = pg.idsNoQuadro(ord)
+  caso('página: marca os 50 primeiros como no quadro', nq.size === 50 && ord.slice(0, 50).every((t) => nq.has(t.id)) && !nq.has(ord[50].id), nq.size)
+  caso('página: busca sem acento e sem maiúscula no título e na empresa',
+    pg.filtrar(ord, 'nota fiscal nao').map((t) => t.id).join() === 'c3' && pg.filtrar(ord, 'SAO JOAO').map((t) => t.id).join() === 'c3', pg.filtrar(ord, 'nota fiscal nao').length)
+  caso('página: busca por número e e-mail', pg.filtrar(ord, 'tck0004').map((t) => t.id).join() === 'c4' && pg.filtrar(ord, 'maria@exemplo').map((t) => t.id).join() === 'c4', 'número/e-mail')
+  caso('página: busca vazia devolve tudo', pg.filtrar(ord, '  ').length === ord.length, 'vazio')
+  caso('página: link da ficha do chamado', pg.linkDoChamado('a b') === '/admin/tickets/view/?id=a%20b', pg.linkDoChamado('a b'))
+
+  const pag = semComentarios(fs.readFileSync(PAG, 'utf8'))
+  const umP = (t) => pag.split(t).length - 1 === 1
+  caso('página: usa a lib para ler, ordenar e marcar', umP('lerFechados((url) => araraFetch.get<{ data?: unknown }>(url))') && umP('setLista(ordenar(r))') && umP('idsNoQuadro(lista || [])'), 'lib')
+  caso('página: a busca filtra a tabela e cada linha abre a ficha', umP('filtrar(lista || [], termo)') && pag.split('href={linkDoChamado(String(t.id))}').length - 1 === 2, 'busca/link')
+
+  caso('SENTINELA: total de casos', casos === 34, casos)
   fim()
 })().catch((e) => { console.error(e); process.exit(1) })
