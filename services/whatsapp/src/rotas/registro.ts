@@ -2,9 +2,11 @@
 import { Registro } from '../nucleo/rota.js'
 import { rotasDeCadastros } from './cadastros.js'
 import { rotasDaInbox, segundoPlanoDaInbox } from './inbox.js'
+import { rotasDeManutencao } from './manutencao.js'
+import { rotasDeOperacao } from './operacao.js'
 
 export function registroCompleto(): Registro {
-  return new Registro().adicionar(...rotasDeCadastros, ...rotasDaInbox)
+  return new Registro().adicionar(...rotasDeCadastros, ...rotasDaInbox, ...rotasDeOperacao, ...rotasDeManutencao)
 }
 
 /** Trabalho em segundo plano que as rotas disparam (nome de grupo, marcar lida): aguardado na saída. */
