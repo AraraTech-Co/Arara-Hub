@@ -69,6 +69,8 @@ export type Contexto = Requisicao & {
   plat: Plataforma
   rede: Rede
   relogio: Relogio
+  /** A fila por conversa (só no papel `api`, para a entrada do webhook enfileirar). */
+  fila?: import('../fila/fila.js').Fila
   /** Prova de que a chamada veio do agendador do próprio serviço (nunca vem de fora). */
   agendadorInterno?: boolean
   log: { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void }

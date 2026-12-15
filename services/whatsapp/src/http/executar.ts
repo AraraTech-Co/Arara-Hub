@@ -14,6 +14,7 @@
 import { z } from 'zod'
 import type { Pool } from 'pg'
 import type { App } from '../plataforma/real.js'
+import type { Fila } from '../fila/fila.js'
 import type { Contexto, Plataforma, Rede, Resposta } from '../nucleo/contexto.js'
 import { executarRota, naoEncontrada, type Registro } from '../nucleo/rota.js'
 
@@ -43,6 +44,8 @@ export type Ambiente = {
   rede: () => Rede
   relogio?: () => number
   log: Contexto['log']
+  /** A fila, para as rotas que enfileiram (a entrada do webhook). */
+  fila?: Fila
 }
 
 function atorDe(user: unknown): string | null {
@@ -71,6 +74,7 @@ export async function executarEnvelope(amb: Ambiente, e: Envelope): Promise<Resp
     rede: amb.rede(),
     relogio: { agora: amb.relogio ?? Date.now },
     log: amb.log,
+    fila: amb.fila,
   }
   return executarRota(rota, ctx)
 }

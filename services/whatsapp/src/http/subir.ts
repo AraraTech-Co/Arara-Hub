@@ -4,8 +4,11 @@
  */
 import Fastify, { type FastifyInstance } from 'fastify'
 import type { Config } from '../config.js'
-import { criarPool, type Pool } from '../db/pool.js'
-import { PlataformaReal } from '../plataforma/real.js'
+import type { Pool } from '../db/pool.js'
+import { abrirAmbiente } from '../ambiente.js'
+import { Agendador } from '../agendador/agendador.js'
+import { tarefasDoAgendador } from '../agendador/tarefas.js'
+import { contextoInterno } from '../nucleo/interno.js'
 import { registroCompleto } from '../rotas/registro.js'
 import { Envelope, executarEnvelope, type Ambiente } from './executar.js'
 import { CABECALHO_TOKEN, tokenConfere } from './token-interno.js'
@@ -66,22 +69,31 @@ export function montarServidor(deps: Dependencias): FastifyInstance {
 }
 
 export async function subirApi(config: Config): Promise<void> {
-  const pool = criarPool(config.waDatabaseUrl)
-  const plataforma = await PlataformaReal.abrir(config.plataformaDatabaseUrl, config.appSlug)
+  const amb = await abrirAmbiente(config)
   const app = montarServidor({
     config,
-    pool,
+    pool: amb.pool,
     ambiente: {
-      pool,
+      pool: amb.pool,
       registro: registroCompleto(),
-      app: plataforma.app,
-      plataforma: (ator) => plataforma.paraRequisicao(ator),
-      rede: () => plataforma.rede(),
+      app: amb.plataforma.app,
+      plataforma: (ator) => amb.plataforma.paraRequisicao(ator),
+      rede: () => amb.plataforma.rede(),
+      fila: amb.fila,
+    },
+    saudeExtra: async () => {
+      await amb.redis.ping()
+      const s = await amb.fila.situacao()
+      return { redis: 'ok', fila_pendentes: s.pendentes.reduce((a, b) => a + b, 0), fila_mortas: s.mortas }
     },
   })
+  // O agendador mora no papel `api` (um contêiner); a trava no Redis cobre o
+  // caso de haver mais de um.
+  const agendador = new Agendador(amb.redis, tarefasDoAgendador(), () => contextoInterno(amb.base(app.log), {}), app.log)
+  agendador.iniciar()
   app.addHook('onClose', async () => {
-    await pool.end()
-    await plataforma.fechar()
+    await agendador.parar()
+    await amb.fechar()
   })
   await app.listen({ port: config.porta, host: config.host })
 }
