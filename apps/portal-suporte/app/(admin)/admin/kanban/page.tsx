@@ -3,7 +3,8 @@
 import { Suspense, useEffect, useState } from 'react'
 import { arara, araraFetch } from '@/lib/arara/client'
 import { ehAgenteAtivo } from '@/lib/arara/auth-storage'
-import { urlDoQuadro, fechadosOcultos, rotuloDosArquivados } from '@/lib/kanban-fechados'
+import Link from 'next/link'
+import { URL_DO_QUADRO, fechadosOcultos, rotuloDosArquivados, PAGINA_DOS_ARQUIVADOS } from '@/lib/kanban-fechados'
 
 /** `/tickets/kanban` devolve `{ data: {coluna: [...]}, count }` (o quadro Dev recebe `tickets`). */
 type Resposta = { data?: unknown; count?: number; fechados_ocultos?: number }
@@ -26,19 +27,16 @@ export default function KanbanPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   // Fechados além dos 50 mais recentes ficam fora do quadro; o botão
-  // "Arquivados (N)" busca de novo com eles. Ver lib/kanban-fechados.ts.
-  const [verArquivados, setVerArquivados] = useState(false)
+  // "Arquivados (N)" abre a página com todos. Ver lib/kanban-fechados.ts.
   const [ocultos, setOcultos] = useState(0)
-  const [buscando, setBuscando] = useState(false)
 
   useEffect(() => {
-    setBuscando(true)
     // `/tickets/kanban` e não `/tickets`: é a rota que resolve responsável,
     // co-responsáveis, escalado, quem recebeu e `envolvidos`. A lista simples
     // devolve só `assigned_to` como id cru — com ela, o card não tinha nome
     // para mostrar e o filtro por agente não achava co-responsável.
     Promise.all([
-      araraFetch.get<Resposta>(urlDoQuadro(verArquivados)),
+      araraFetch.get<Resposta>(URL_DO_QUADRO),
       arara.profiles().catch(() => ({ data: [] as Record<string, unknown>[] })),
     ])
       .then(([t, p]) => {
@@ -112,13 +110,10 @@ export default function KanbanPage() {
         setAgents(staff)
       })
       .catch((e) => setError(e.message))
-      .finally(() => {
-        setLoading(false)
-        setBuscando(false)
-      })
-  }, [verArquivados])
+      .finally(() => setLoading(false))
+  }, [])
 
-  const rotuloArquivados = rotuloDosArquivados(verArquivados, ocultos)
+  const rotuloArquivados = rotuloDosArquivados(ocultos)
 
   if (loading) {
     return <div className="p-6 text-sm text-muted-foreground">Carregando kanban…</div>
@@ -143,16 +138,13 @@ export default function KanbanPage() {
             </p>
           </div>
           {rotuloArquivados && (
-            <button
-              type="button"
-              onClick={() => setVerArquivados((v) => !v)}
-              disabled={buscando}
-              aria-pressed={verArquivados}
+            <Link
+              href={PAGINA_DOS_ARQUIVADOS}
               title="Fechados mais antigos que os 50 mais recentes"
-              className="rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted disabled:opacity-60"
+              className="rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
             >
-              {buscando ? 'Carregando…' : rotuloArquivados}
-            </button>
+              {rotuloArquivados}
+            </Link>
           )}
         </div>
         <div className="flex-1 min-h-0 overflow-hidden">
