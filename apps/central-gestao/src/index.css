@@ -234,3 +234,18 @@ div.mkt-item:hover { border-color: var(--linha); }
 .lista-codigo { margin-right: 8px; color: var(--mudo); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lista-mais { margin: 12px 0; }
 .lista-nota { margin-top: 12px; }
+
+/* Documentos (onda 4 · fatia 3) */
+.selo-doc { background: var(--superficie-2); color: var(--tinta); border: 1px solid var(--linha); }
+.selo-restrito { background: var(--superficie); color: var(--perigo); border: 1px solid var(--perigo); }
+.selo-vigente { margin-left: 6px; background: var(--verde); color: var(--superficie); }
+.doc-versoes, .doc-cartoes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.doc-versoes li { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--linha); border-radius: 6px; background: var(--superficie); }
+.doc-versoes li.vigente { border-color: var(--verde); }
+.doc-versao-nome { font-weight: 600; overflow-wrap: anywhere; }
+.doc-versao-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.doc-nova-versao { display: grid; gap: 8px; margin-top: 12px; border: 1px dashed var(--linha); border-radius: 6px; padding: 10px; min-width: 0; }
+.marcar { display: flex; gap: 6px; align-items: center; }
+.formulario .vinculo-doc { margin: 0; overflow-wrap: anywhere; align-self: center; }
+.formulario .escolher-doc { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--linha); border-radius: 6px; background: var(--superficie); grid-column: 1 / -1; }
+.escolher-doc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 240px; overflow-y: auto; }

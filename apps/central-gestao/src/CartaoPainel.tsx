@@ -15,6 +15,7 @@ import {
   urlSegura,
   VINCULOS_MAX,
 } from './lib/vinculos'
+import { type Documento, ehDocDaCentral, estadoDoDoc, faltaLer, idsDosVinculos, type Lidos, numerarVisiveis, registrarLidos } from './lib/documentos'
 import { chave as chaveOrigem, codigoDiverge, codigoPadrao, consulta, type Pedido, pedidoDe, type RespostaOrigens, type Situacao, situacoes, textoSituacao } from './lib/origens'
 import {
   api,
@@ -239,6 +240,30 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
   const apoiosEscolhidos = listaApoios(form.apoios_ids)
   const mudarVinculos = (f: (t: string) => string) => setForm((x) => ({ ...x, vinculos: f(x.vinculos) }))
   const listaVinculos = linhas(form.vinculos)
+  // Documentos da Central citados: lidos pela rota que confere quem vê. Sem acesso, a linha some da tela.
+  const [docs, setDocs] = useState<Lidos>({})
+  const [docsFalhou, setDocsFalhou] = useState(false)
+  const [escolhendo, setEscolhendo] = useState<number | null>(null)
+  const idsDocs = idsDosVinculos(listaVinculos).join(',')
+  useEffect(() => {
+    const pedir = faltaLer(idsDocs ? idsDocs.split(',') : [], docs)
+    if (!pedir.length) return
+    let vivo = true
+    api
+      .documentosPorIds(pedir)
+      .then((r) => vivo && setDocs((d) => registrarLidos(d, pedir, r.itens)))
+      .catch(() => vivo && setDocsFalhou(true))
+    return () => {
+      vivo = false
+    }
+  }, [idsDocs, docs])
+  // Número de cada linha contando só as visíveis: um buraco na contagem revelaria o vínculo oculto.
+  const numeros = numerarVisiveis(listaVinculos.map((v) => ehDocDaCentral(v) && 'oculto' in estadoDoDoc(v.codigo.trim(), docs, docsFalhou)))
+  const escolherDoc = (i: number, d: Documento) => {
+    setDocs((x) => ({ ...x, [d.id]: d }))
+    mudarVinculos((t) => alterar(t, i, { codigo: d.id, url: '' }))
+    setEscolhendo(null)
+  }
   // Link único de antes dos vínculos: aparece só para leitura, sem converter.
   const refAntiga = urlSegura(base?.referencia_url)
   // Membros da Central, mais quem já é apoio e não está mais na lista (continua marcado e pode sair).
@@ -452,9 +477,14 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
             </label>
             <fieldset className="grupo" aria-invalid={!!erroDe('vinculos')}>
               <legend>Vínculos</legend>
-              {listaVinculos.length === 0 && !refAntiga && <p className="vazio">Nenhum vínculo.</p>}
+              {!numeros.some(Boolean) && !refAntiga && <p className="vazio">Nenhum vínculo.</p>}
               {listaVinculos.map((v, i) => {
-                const n = i + 1
+                const n = numeros[i]
+                const daCentral = ehDocDaCentral(v)
+                const estadoDoc = daCentral ? estadoDoDoc(v.codigo.trim(), docs, docsFalhou) : null
+                // Documento restrito de outra pessoa: não aparece, e o cartão o mantém ao salvar.
+                if (estadoDoc && 'oculto' in estadoDoc) return null
+                const docVigente = estadoDoc && 'doc' in estadoDoc ? urlSegura(estadoDoc.doc.vigente?.url) : null
                 const pedido = pedidoDe(v)
                 const situacao = pedido ? origens[chaveOrigem(pedido)] : undefined
                 const codigo = v.tipo === 'tck' || v.tipo === 'dev' ? codigoPadrao(v.codigo) : null
@@ -470,12 +500,27 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
                         <option key={t.id} value={t.id}>{t.nome}</option>
                       ))}
                     </select>
-                    <input value={v.codigo} maxLength={60} aria-label={`Código do vínculo ${n}`}
-                      placeholder={v.tipo === 'dev' ? 'DEV-00194 *' : v.tipo === 'tck' ? 'TCK001002' : 'Código'}
-                      onChange={(e) => mudarVinculos((t) => alterar(t, i, { codigo: e.target.value }))} />
-                    <input className="vinculo-url" type="url" inputMode="url" value={v.url} aria-label={`Link do vínculo ${n}`}
-                      placeholder={v.tipo === 'dev' ? 'https://… (opcional)' : 'https://… *'}
-                      onChange={(e) => mudarVinculos((t) => alterar(t, i, { url: e.target.value }))} />
+                    {estadoDoc ? (
+                      <p className="vinculo-doc" aria-label={`Documento do vínculo ${n}`}>
+                        {'doc' in estadoDoc ? (
+                          <>
+                            <strong>{estadoDoc.doc.titulo}</strong>
+                            <span className="mudo"> · {estadoDoc.doc.vigente ? `vigente: ${estadoDoc.doc.vigente.nome}` : 'sem versão vigente'}</span>
+                          </>
+                        ) : (
+                          <span className="mudo">{estadoDoc.aviso}</span>
+                        )}
+                      </p>
+                    ) : (
+                      <>
+                        <input value={v.codigo} maxLength={60} aria-label={`Código do vínculo ${n}`}
+                          placeholder={v.tipo === 'dev' ? 'DEV-00194 *' : v.tipo === 'tck' ? 'TCK001002' : 'Código'}
+                          onChange={(e) => mudarVinculos((t) => alterar(t, i, { codigo: e.target.value }))} />
+                        <input className="vinculo-url" type="url" inputMode="url" value={v.url} aria-label={`Link do vínculo ${n}`}
+                          placeholder={v.tipo === 'dev' ? 'https://… (opcional)' : v.tipo === 'documento' ? 'https://… ou escolha da Central' : 'https://… *'}
+                          onChange={(e) => mudarVinculos((t) => alterar(t, i, { url: e.target.value }))} />
+                      </>
+                    )}
                     {(busca || diverge || situacao) && (
                       <p className="vinculo-situacao" role="status">
                         {busca ?? diverge ?? (situacao && 'item' in situacao ? textoSituacao(situacao) : situacao?.aviso)}
@@ -488,6 +533,12 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
                           Buscar
                         </button>
                       )}
+                      {!somenteLeitura && v.tipo === 'documento' && (
+                        <button type="button" className="botao" aria-label={`Escolher documento da Central para o vínculo ${n}`}
+                          aria-expanded={escolhendo === i} onClick={() => setEscolhendo(escolhendo === i ? null : i)}>
+                          {daCentral ? 'Trocar documento' : 'Escolher da Central'}
+                        </button>
+                      )}
                       <label className="vinculo-principal">
                         <input type="radio" name="vinculo-principal" checked={v.principal}
                           onChange={() => mudarVinculos((t) => tornarPrincipal(t, i))} />
@@ -496,6 +547,9 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
                       {destino && (
                         <a className="link-ref" href={destino.href} target="_blank" rel="noopener noreferrer">{destino.texto} ↗</a>
                       )}
+                      {docVigente && (
+                        <a className="link-ref" href={docVigente} target="_blank" rel="noopener noreferrer">Abrir versão vigente ↗</a>
+                      )}
                       {!somenteLeitura && (
                         <button type="button" className="botao fantasma" aria-label={`Remover o vínculo ${n}`}
                           onClick={() => mudarVinculos((t) => remover(t, i))}>
@@ -503,6 +557,9 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
                         </button>
                       )}
                     </div>
+                    {escolhendo === i && !somenteLeitura && (
+                      <EscolherDocumento n={n} onEscolher={(d) => escolherDoc(i, d)} onFechar={() => setEscolhendo(null)} />
+                    )}
                   </div>
                 )
               })}
@@ -624,6 +681,49 @@ export function CartaoPainel({ cartao, membros, nomeDe, onFechar, onSalvo, leitu
           </section>
         )}
       </aside>
+    </div>
+  )
+}
+
+/** Busca de documentos da Central para o vínculo: só aparece o que a pessoa vê (o servidor filtra). */
+function EscolherDocumento({ n, onEscolher, onFechar }: { n: number; onEscolher: (d: Documento) => void; onFechar: () => void }) {
+  const [busca, setBusca] = useState('')
+  const [achados, setAchados] = useState<{ itens: Documento[]; total: number } | 'falhou' | null>(null)
+  const campo = useRef<HTMLInputElement>(null)
+  useEffect(() => campo.current?.focus(), [])
+  useEffect(() => {
+    let vivo = true
+    const t = setTimeout(() => {
+      api
+        .buscarDocumentos(busca)
+        .then((r) => vivo && setAchados(r))
+        .catch(() => vivo && setAchados('falhou'))
+    }, 250)
+    return () => {
+      vivo = false
+      clearTimeout(t)
+    }
+  }, [busca])
+  return (
+    <div className="escolher-doc" role="group" aria-label={`Escolher documento para o vínculo ${n}`}>
+      <input ref={campo} type="search" value={busca} maxLength={200} placeholder="Buscar no título" aria-label="Buscar documento no título"
+        onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onFechar())} />
+      {achados === null && <p className="mudo">Buscando…</p>}
+      {achados === 'falhou' && <p className="aviso aviso-erro" role="alert">Não foi possível buscar os documentos.</p>}
+      {achados && achados !== 'falhou' && (achados.itens.length === 0 ? (
+        <p className="vazio">Nenhum documento encontrado.</p>
+      ) : (
+        <ul>
+          {achados.itens.slice(0, 10).map((d) => (
+            <li key={d.id}>
+              <button type="button" className="link" onClick={() => onEscolher(d)}>{d.titulo}</button>
+              <span className="mudo"> · {d.vigente?.nome ?? 'sem versão vigente'}</span>
+            </li>
+          ))}
+          {achados.total > 10 && <li className="mudo">Mostrando 10 de {achados.total}. Refine a busca.</li>}
+        </ul>
+      ))}
+      <button type="button" className="botao fantasma" onClick={onFechar}>Cancelar</button>
     </div>
   )
 }

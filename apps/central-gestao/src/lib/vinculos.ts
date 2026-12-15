@@ -1,6 +1,7 @@
 // Onda 2 · M3: vínculos do cartão. Mesmas regras do POST/PATCH /cartoes; o servidor confere de novo.
 // A Central só guarda e abre o endereço: não lê nem grava na origem.
 
+import { ehDocDaCentral } from './documentos.ts'
 import { idDoLink } from './origens.ts'
 
 export type TipoVinculo = 'tck' | 'dev' | 'projeto' | 'documento' | 'crm' | 'horas' | 'externo'
@@ -80,6 +81,8 @@ export function resumo(v: unknown): string {
   if (!Array.isArray(v) || !v.length) return '—'
   return (v as Vinculo[])
     .map((x) => {
+      // Documento da Central: o histórico não mostra o id (o título depende de quem vê).
+      if (ehDocDaCentral({ tipo: x.tipo, codigo: x.codigo ?? '', url: x.url ?? '' })) return `Documento da Central${x.principal ? ' (principal)' : ''}`
       const alvo = x.codigo || (urlSegura(x.url) ? new URL(x.url as string).hostname : '')
       return `${nomeTipo(x.tipo)}${alvo ? ` ${alvo}` : ''}${x.principal ? ' (principal)' : ''}`
     })

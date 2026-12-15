@@ -14,7 +14,11 @@ var APOIOS_MAX = 10;
 var MARCOS = ['adiado', 'aplicado_no_cliente', 'aceito_pelo_cliente'];
 var VINCULOS_MAX = 20;
 var TIPOS_VINCULO = ['tck', 'dev', 'projeto', 'documento', 'crm', 'horas', 'externo'];
-var LIMITE = { vinculo_codigo: 60, titulo: 200, descricao: 5000, decisao: 5000, origem_texto: 200, referencia_url: 2000, q: 200, proximo_passo: 280, evidencia: 2000 };
+var TIPOS_DOC = ['contrato', 'prd', 'relatorio', 'parceiro', 'outro'];
+var VISIBILIDADES = ['equipe', 'restrito'];
+var VERSOES_MAX = 50;
+var ID_DOC = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+var LIMITE = { versao_nome: 120, vinculo_codigo: 60, titulo: 200, descricao: 5000, decisao: 5000, origem_texto: 200, referencia_url: 2000, q: 200, proximo_passo: 280, evidencia: 2000 };
 var PAGINA = 200;
 var LOTE = 500;
 var TETO_LOTES = 20;
@@ -377,7 +381,10 @@ function _vinculos(ctx, v, atuais) {
     var u = _url(x.url);
     if (u.erro) return { erro: nome + ': ' + u.erro.replace('Referência', 'o link') };
     if (x.tipo === 'dev' && cod.valor == null) return { erro: nome + ': informe o código do Kanban Dev.' };
-    if (x.tipo !== 'dev' && u.valor == null) return { erro: nome + ': informe o link.' };
+    // Documento da Central: o código é o id do documento, e o link vem da rota de documentos, que confere a permissão.
+    var docDaCentral = x.tipo === 'documento' && cod.valor != null && u.valor == null;
+    if (docDaCentral && !ID_DOC.test(cod.valor)) return { erro: nome + ': documento inválido.' };
+    if (x.tipo !== 'dev' && !docDaCentral && u.valor == null) return { erro: nome + ': informe o link.' };
     if (x.principal !== undefined && typeof x.principal !== 'boolean') return { erro: nome + ': principal inválido.' };
     var marca = x.tipo + (cod.valor == null ? ' link ' + u.valor : ' código ' + cod.valor.toLowerCase());
     if (vistos[marca]) return { erro: nome + ': repetido neste cartão.' };
@@ -604,4 +611,73 @@ function _mktNoIndicador(reg, key, per) {
     if (!isNaN(dc.getTime())) diaR = _dataSP(dc);
   }
   return !!diaR && diaR >= per.inicio && diaR < per.fim;
+}
+
+// ---------- Documentos ----------
+
+// Quem vê: documento da equipe, todo mundo da Central; restrito, só o dono e os admins.
+function _podeVerDoc(g, d) {
+  return d.visibilidade !== 'restrito' || d.dono_id === g.pessoa.id || g.pessoa.role === 'admin';
+}
+
+// Documento pelo id, só se a pessoa pode ver. Sem acesso e inexistente dão o mesmo `null` (404 igual).
+async function _docOuNada(ctx, g, id) {
+  var d = await ctx.models.Documento.findById(id);
+  if (!d || String(d.id) !== id || typeof d.titulo !== 'string') return null;
+  return _podeVerDoc(g, d) ? d : null;
+}
+
+function _versaoPublica(v) {
+  return {
+    id: typeof v.id === 'string' ? v.id : '',
+    nome: typeof v.nome === 'string' ? v.nome : '',
+    url: typeof v.url === 'string' && v.url.indexOf('https://') === 0 ? v.url : null,
+    autor_id: typeof v.autor_id === 'string' ? v.autor_id : null,
+    em: typeof v.em === 'string' ? v.em : null,
+  };
+}
+
+function _versoesDe(d) {
+  var out = [];
+  var l = Array.isArray(d.versoes) ? d.versoes : [];
+  for (var i = 0; i < l.length; i++) if (l[i] && typeof l[i] === 'object') out.push(_versaoPublica(l[i]));
+  return out;
+}
+
+// O que a tela recebe, campo a campo. `completo` traz todas as versões (da mais nova para a mais antiga).
+function _docPublico(d, completo) {
+  var versoes = _versoesDe(d);
+  var vigente = null;
+  for (var i = 0; i < versoes.length; i++) if (versoes[i].id === d.vigente_id) vigente = versoes[i];
+  var o = {
+    id: d.id,
+    titulo: d.titulo,
+    tipo: TIPOS_DOC.indexOf(d.tipo) >= 0 ? d.tipo : 'outro',
+    dono_id: typeof d.dono_id === 'string' ? d.dono_id : null,
+    visibilidade: d.visibilidade === 'restrito' ? 'restrito' : 'equipe',
+    vigente: vigente,
+    total_versoes: versoes.length,
+    criado_por: d.criado_por,
+    criado_em: d.criado_em,
+    alterado_por: d.alterado_por,
+    alterado_em: d.alterado_em,
+    versao: d.versao,
+  };
+  if (completo) o.versoes = versoes.slice().reverse();
+  return o;
+}
+
+// Versão nova: nome (1 a 120, numa linha) e link https. Devolve { valor } ou { erro }.
+function _versaoNova(ctx, v, autorId, agora, existentes) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { erro: 'Informe o nome e o link da versão.' };
+  var nome = _texto(v.nome, 'Nome da versão', LIMITE.versao_nome, false);
+  if (nome.erro) return { erro: nome.erro };
+  if (nome.valor == null) return { erro: 'Informe o nome da versão.' };
+  var u = _url(v.url);
+  if (u.erro) return { erro: u.erro.replace('Referência', 'O link') };
+  if (u.valor == null) return { erro: 'Informe o link da versão.' };
+  for (var i = 0; i < existentes.length; i++) {
+    if (existentes[i] && existentes[i].url === u.valor) return { erro: 'Este link já é uma versão deste documento.' };
+  }
+  return { valor: { id: ctx.randomUUID(), nome: nome.valor, url: u.valor, autor_id: autorId, em: agora } };
 }

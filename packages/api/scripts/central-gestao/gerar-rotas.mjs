@@ -28,6 +28,11 @@ export const ROTAS = [
   { arquivo: 'acessos-patch-controller.js', module: 'perfil', method: 'PATCH', path: '/acessos/:id' },
   { arquivo: 'origens-controller.js', module: 'kanban', method: 'GET', path: '/origens' },
   { arquivo: 'lista-controller.js', module: 'resumo', method: 'GET', path: '/lista' },
+  { arquivo: 'documentos-list-controller.js', module: 'documentos', method: 'GET', path: '/documentos' },
+  { arquivo: 'documentos-create-controller.js', module: 'documentos', method: 'POST', path: '/documentos' },
+  { arquivo: 'documento-controller.js', module: 'documentos', method: 'GET', path: '/documentos/:id' },
+  { arquivo: 'documentos-patch-controller.js', module: 'documentos', method: 'PATCH', path: '/documentos/:id' },
+  { arquivo: 'documentos-versao-controller.js', module: 'documentos', method: 'POST', path: '/documentos/:id/versoes' },
 ];
 
 export function codigoDaRota(arquivo) {
