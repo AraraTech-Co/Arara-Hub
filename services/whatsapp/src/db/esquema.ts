@@ -1,4 +1,4 @@
-/** Gerado a partir de db/migrations (conferido por test/esquema.test.ts). */
+/** As tabelas de db/migrations e o tipo de cada coluna (conferido por test/esquema.test.ts). */
 import { Tabela } from './tabela.js'
 
 export const T = {
@@ -72,7 +72,7 @@ export const T = {
     apagada_em: 'ts',
     apagada_por: 'text',
     created_at: 'ts',
-  }),
+  }, { arquivos: ['media_data'] }),
   eventos: new Tabela('eventos', {
     conversation_id: 'text',
     type: 'text',

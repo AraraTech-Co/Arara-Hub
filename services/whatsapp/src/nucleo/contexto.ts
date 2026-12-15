@@ -6,7 +6,8 @@
  * onde vêm os dados:
  *   - `db`: o banco `whatsapp` (tabelas em `db/esquema.ts`);
  *   - `plat`: o que continua na plataforma (perfis, sessões, escala, chamados,
- *     segredos, notificações), pelo mesmo `ModelApi` que os handlers usavam;
+ *     segredos, notificações), pelo mesmo `ModelApi` que os handlers usavam
+ *     (com os anexos em disco, como lá);
  *   - `rede.fetch`: a mesma assinatura e o mesmo formato de resposta do
  *     `ctx.fetch` de hoje (allowlist de hosts, só porta padrão);
  *   - `relogio` e `ids`: substituíveis no teste, para a bancada de paridade
@@ -36,10 +37,6 @@ export type Plataforma = {
   models: Record<string, ModelApi>
   secrets: { get: (nome: string) => Promise<string | null> }
   notify: (n: Notificacao) => Promise<unknown>
-  /** Lê o conteúdo de um anexo guardado em disco (`arquivo:<chave>`) como data-URI. */
-  lerArquivo: (ref: string) => Promise<string | null>
-  /** Grava um data-URI em disco e devolve a referência `arquivo:<chave>`. */
-  gravarArquivo: (dataUri: string) => Promise<string>
 }
 
 export type FetchInit = {

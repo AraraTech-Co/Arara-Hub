@@ -22,6 +22,7 @@
  * ...novo}`), e duas gravações concorrentes apagavam campo uma da outra.
  */
 import type { Pool, PoolClient } from 'pg'
+import { conversorDeArquivos } from './arquivos.js'
 
 export type Tipo = 'text' | 'bool' | 'int' | 'ts' | 'json'
 export type Linha = Record<string, unknown> & { id: string }
@@ -84,12 +85,25 @@ function deColuna(tipo: Tipo, v: unknown): unknown {
 
 export class Tabela {
   readonly colunas: Record<string, Tipo>
+  /** Campos guardados em disco (ver `db/arquivos.ts`). */
+  readonly arquivos: readonly string[]
 
   constructor(
     readonly nome: string,
     colunas: Record<string, Tipo>,
+    opcoes: { arquivos?: string[] } = {},
   ) {
     this.colunas = { id: 'text', ...colunas }
+    this.arquivos = opcoes.arquivos ?? []
+  }
+
+  private async paraGravar(obj: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (!this.arquivos.length) return obj
+    const saida = { ...obj }
+    for (const k of this.arquivos) {
+      if (typeof saida[k] === 'string') saida[k] = await conversorDeArquivos().paraGravar(saida[k])
+    }
+    return saida
   }
 
   /** Separa um objeto em colunas e extras. Chaves com `undefined` são ignoradas. */
@@ -135,6 +149,7 @@ export class Tabela {
       // created_at): o valor exato é o de extras, e ele vence.
       out[k] = v
     }
+    for (const k of this.arquivos) if (out[k] !== undefined) out[k] = conversorDeArquivos().paraLer(out[k])
     if ('created_at' in this.colunas) out.createdAt = out.created_at ?? null
     if ('updated_at' in this.colunas) out.updatedAt = out.updated_at ?? out.created_at ?? null
     return out as Linha
@@ -210,7 +225,7 @@ export class Tabela {
   /** Insere. Devolve `null` quando `ignorarConflito` e a linha já existia (pela chave única). */
   async criar(db: Executor, obj: Record<string, unknown>, opcoes: { ignorarConflito?: boolean } = {}): Promise<Linha | null> {
     if (!obj.id || typeof obj.id !== 'string') throw new Error(`${this.nome}.criar: id obrigatório`)
-    const { cols, extras } = this.separar(obj)
+    const { cols, extras } = this.separar(await this.paraGravar(obj))
     const nomes = Object.keys(cols)
     const valores = nomes.map((n) => cols[n])
     nomes.push('extras')
@@ -229,7 +244,7 @@ export class Tabela {
    * não existe (a camada antiga lançava; quem precisa do erro confere o null).
    */
   async atualizar(db: Executor, id: string, patch: Record<string, unknown>): Promise<Linha | null> {
-    const { cols, extras, nulas } = this.separar(patch)
+    const { cols, extras, nulas } = this.separar(await this.paraGravar(patch))
     delete cols.id
     const sets: string[] = []
     const params: unknown[] = [String(id)]

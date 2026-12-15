@@ -157,8 +157,6 @@ async function rodarNovo(c: Cenario, pool: Pool): Promise<Lado> {
       models: camada.models(MODELS_PLATAFORMA),
       secrets: { get: async (n: string) => c.segredos?.[n] ?? null },
       notify: async (n) => { notificacoes.push(n); return n },
-      lerArquivo: async () => null,
-      gravarArquivo: async () => { throw new Error('gravarArquivo não esperado nesta bancada') },
     },
     rede: {
       fetch: async (url, init = {}) => {

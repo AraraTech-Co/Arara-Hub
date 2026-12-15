@@ -5,11 +5,16 @@
 import Fastify, { type FastifyInstance } from 'fastify'
 import type { Config } from '../config.js'
 import { criarPool, type Pool } from '../db/pool.js'
+import { PlataformaReal } from '../plataforma/real.js'
+import { registroCompleto } from '../rotas/registro.js'
+import { Envelope, executarEnvelope, type Ambiente } from './executar.js'
 import { CABECALHO_TOKEN, tokenConfere } from './token-interno.js'
 
 export type Dependencias = {
   config: Config
   pool: Pool
+  /** O que o repasse precisa; sem ele, só `/health` existe (teste de subida). */
+  ambiente?: Omit<Ambiente, 'log'>
   /** Saúde do que o processo depende além do banco (Redis, filas). */
   saudeExtra?: () => Promise<Record<string, unknown>>
 }
@@ -47,12 +52,36 @@ export function montarServidor(deps: Dependencias): FastifyInstance {
     return reply.status(saida.ok ? 200 : 503).send(saida)
   })
 
+  if (deps.ambiente) {
+    const amb: Ambiente = { ...deps.ambiente, log: app.log }
+    app.post('/executar', async (req, reply) => {
+      const e = Envelope.safeParse(req.body)
+      if (!e.success) return reply.status(400).send({ success: false, error: 'Envelope inválido' })
+      const r = await executarEnvelope(amb, e.data)
+      return reply.status(200).send({ status: r.status, headers: r.headers ?? {}, body: r.body ?? null })
+    })
+  }
+
   return app
 }
 
 export async function subirApi(config: Config): Promise<void> {
   const pool = criarPool(config.waDatabaseUrl)
-  const app = montarServidor({ config, pool })
-  app.addHook('onClose', async () => { await pool.end() })
+  const plataforma = await PlataformaReal.abrir(config.plataformaDatabaseUrl, config.appSlug)
+  const app = montarServidor({
+    config,
+    pool,
+    ambiente: {
+      pool,
+      registro: registroCompleto(),
+      app: plataforma.app,
+      plataforma: (ator) => plataforma.paraRequisicao(ator),
+      rede: () => plataforma.rede(),
+    },
+  })
+  app.addHook('onClose', async () => {
+    await pool.end()
+    await plataforma.fechar()
+  })
   await app.listen({ port: config.porta, host: config.host })
 }

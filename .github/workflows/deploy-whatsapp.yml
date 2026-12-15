@@ -66,8 +66,12 @@ jobs:
           }
 
           # Valores que já existem na API: reaproveitados, nunca recriados.
-          for chave in DATABASE_URL APP_SECRETS_KEY JWT_SECRET; do
-            garantir "\$chave" "\$(ler "\$chave" "\$API_ENV")" "\$ENV_FILE"
+          # JWT_SECRET e PUBLIC_API_URL assinam os links de anexo do mesmo jeito
+          # que a API; as listas SANDBOX_FETCH_* são os hosts que as rotas podem
+          # chamar (Avisa, OpenRouter), as mesmas da API.
+          for chave in DATABASE_URL APP_SECRETS_KEY JWT_SECRET PUBLIC_API_URL SANDBOX_FETCH_ALLOWLIST SANDBOX_FETCH_ALLOWLIST_BY_APP; do
+            valor="\$(ler "\$chave" "\$API_ENV")"
+            [ -n "\$valor" ] && garantir "\$chave" "\$valor" "\$ENV_FILE"
           done
 
           # Gerados aqui na primeira vez e nunca sobrescritos.
@@ -88,9 +92,12 @@ jobs:
           garantir WA_SERVICO_URL "http://arara-whatsapp-api:4200" "\$API_ENV"
 
           faltando=""
-          for chave in DATABASE_URL APP_SECRETS_KEY WA_INTERNAL_TOKEN WA_DATABASE_URL; do
+          for chave in DATABASE_URL APP_SECRETS_KEY JWT_SECRET PUBLIC_API_URL WA_INTERNAL_TOKEN WA_DATABASE_URL; do
             [ -n "\$(ler "\$chave" "\$ENV_FILE")" ] || faltando="\$faltando \$chave"
           done
+          if [ -z "\$(ler SANDBOX_FETCH_ALLOWLIST "\$ENV_FILE")\$(ler SANDBOX_FETCH_ALLOWLIST_BY_APP "\$ENV_FILE")" ]; then
+            faltando="\$faltando SANDBOX_FETCH_ALLOWLIST(_BY_APP)"
+          fi
           if [ -n "\$faltando" ]; then
             echo "Configuração incompleta em \$PWD/\$ENV_FILE:\$faltando. Nada foi trocado." >&2
             exit 1
