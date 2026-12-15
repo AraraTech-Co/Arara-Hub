@@ -1,0 +1,29 @@
+{
+  "name": "@arara/whatsapp-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "WhatsApp do portal de suporte: webhook da Avisa, fila por conversa no Redis, motor do fluxo e caixa de entrada, com banco próprio.",
+  "scripts": {
+    "build": "prisma generate --schema ../../packages/api/prisma/schema.prisma && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start:api": "node dist/services/whatsapp/src/main.js api",
+    "start:worker": "node dist/services/whatsapp/src/main.js worker",
+    "migrate": "node dist/services/whatsapp/src/main.js migrate",
+    "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "fastify": "^5.3.3",
+    "ioredis": "^5.6.1",
+    "pg": "^8.16.0",
+    "zod": "^3.25.28"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "@types/pg": "^8.15.4",
+    "prisma": "6.19.3",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}

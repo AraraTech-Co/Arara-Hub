@@ -1,0 +1,121 @@
+name: Deploy WhatsApp Service
+
+# SÓ MANUAL. Mergear no master não publica nada: o serviço só sobe quando
+# alguém dispara este workflow. E mesmo no ar, ele não recebe tráfego até a
+# API ligar `WA_SERVICO=1` no prd.env dela.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-whatsapp
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & up arara-whatsapp
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        uses: ./.github/actions/setup-ssh
+        with:
+          ssh_key: ${{ secrets.SSH_PRIVATE_KEY }}
+          host: ${{ vars.DEPLOY_HOST }}
+          port: ${{ vars.DEPLOY_SSH_PORT || '22' }}
+          user: ${{ vars.DEPLOY_USER }}
+
+      - name: Rsync sources
+        run: |
+          set -euo pipefail
+          : "${SSH_CONFIG:?Setup SSH did not export SSH_CONFIG}"
+          RSYNC_SSH="ssh -F ${SSH_CONFIG}"
+          ssh -F "$SSH_CONFIG" deploy-target 'mkdir -p ~/arara-whatsapp/src/services ~/arara-whatsapp/src/packages/api'
+          rsync -az --delete --exclude node_modules --exclude dist --exclude test \
+            -e "$RSYNC_SSH" services/whatsapp/ deploy-target:arara-whatsapp/src/services/whatsapp/
+          rsync -az --delete -e "$RSYNC_SSH" packages/api/prisma/ deploy-target:arara-whatsapp/src/packages/api/prisma/
+          rsync -az --delete -e "$RSYNC_SSH" packages/api/src/ deploy-target:arara-whatsapp/src/packages/api/src/
+          scp -F "$SSH_CONFIG" deploy/whatsapp.compose.yml deploy-target:arara-whatsapp/whatsapp.compose.yml
+
+      - name: Env, build & up
+        run: |
+          set -euo pipefail
+          : "${SSH_CONFIG:?Setup SSH did not export SSH_CONFIG}"
+          API_DIR_RAW="${{ vars.API_REMOTE_DIR || 'arara-platform-api' }}"
+          ssh -F "$SSH_CONFIG" deploy-target bash -s <<REMOTE
+          set -euo pipefail
+          case "${API_DIR_RAW}" in /*) API_DIR="${API_DIR_RAW}" ;; *) API_DIR="\$HOME/${API_DIR_RAW}" ;; esac
+          cd "\$HOME/arara-whatsapp"
+          API_ENV="\$API_DIR/prd.env"
+          ENV_FILE=wa.env
+          touch "\$ENV_FILE"
+          chmod 600 "\$ENV_FILE"
+
+          ler() { grep "^\$1=" "\$2" 2>/dev/null | head -1 | cut -d= -f2- || true; }
+          garantir() {
+            local chave="\$1" valor="\$2" arquivo="\$3"
+            if ! grep -q "^\${chave}=" "\$arquivo"; then
+              printf '%s=%s\n' "\$chave" "\$valor" >> "\$arquivo"
+            elif [ -z "\$(ler "\$chave" "\$arquivo")" ]; then
+              sed -i "s|^\${chave}=.*|\${chave}=\${valor}|" "\$arquivo"
+            fi
+          }
+
+          # Valores que já existem na API: reaproveitados, nunca recriados.
+          for chave in DATABASE_URL APP_SECRETS_KEY JWT_SECRET; do
+            garantir "\$chave" "\$(ler "\$chave" "\$API_ENV")" "\$ENV_FILE"
+          done
+
+          # Gerados aqui na primeira vez e nunca sobrescritos.
+          garantir WA_INTERNAL_TOKEN "\$(openssl rand -hex 32)" "\$ENV_FILE"
+          garantir WA_DB_SENHA "\$(openssl rand -hex 24)" "\$ENV_FILE"
+
+          # O banco próprio é o database `whatsapp` no mesmo cluster da plataforma.
+          if [ -z "\$(ler WA_DATABASE_URL "\$ENV_FILE")" ]; then
+            base="\$(ler DATABASE_URL "\$ENV_FILE")"
+            senha="\$(ler WA_DB_SENHA "\$ENV_FILE")"
+            url="\$(printf '%s' "\$base" | sed -E "s#^(postgres(ql)?://)[^@]*@([^/]+)/[^?]*#\\1wa_app:\${senha}@\\3/whatsapp#")"
+            garantir WA_DATABASE_URL "\$url" "\$ENV_FILE"
+          fi
+
+          # A API precisa do mesmo token para chamar o serviço. Só o token e o
+          # endereço: o repasse continua DESLIGADO (WA_SERVICO não é tocado).
+          garantir WA_INTERNAL_TOKEN "\$(ler WA_INTERNAL_TOKEN "\$ENV_FILE")" "\$API_ENV"
+          garantir WA_SERVICO_URL "http://arara-whatsapp-api:4200" "\$API_ENV"
+
+          faltando=""
+          for chave in DATABASE_URL APP_SECRETS_KEY WA_INTERNAL_TOKEN WA_DATABASE_URL; do
+            [ -n "\$(ler "\$chave" "\$ENV_FILE")" ] || faltando="\$faltando \$chave"
+          done
+          if [ -n "\$faltando" ]; then
+            echo "Configuração incompleta em \$PWD/\$ENV_FILE:\$faltando. Nada foi trocado." >&2
+            exit 1
+          fi
+
+          docker build -f src/services/whatsapp/Dockerfile -t arara-whatsapp:local src
+
+          # Sem o database criado (services/whatsapp/db/criar-banco.sql), a
+          # migração falha aqui e os contêineres antigos ficam como estão.
+          if ! docker compose -f whatsapp.compose.yml run --rm wa-migrate; then
+            echo "As migrations não rodaram. O database 'whatsapp' e o usuário 'wa_app' existem?" >&2
+            echo "Ver src/services/whatsapp/db/criar-banco.sql (roda uma vez, por quem administra o banco)." >&2
+            exit 1
+          fi
+
+          docker compose -f whatsapp.compose.yml up -d --remove-orphans wa-redis wa-api wa-worker
+
+          for tentativa in \$(seq 1 20); do
+            if docker exec arara-whatsapp-api node -e "fetch('http://127.0.0.1:4200/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+              docker compose -f whatsapp.compose.yml ps
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "O WhatsApp Service não respondeu ao /health. Últimas linhas:" >&2
+          docker logs --tail 40 arara-whatsapp-api 2>&1 || true
+          exit 1
+          REMOTE
