@@ -112,6 +112,20 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--acento);
 [aria-invalid='true'] { border-color: var(--perigo); }
 .link-ref { font-size: 0.88rem; }
 .acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.painel-largo { width: min(900px, 100vw); grid-template-columns: minmax(0, 1fr); }
+.acoes-inicio { display: flex; flex-wrap: wrap; gap: 8px; }
+.acoes-inicio label.botao:focus-within { outline: 2px solid var(--foco); outline-offset: 2px; }
+.ligacoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 12px; }
+.previa-rolagem { max-height: 50vh; overflow: auto; border: 1px solid var(--linha); border-radius: 8px; }
+.previa { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.previa th, .previa td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--linha); }
+.previa thead th { position: sticky; top: 0; background: var(--superficie-2); }
+.previa-texto { overflow-wrap: anywhere; min-width: 12ch; }
+.previa-erro td:last-child strong { color: var(--perigo); }
+.motivos { margin: 4px 0 0; padding-left: 18px; color: var(--mudo); overflow-wrap: anywhere; }
+.confirmar { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; }
+.resultado { padding-left: 18px; }
+progress { width: 100%; }
 .historico h3 { font-size: 1rem; margin-bottom: 8px; }
 .historico ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .historico li { font-size: 0.88rem; overflow-wrap: anywhere; }
@@ -122,6 +136,11 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--acento);
 }
 @media (max-width: 600px) {
   .quadro { grid-template-columns: 1fr; }
+  .previa thead { display: none; }
+  .previa tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 8px; padding: 8px; border-bottom: 1px solid var(--linha); }
+  .previa td { border: 0; padding: 0; }
+  .previa td:nth-child(4), .previa td:nth-child(5) { grid-column: 1 / -1; }
+  .previa td:nth-child(4)::before { content: 'Responsável: '; color: var(--mudo); }
   .duas { grid-template-columns: 1fr; }
   .filtros label:not(.check) { flex: 1 1 100%; }
   .cabeca .botao { width: 100%; justify-content: center; }

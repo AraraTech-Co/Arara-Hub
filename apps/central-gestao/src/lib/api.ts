@@ -225,7 +225,7 @@ export const api = {
     return { itens, total, incompleto }
   },
   criar: (dados: Record<string, unknown>) =>
-    chamar<{ cartao: Cartao; historico_incompleto?: boolean }>('/cartoes', {
+    chamar<{ cartao: Cartao; historico_incompleto?: boolean; repetido?: boolean }>('/cartoes', {
       method: 'POST',
       body: JSON.stringify(dados),
     }),
