@@ -6,6 +6,7 @@ import { aplicarSalvo } from './lib/quadro'
 import { colunasCartao, conferir, exigirEquipe, montarArquivo, recorteDoQuadro } from './lib/exportar'
 import { montarAba } from './lib/planilha'
 import { BaixarExcel } from './BaixarExcel'
+import { Importar } from './Importar'
 import { CartaoPainel } from './CartaoPainel'
 import { Lista } from './Lista'
 import { pedidoDaUrl } from './lib/lista'
@@ -156,6 +157,7 @@ function Quadro({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => void }
   // Mover para Concluído sem evidência abre o cartão pedindo a evidência.
   const [concluindo, setConcluindo] = useState(false)
   const abrir = (c: Cartao | 'novo' | null, concluir = false) => { setConcluindo(concluir); setAberto(c) }
+  const [importando, setImportando] = useState(false)
   const [arrastando, setArrastando] = useState<string | null>(null)
   const [alvo, setAlvo] = useState<Status | null>(null)
 
@@ -242,6 +244,11 @@ function Quadro({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => void }
           </div>
           <div className="cabeca-acoes">
             <BaixarExcel preparar={preparar} onFalha={tratar} desligado={!dados} />
+            {editor && (
+              <button type="button" className="botao" onClick={() => setImportando(true)}>
+                Importar planilha
+              </button>
+            )}
             {editor && (
               <button type="button" className="botao primario" onClick={() => abrir('novo')}>
                 + Novo cartão
@@ -357,6 +364,14 @@ function Quadro({ eu, onSessaoPerdida }: { eu: Eu; onSessaoPerdida: () => void }
             ))}
           </div>
         )}
+      {importando && (
+        <Importar
+          membros={membros}
+          onFechar={() => setImportando(false)}
+          onFalha={(e) => { setImportando(false); tratar(e) }}
+          onCriados={(n) => { setAviso(n === 1 ? '1 cartão importado.' : `${n} cartões importados.`); carregar() }}
+        />
+      )}
       {aberto && (
         <CartaoPainel
           cartao={aberto === 'novo' ? null : aberto}
