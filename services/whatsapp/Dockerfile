@@ -21,7 +21,16 @@ COPY services/whatsapp/tsconfig.json ./
 COPY services/whatsapp/src ./src
 COPY services/whatsapp/scripts ./scripts
 
-RUN npx prisma generate --schema /app/packages/api/prisma/schema.prisma && npx tsc -p tsconfig.json
+# O `prisma generate` procura o @prisma/client a partir da pasta do schema; sem
+# isto ele instalaria um em /app/packages/api e o client gerado não estaria
+# onde o serviço o carrega.
+RUN ln -s /app/services/whatsapp/node_modules /app/packages/api/node_modules \
+    && npx prisma generate --schema /app/packages/api/prisma/schema.prisma \
+    && test -f node_modules/.prisma/client/index.js \
+    && npx tsc -p tsconfig.json \
+    && echo '{"type":"commonjs"}' > dist/packages/package.json
+# ↑ A biblioteca da API compila como CommonJS (segue o package.json dela); no
+# dist ela ficaria sob o "type": "module" do serviço sem esse marcador.
 
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app/services/whatsapp
