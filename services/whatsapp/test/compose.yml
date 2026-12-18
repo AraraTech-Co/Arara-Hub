@@ -1,0 +1,13 @@
+# Banco e Redis só para os testes do serviço (portas altas, fora da faixa sorteada).
+#   docker compose -f test/compose.yml up -d
+name: wa-teste
+services:
+  pg:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: teste
+    ports: ["127.0.0.1:25432:5432"]
+    tmpfs: ["/var/lib/postgresql/data"]
+  redis:
+    image: redis:7.4-alpine
+    ports: ["127.0.0.1:26379:6379"]

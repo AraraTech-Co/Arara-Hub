@@ -163,6 +163,11 @@ export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
 
         const models = await buildModelsApi(app.prisma, found.id, storageSlug)
 
+        // Com o WhatsApp Service ligado, varredura do plantão, "sem resposta" e
+        // arquivamento das conversas rodam no agendador DELE (dados no banco
+        // próprio); aqui ficam push e chamados.
+        const waNoServico = (process.env.WA_SERVICO ?? '').trim() === '1'
+
         /** Chama um handler pelo registry, com a prova de origem no ctx. */
         const chamar = async (caminho: string, body: Record<string, unknown>) => {
           const rota = getAppRoutes(SLUG).find(
@@ -195,7 +200,7 @@ export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
         // As duas tarefas, cada uma no seu try: a do plantão falhar não pode
         // cancelar a do fluxo, nem o contrário. A trava de reentrada é uma só
         // e cobre o tick inteiro.
-        try {
+        if (!waNoServico) try {
           const r = await chamar(ROTA_VARRER, {})
           const d = (r as { body?: { data?: { avisou?: boolean; conversas?: number } } })?.body?.data
           // Silêncio no tick vazio: um log por minuto, 1440 por dia,
@@ -258,7 +263,7 @@ export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
           app.log.error({ err }, '[agendador] envio de push falhou')
         }
 
-        try {
+        if (!waNoServico) try {
           const r = await chamar(ROTA_INBOUND, { __tarefa: 'sem-resposta' })
           const d = (r as { body?: { data?: { seguidas?: number; erros?: number } } })?.body?.data
           // Aqui o log sai sempre que ALGO aconteceu: estas mensagens vão para
@@ -278,7 +283,7 @@ export function iniciarAgendadorPortalSuporte(app: FastifyInstance): void {
         // falha espere a hora seguinte em vez de repetir a cada minuto.
         if (Date.now() - ultimoArquivamento >= INTERVALO_ARQUIVAR_MS) {
           ultimoArquivamento = Date.now()
-          try {
+          if (!waNoServico) try {
             const r = await chamar(ROTA_ARQUIVAR, {})
             const d = (r as {
               body?: { data?: { arquivadas?: number; falhas?: number; restantes?: number; falhas_de_leitura?: number } }
