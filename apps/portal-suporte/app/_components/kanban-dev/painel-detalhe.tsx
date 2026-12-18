@@ -46,6 +46,9 @@ export type CardKanbanDev = {
   /** Slug do servidor de teste enquanto em Pronto p/ Teste ou Em Testes. */
   environment?: string | null
   previsao_entrega?: string | null
+  inicio_planejado?: string | null
+  /** Dependência aberta no projeto — o quadro não move o card. */
+  bloqueado_projeto?: boolean | null
   esforco_entrega?: EsforcoEntrega | string | null
   /** Ordem manual da coluna (POST /tickets/reorder). */
   position?: number | null
@@ -114,6 +117,8 @@ export async function carregarCardKanbanDev(
     version: (t.version as string | null) ?? parcial?.version ?? null,
     environment: (t.environment as string | null) ?? parcial?.environment ?? null,
     previsao_entrega: (t.previsao_entrega as string | null) ?? parcial?.previsao_entrega ?? null,
+    inicio_planejado: (t.inicio_planejado as string | null) ?? parcial?.inicio_planejado ?? null,
+    bloqueado_projeto: Boolean(t.bloqueado_projeto ?? parcial?.bloqueado_projeto),
     esforco_entrega: (t.esforco_entrega as string | null) ?? parcial?.esforco_entrega ?? null,
     assignee: assignee ?? parcial?.assignee ?? null,
     created_at: (t.created_at as string | undefined) ?? parcial?.created_at,

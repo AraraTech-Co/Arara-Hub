@@ -225,7 +225,8 @@ export function AvisoSemData({ quantos }: { quantos: number }) {
       <TriangleAlert className="w-3.5 h-3.5 mt-0.5 shrink-0" />
       <span>
         {quantos} card(s) sem datas — preencha início → fim na coluna da esquerda (ou use
-        {' '}<strong className="font-medium">7d</strong>) para aparecerem como barra.
+        {' '}<strong className="font-medium">7d</strong>) para estimar. No Backlog, o card só vai
+        para Aguardando Início depois disso.
       </span>
     </div>
   )

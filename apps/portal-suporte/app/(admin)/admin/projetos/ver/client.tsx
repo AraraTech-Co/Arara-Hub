@@ -69,6 +69,7 @@ export default function ProjetoVerClient() {
       company_name: card.company_name,
       version: card.version,
       previsao_entrega: card.previsao_entrega,
+      inicio_planejado: card.inicio_planejado,
       projeto_id: card.projeto_id,
       assignee: card.assigned_to ? { id: card.assigned_to } : null,
     }
@@ -84,6 +85,7 @@ export default function ProjetoVerClient() {
         company_name: card.company_name,
         version: card.version,
         previsao_entrega: card.previsao_entrega,
+        inicio_planejado: card.inicio_planejado,
         projeto_id: card.projeto_id,
         assignee: card.assigned_to ? { id: card.assigned_to } : null,
       })

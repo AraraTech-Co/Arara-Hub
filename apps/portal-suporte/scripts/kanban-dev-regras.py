@@ -1288,8 +1288,43 @@ MOVER = ("""// %s — POST /dev/tickets/:id/mover
 // Exceção: entrar em Pronto p/ Teste exige environment (servidor de teste).
 // Body opcional ainda grava esforço, PR, versão, motivo, declaração, responsável.
 // Dura: um card em Em Desenvolvimento por pessoa. Sem cadeado de QA.
+// Card pendurado em projeto: sai do Backlog só depois de estimado no Roadmap
+// (início + previsão), salvo descarte. Dependência aberta trava qualquer movimento.
 // Espelho GitHub: ao ir para aplicado_no_cliente ou descartado, fecha a Issue.
 """ % MARCA) + GUARDA + PRAZO_HELPERS + GITHUB_ESPELHO + CONTADOR_MENSAGEM + """
+function _dataRoadmap(v) {
+  var s = String(v || "").slice(0, 10);
+  return /^\\d{4}-\\d{2}-\\d{2}$/.test(s) ? s : "";
+}
+function _estimadoNoRoadmap(card) {
+  return !!(_dataRoadmap(card && card.inicio_planejado) && _dataRoadmap(card && card.previsao_entrega));
+}
+async function _cardBloqueadoNoProjeto(ctx, card) {
+  var projetoId = String((card && card.projeto_id) || "").trim();
+  if (!projetoId) return false;
+  var D = ctx.models.CardDependencia;
+  var T = ctx.models.Ticket;
+  if (!D || !T) return false;
+  var deps = (await D.findMany({ projeto_id: projetoId })) || [];
+  for (var i = 0; i < deps.length; i++) {
+    if (String(deps[i].destino_ticket_id || "") !== String(card.id)) continue;
+    var origem = await T.findById(String(deps[i].origem_ticket_id || "")).catch(function () { return null; });
+    if (!origem) return true;
+    var st = String(origem.status || "");
+    if (st !== "aplicado_no_cliente" && st !== "descartado") return true;
+  }
+  return false;
+}
+async function _travaDeProjeto(ctx, card, para) {
+  if (await _cardBloqueadoNoProjeto(ctx, card)) {
+    return "Card bloqueado por dependência no projeto. Desbloqueie no Roadmap antes de mover.";
+  }
+  if (String(card.status || "no_status") === "no_status" && String(para) !== "descartado" && !_estimadoNoRoadmap(card)) {
+    return "Card do projeto só sai do Backlog depois de estimado no Roadmap (início e previsão).";
+  }
+  return "";
+}
+
 var TRANSICOES = {
   no_status: ["backlog", "descartado"],
   backlog: ["em_desenvolvimento", "descartado"],
@@ -1354,6 +1389,10 @@ async function handler(ctx) {
         error: "Transição inválida: " + de + " → " + para,
         permitidas: permitidas,
       });
+    }
+    if (String(card.projeto_id || "").trim()) {
+      var travaProj = await _travaDeProjeto(ctx, card, para);
+      if (travaProj) return ctx.reply.status(409).send({ error: travaProj });
     }
   }
 

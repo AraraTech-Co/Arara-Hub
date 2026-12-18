@@ -352,6 +352,39 @@ export function pendenciasDoCard(card: CardPendencias): Pendencia[] {
     .map((id) => ({ id, label: LABEL[id] }))
 }
 
+function dataDoRoadmap(v: unknown): string {
+  const s = String(v || '').slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''
+}
+
+export function estimadoNoProjeto(card: {
+  inicio_planejado?: string | null
+  previsao_entrega?: string | null
+}): boolean {
+  return !!dataDoRoadmap(card.inicio_planejado) && !!dataDoRoadmap(card.previsao_entrega)
+}
+
+/** Motivo para o quadro recusar o movimento. Vazio = pode mover. */
+export function motivoBloqueioMoveProjeto(
+  card: {
+    status?: string | null
+    projeto_id?: string | null
+    inicio_planejado?: string | null
+    previsao_entrega?: string | null
+    bloqueado_projeto?: boolean | null
+  },
+  para: string,
+): string {
+  if (!String(card.projeto_id || '').trim()) return ''
+  if (card.bloqueado_projeto) {
+    return 'Card bloqueado por dependência no projeto. Desbloqueie no Roadmap antes de mover.'
+  }
+  if (String(card.status || 'no_status') === 'no_status' && para !== 'descartado' && !estimadoNoProjeto(card)) {
+    return 'Card do projeto só sai do Backlog depois de estimado no Roadmap (início e previsão).'
+  }
+  return ''
+}
+
 /** Número exibido no quadro Dev — usa `dev_ticket_number` real quando existir. */
 export type CardNumeroDev = {
   ticket_number?: string | null

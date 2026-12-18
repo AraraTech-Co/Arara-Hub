@@ -45,7 +45,7 @@ import { useAuth } from '@/lib/arara/AuthProvider'
 import { hasMinRole } from '@/lib/arara/auth-storage'
 import {
   DEV_COLUNAS, DEV_LABELS, DEV_MARCADOR,
-  cardAtivoDaPessoa, numeroDev, pendenciasDoCard,
+  cardAtivoDaPessoa, motivoBloqueioMoveProjeto, numeroDev, pendenciasDoCard,
   type DevStatus,
 } from '@/lib/kanban-dev'
 import {
@@ -365,6 +365,11 @@ export default function KanbanDevPage() {
     extras?: { environment?: string },
   ): Promise<{ ok: true } | { ok: false; erro?: string }> => {
     if (card.status === para) return { ok: true }
+    const travaProjeto = motivoBloqueioMoveProjeto(card, para)
+    if (travaProjeto) {
+      setAvisoDrag(travaProjeto)
+      return { ok: false, erro: travaProjeto }
+    }
     if (para === 'pronto_para_teste' && !ehServidorTeste(extras?.environment)) {
       setErroServidor('')
       setEscolhendoServidor(card)
@@ -735,7 +740,12 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar, onChutarFundo
   const listaDestinos: DevStatus[] = [
     ...DEV_COLUNAS.flatMap((c) => c.statuses).filter((s) => s !== card.status),
     ...(card.status !== 'descartado' ? (['descartado'] as DevStatus[]) : []),
-  ]
+  ].filter((s) => !motivoBloqueioMoveProjeto(card, s))
+  const avisoProjeto = card.bloqueado_projeto
+    ? 'Bloqueado por dependência no projeto'
+    : (card.projeto_id && card.status === 'no_status' && motivoBloqueioMoveProjeto(card, 'backlog')
+      ? 'Estime no Roadmap do projeto para sair do Backlog'
+      : '')
   const urgente = prazoDoCard(card).urgente
   const reestimavel = !!onReestimar && podeReestimar(card)
   const pendencias = pendenciasDoCard(card)
@@ -853,6 +863,11 @@ function CardDev({ card, podeMover, onMover, onAbrir, onReestimar, onChutarFundo
       {card.status === 'pausado' && card.motivo_pausa && (
         <p className="mt-2 rounded bg-amber-500/10 px-2 py-1 text-[11px] leading-snug text-amber-700 dark:text-amber-400">
           Pausado: {card.motivo_pausa}
+        </p>
+      )}
+      {avisoProjeto && (
+        <p className="mt-2 rounded bg-amber-500/10 px-2 py-1 text-[11px] leading-snug text-amber-700 dark:text-amber-400">
+          {avisoProjeto}
         </p>
       )}
       {(podeMover && listaDestinos.length > 0) || reestimavel || onChutarFundo ? (

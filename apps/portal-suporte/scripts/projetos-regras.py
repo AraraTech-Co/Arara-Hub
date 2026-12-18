@@ -653,8 +653,13 @@ async function handler(ctx) {
     if (String(t.projeto_id || "") && String(t.projeto_id) !== String(p.id)) {
       return ctx.reply.status(409).send({ error: "O card " + (t.ticket_number || t.id) + " já pertence a outro projeto" });
     }
-    await T.update(t.id, { projeto_id: p.id, fase_id: faseId, updated_at: _agora() });
-    await _log(ctx, eu, "card_no_projeto", p.id, t.id, { fase_id: faseId });
+    var patchPendura = { projeto_id: p.id, fase_id: faseId, updated_at: _agora() };
+    if (String(t.quadro || "") === "dev" && String(t.status || "no_status") === "no_status"
+        && _dataCal(t.inicio_planejado) && _dataCal(t.previsao_entrega)) {
+      patchPendura.status = "backlog";
+    }
+    await T.update(t.id, patchPendura);
+    await _log(ctx, eu, "card_no_projeto", p.id, t.id, { fase_id: faseId, status: patchPendura.status || t.status || "" });
     feitos.push(t.id);
   }
   return ctx.reply.send({ success: true, data: { vinculados: feitos.length, ids: feitos } });
@@ -720,6 +725,13 @@ async function handler(ctx) {
     antes.fase_id = t.fase_id || ""; mudou.fase_id = faseId;
   }
 
+  // Estimado no Roadmap = início e previsão. Card Dev ainda no Backlog sobe
+  // sozinho para Aguardando Início; o quadro continua sendo quem move o resto.
+  if (String(t.quadro || "dev") === "dev" && String(t.status || "no_status") === "no_status" && ini && fim) {
+    antes.status = t.status || "no_status";
+    mudou.status = "backlog";
+  }
+
   if (!Object.keys(mudou).length) return ctx.reply.send({ success: true, data: _card(t) });
   mudou.updated_at = _agora();
   var row = await T.update(t.id, mudou);
@@ -782,6 +794,8 @@ GERADO = os.path.join(
     "packages", "api", "src", "apps", "portal-suporte", "routes.generated.ts",
 )
 # Só as rotas cujo corpo mudou nesta leva (cor única + DELETE).
+# Cards não entram aqui: o bloco COMUM do script e o que está no ar divergem
+# em comentário, e regravar o handler inteiro misturaria essa divergência.
 SYNC_ROTA = {
     ("GET", "/projetos"),
     ("POST", "/projetos"),
