@@ -29,13 +29,9 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2, MessageSquare, CircleDot, RefreshCw, Send } from 'lucide-react'
-import { araraFetch } from '@/lib/arara/client'
-
-// A plataforma não tem rota pública: só `actor` (exige login) e
-// `webhook_secret` (valida ?token=). Quem acompanha um chamado NÃO está
-// logado, então a rota usa webhook_secret com um token público constante — ele
-// só satisfaz o modo da plataforma. Mesma escolha de /auth/senha/solicitar.
-const TOKEN_PUBLICO = 'portal-suporte-recuperacao-publica'
+// As duas chamadas desta página (ler e responder) vão só com o token público,
+// sem login e sem chave de app: ver `acompanhamentoPublico` em client.ts.
+import { acompanhamentoPublico } from '@/lib/arara/client'
 
 type Evento = {
   quando: string
@@ -96,10 +92,7 @@ export default function AcompanharPage() {
     silencioso ? setAtualizando(true) : setCarregando(true)
     if (!silencioso) setErro(null)
     try {
-      const r = await araraFetch.post(
-        `/api/tickets/acompanhar?token=${TOKEN_PUBLICO}`,
-        { numero: n, codigo: c },
-      ) as { data?: Acompanhamento; error?: string }
+      const r = (await acompanhamentoPublico.consultar(n, c)) as { data?: Acompanhamento; error?: string }
       if (!r?.data) {
         if (!silencioso) setErro(String(r?.error || 'Número ou código inválido.'))
         return
@@ -157,11 +150,7 @@ export default function AcompanharPage() {
     setEnviandoResposta(true)
     setErroResposta(null)
     try {
-      await araraFetch.post(`/api/tickets/public/reply?token=${TOKEN_PUBLICO}`, {
-        numero: cred.numero,
-        codigo: cred.codigo,
-        mensagem: texto,
-      })
+      await acompanhamentoPublico.responder(cred.numero, cred.codigo, texto)
       setResposta('')
       // A mensagem aparece pela linha do tempo, não por acréscimo local: assim
       // o que a tela mostra é o que o servidor guardou, e não uma suposição.
