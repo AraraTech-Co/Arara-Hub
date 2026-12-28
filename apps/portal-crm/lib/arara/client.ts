@@ -11,6 +11,22 @@ import {
   type CrmProfile,
 } from './auth-storage'
 
+/** Item devolvido por GET /busca. */
+export type ResultadoBusca = {
+  id: string
+  name: string | null
+  company: string | null
+  cnpj: string | null
+  cidade: string | null
+  uf: string | null
+  ramo: string | null
+  type: string | null
+  filial: boolean
+  escopo: 'pool' | 'funil' | 'outro'
+  etapa: string
+  dono: { id: string; nome: string | null } | null
+}
+
 export const ARARA_URL = (process.env.NEXT_PUBLIC_ARARA_API_URL ?? '').replace(/\/$/, '')
 
 export const ARARA_SLUG = process.env.NEXT_PUBLIC_ARARA_APP_SLUG || 'portal-crm'
@@ -162,6 +178,11 @@ export const arara = {
   leads: (q?: string) =>
     request<{ data: Record<string, unknown>[]; count: number }>(
       `/leads${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+    ),
+
+  busca: (q: string, escopo: 'pool' | 'funil' | 'todos') =>
+    request<{ data: ResultadoBusca[]; count: number }>(
+      `/busca?q=${encodeURIComponent(q)}&escopo=${escopo}`,
     ),
 
   claimLead: (id: string) =>
