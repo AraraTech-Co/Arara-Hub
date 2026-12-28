@@ -24,6 +24,7 @@
 #   Espelho GitHub (só Issue; Kanban fica no Portal — sem Project):
 #   Ticket.github_repo              SGC | PDV | SGI
 #   Ticket.github_issue_number      número da Issue
+#   Ticket.github_issue_key         "<REPO>#<NUMERO>" — chave única da Issue
 #   Ticket.github_issue_node_id     node id GraphQL (I_…)
 #   Ticket.github_issue_url         html_url
 #   Ticket.github_sync_status       pending | ok | error
@@ -77,6 +78,10 @@ CAMPOS_TICKET = {
     # Espelho GitHub (docs/github-kanban-sync.md)
     "github_repo": {"type": "string"},
     "github_issue_number": {"type": "number"},
+    # Chave canônica "<REPO>#<NUMERO>" (ex.: "SGC#123"). Índice único no banco
+    # (packages/api/prisma/manual/2026-12-28-indices-github-issue-sync.sql)
+    # impede dois cards para a mesma Issue.
+    "github_issue_key": {"type": "string"},
     "github_issue_node_id": {"type": "string"},
     "github_issue_url": {"type": "string"},
     "github_sync_status": {"type": "string"},

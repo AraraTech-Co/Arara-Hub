@@ -198,12 +198,121 @@ async function alocarNumero(Ticket, Seq) {
 }
 """
 
+# ── Leitura completa sem teto + chave única da Issue + trava de sync ──────────
+# O `findMany` da plataforma devolve no máximo 500 registros (ignora limit e
+# pageSize, ordena por created_at DESC). Sem particionar por status, a sync vê
+# só os cards mais novos e cria duplicatas para Issues já vinculadas a cards
+# antigos. `github_issue_key` é a chave canônica protegida por índice único;
+# a trava em TicketSequence é protegida por outro índice único (um sync por vez).
+IDEMPOTENCIA_GH = r"""
+var _TETO_FIND = 500;
+var _STATUS_CONHECIDOS = [
+  "novos_chamados", "triagem", "em_atendimento", "pendencia_suporte",
+  "pendencia_dev", "aguardando_cliente", "resolvido", "fechado", "descartado",
+  "no_status", "backlog", "em_desenvolvimento", "em_revisao",
+  "pronto_para_teste", "em_teste", "em_testes", "desenvolvimento_finalizado",
+  "teste_aprovado", "aplicado_no_cliente", "teste_reprovado", "pausado",
+];
+
+async function _lerTodosOsChamados(Ticket) {
+  var _vistos = {}, _todos = [];
+  function _juntar(lista) {
+    for (var j = 0; j < (lista || []).length; j++) {
+      var _t = lista[j];
+      if (!_t || !_t.id || _vistos[_t.id]) continue;
+      _vistos[_t.id] = true;
+      _todos.push(_t);
+    }
+  }
+  var _varredura = [];
+  try { _varredura = (await Ticket.findMany({})) || []; }
+  catch (e) { return { rows: [], truncou: true, incompleto: true }; }
+  _juntar(_varredura);
+  if (_varredura.length < _TETO_FIND) return { rows: _todos, truncou: false, incompleto: false };
+
+  var _aConsultar = _STATUS_CONHECIDOS.slice();
+  var _ja = {};
+  for (var c = 0; c < _aConsultar.length; c++) _ja[_aConsultar[c]] = 1;
+  for (var v = 0; v < _varredura.length; v++) {
+    var _st = String((_varredura[v] || {}).status || "");
+    if (!_st || _ja[_st]) continue;
+    _ja[_st] = 1;
+    _aConsultar.push(_st);
+  }
+  var _incompleto = false;
+  for (var s = 0; s < _aConsultar.length; s++) {
+    var _lote = [];
+    try { _lote = (await Ticket.findMany({ status: _aConsultar[s] })) || []; }
+    catch (e2) { _incompleto = true; continue; }
+    if (_lote.length >= _TETO_FIND) _incompleto = true;
+    _juntar(_lote);
+  }
+  return { rows: _todos, truncou: true, incompleto: _incompleto };
+}
+
+function _chaveGh(repo, num) {
+  return String(repo || "").trim().toUpperCase() + "#" + String(num);
+}
+
+function _ehConflitoUnico(e) {
+  var msg = String((e && (e.code || e.message)) || e || "");
+  return /P2002|unique constraint|duplicate key|already exists|violates unique/i.test(msg);
+}
+
+var _LOCK_SYNC_GH = "lock:github_sync";
+var _LOCK_SYNC_TTL_MS = 5 * 60 * 1000;
+
+async function _travarSyncGithub(ctx) {
+  var Seq = ctx.models && ctx.models.TicketSequence;
+  if (!Seq) return { ok: true, lock: null };
+  var agora = Date.now();
+  var dono = (ctx.user && (ctx.user.id || ctx.user.userId)) ||
+    String((ctx.headers && (ctx.headers["x-portal-sessao"] || "")) || "").split(".")[0] || "sync";
+  var tentativa = {
+    key: _LOCK_SYNC_GH,
+    dono: String(dono),
+    criado_em: new Date(agora).toISOString(),
+    expira_em: new Date(agora + _LOCK_SYNC_TTL_MS).toISOString(),
+  };
+  try {
+    var lock = await Seq.create(tentativa);
+    return { ok: true, lock: lock };
+  } catch (e) {
+    if (!_ehConflitoUnico(e)) return { ok: true, lock: null };
+  }
+  // Já existe trava: só derruba se o TTL expirou.
+  try {
+    var rows = await Seq.findMany({ key: _LOCK_SYNC_GH });
+    var atual = rows && rows[0];
+    if (!atual) return { ok: true, lock: null };
+    var exp = Date.parse(atual.expira_em || "");
+    if (isFinite(exp) && exp > agora) return { ok: false, lock: atual };
+    await Seq.delete(atual.id);
+  } catch (e2) { return { ok: false, lock: null }; }
+  try {
+    var lock2 = await Seq.create(tentativa);
+    return { ok: true, lock: lock2 };
+  } catch (e3) { return { ok: false, lock: null }; }
+}
+
+async function _destravarSyncGithub(ctx, lock) {
+  var Seq = ctx.models && ctx.models.TicketSequence;
+  if (!Seq || !lock) return;
+  try { await Seq.delete(lock.id); } catch (e) {}
+}
+"""
+
 # Sequência própria do quadro Dev (bug 3.11): DEV-00142 — não consome TCK do Suporte.
 ALOCADOR_DEV = """
-async function alocarNumeroDev(Ticket, Seq) {
+async function alocarNumeroDev(Ticket, Seq, todos) {
   var PREFIX = "DEV-";
   var PAD = 5;
-  var tickets = await Ticket.findMany({});
+  var tickets = todos;
+  if (!todos) {
+    var _lido = await _lerTodosOsChamados(Ticket);
+    if (_lido.incompleto) throw new Error("Não foi possível alocar dev_ticket_number: leitura incompleta");
+    tickets = _lido.rows;
+  }
   var max = 0;
   var used = {};
   for (var j = 0; j < (tickets || []).length; j++) {
@@ -560,7 +669,7 @@ ESCALAR = ("""// %s — POST /tickets/:id/escalar-dev
 // Escalar NÃO move o chamado para o quadro Dev: cria um card Dev NOVO
 // (decisão 2) e deixa o chamado em pendencia_dev esperando a resposta.
 // Body: motivo + github_repo (SGC|PDV|SGI). Espelho GitHub é best-effort.
-""" % MARCA) + ALOCADOR_DEV + GITHUB_ESPELHO + CONTADOR_MENSAGEM + GUARDA + """
+""" % MARCA) + IDEMPOTENCIA_GH + ALOCADOR_DEV + GITHUB_ESPELHO + CONTADOR_MENSAGEM + GUARDA + """
 async function handler(ctx) {
   var Ticket = ctx.models.Ticket;
   var Seq = ctx.models.TicketSequence;
@@ -677,6 +786,7 @@ async function handler(ctx) {
     var patchGh = {
       github_repo: gh.github_repo,
       github_issue_number: gh.github_issue_number,
+      github_issue_key: _chaveGh(gh.github_repo, gh.github_issue_number),
       github_issue_node_id: gh.github_issue_node_id,
       github_issue_url: gh.github_issue_url,
       github_sync_status: gh.ok ? "ok" : "error",
@@ -752,7 +862,7 @@ module.exports = { handler };
 CRIAR = ("""// %s — POST /dev/tickets
 // Demanda interna (decisão 16): sem origem_ticket_id, fora dos indicadores de
 // atendimento. Suporte não cria aqui — o caminho dele é escalar um chamado.
-""" % MARCA) + ALOCADOR_DEV + GUARDA + """
+""" % MARCA) + IDEMPOTENCIA_GH + ALOCADOR_DEV + GUARDA + """
 async function handler(ctx) {
   var Ticket = ctx.models.Ticket;
   var Seq = ctx.models.TicketSequence;
@@ -856,8 +966,9 @@ module.exports = { handler };
 # ── Rota: sync GitHub Issues → demandas internas ─────────────────────────────
 SINCRONIZAR = ("""// %s — POST /dev/github/sincronizar
 // Issues abertas em SGC/PDV/SGI → card Dev interno se ainda não houver vínculo.
-// Idempotente por github_repo + github_issue_number. Não atualiza existentes.
-""" % MARCA) + ALOCADOR_DEV + GITHUB_ESPELHO + GUARDA + """
+// Idempotente por github_issue_key (<REPO>#<NUMERO>) com índice único no banco;
+// leitura completa sem teto de 500 e trava de uma sync por vez.
+""" % MARCA) + IDEMPOTENCIA_GH + ALOCADOR_DEV + GITHUB_ESPELHO + GUARDA + """
 async function _ghListarIssuesAbertas(ctx, token, repo) {
   var out = [];
   var page = 1;
@@ -881,10 +992,6 @@ async function _ghListarIssuesAbertas(ctx, token, repo) {
   return out;
 }
 
-function _chaveGh(repo, num) {
-  return String(repo || "").trim().toUpperCase() + "#" + String(num);
-}
-
 async function handler(ctx) {
   var Ticket = ctx.models.Ticket;
   var Seq = ctx.models.TicketSequence;
@@ -903,22 +1010,39 @@ async function handler(ctx) {
     });
   }
 
+  var trava = await _travarSyncGithub(ctx);
+  if (!trava.ok) {
+    return ctx.reply.status(409).send({
+      error: "Sincronização GitHub já está em andamento",
+      lock: trava.lock || undefined,
+    });
+  }
+  try {
+    return await _sincronizarGithub(ctx, Ticket, Seq, Log, eu, token);
+  } finally {
+    await _destravarSyncGithub(ctx, trava.lock);
+  }
+}
+
+async function _sincronizarGithub(ctx, Ticket, Seq, Log, eu, token) {
   var repos = ["SGC", "PDV", "SGI"];
   var existentes = {};
-  try {
-    var todos = await Ticket.findMany({});
-    for (var ti = 0; ti < (todos || []).length; ti++) {
-      var t = todos[ti];
-      if (String(t.quadro || "") !== "dev") continue;
-      var repoT = String(t.github_repo || "").trim().toUpperCase();
-      var numT = t.github_issue_number;
-      if (!repoT || numT == null || numT === "") continue;
-      existentes[_chaveGh(repoT, numT)] = t.id;
-    }
-  } catch (eIdx) {
+  var lido = await _lerTodosOsChamados(Ticket);
+  if (lido.incompleto) {
+    // Nunca cria card quando o índice está incompleto: isso geraria duplicata.
     return ctx.reply.status(500).send({
-      error: "Falha ao indexar cards Dev: " + String(eIdx && eIdx.message || eIdx).slice(0, 200),
+      error: "Falha ao indexar cards Dev: " + "leitura incompleta (teto de 500)",
     });
+  }
+  for (var ti = 0; ti < lido.rows.length; ti++) {
+    var t = lido.rows[ti];
+    var repoT = String(t.github_repo || "").trim().toUpperCase();
+    var numT = t.github_issue_number;
+    if (!repoT || numT == null || numT === "") continue;
+    var chave = _chaveGh(repoT, numT);
+    existentes[chave] = t.id;
+    var chaveT = String(t.github_issue_key || "").trim().toUpperCase();
+    if (chaveT) existentes[chaveT] = t.id;
   }
 
   var created = 0;
@@ -946,18 +1070,35 @@ async function handler(ctx) {
       scanned++;
       by_repo[repo].scanned++;
       var chave = _chaveGh(repo, num);
+      // Consulta indexada pela chave canônica: enxerga cards mesmo fora das 500.
+      try {
+        var ja = await Ticket.findMany({ github_issue_key: chave });
+        if (ja && ja.length) existentes[chave] = (ja[0] && ja[0].id) || existentes[chave];
+      } catch (eChave) {}
       if (existentes[chave]) {
         skipped++;
         by_repo[repo].skipped++;
         continue;
       }
 
+      var numeroDev;
+      var card;
       try {
-        var numeroDev = await alocarNumeroDev(Ticket, Seq);
-        var titulo = String(issue.title || ("Issue #" + num)).trim();
-        if (titulo.length > 240) titulo = titulo.slice(0, 237) + "...";
-        var corpo = issue.body != null ? String(issue.body) : "";
-        var card = await Ticket.create({
+        numeroDev = await alocarNumeroDev(Ticket, Seq, lido.rows);
+      } catch (eAloc) {
+        errors.push({
+          repo: repo,
+          issue: num,
+          error: String(eAloc && eAloc.message || eAloc).slice(0, 240),
+        });
+        continue;
+      }
+
+      var titulo = String(issue.title || ("Issue #" + num)).trim();
+      if (titulo.length > 240) titulo = titulo.slice(0, 237) + "...";
+      var corpo = issue.body != null ? String(issue.body) : "";
+      try {
+        card = await Ticket.create({
           ticket_number: numeroDev,
           dev_ticket_number: numeroDev,
           quadro: "dev",
@@ -971,6 +1112,7 @@ async function handler(ctx) {
           product: repo,
           github_repo: repo,
           github_issue_number: num,
+          github_issue_key: chave,
           github_issue_node_id: issue.node_id || null,
           github_issue_url: issue.html_url || null,
           github_sync_status: "ok",
@@ -982,32 +1124,41 @@ async function handler(ctx) {
           created_at: now,
           updated_at: now,
         });
-        existentes[chave] = card.id;
-        created++;
-        by_repo[repo].created++;
-        try {
-          if (Log) {
-            await Log.create({
-              ticket_id: card.id, user_id: eu.id,
-              action: "ticket_created",
-              details: {
-                dev_ticket_number: numeroDev,
-                origem: "github_sync",
-                github_repo: repo,
-                github_issue_number: num,
-                github_issue_url: issue.html_url || null,
-              },
-              created_at: now, visible_to_client: false,
-            });
-          }
-        } catch (eLog) {}
       } catch (eCreate) {
+        if (_ehConflitoUnico(eCreate)) {
+          // O índice único da Issue barrou uma corrida entre duas syncs.
+          skipped++;
+          by_repo[repo].skipped++;
+          continue;
+        }
         errors.push({
           repo: repo,
           issue: num,
           error: String(eCreate && eCreate.message || eCreate).slice(0, 240),
         });
+        continue;
       }
+
+      existentes[chave] = card.id;
+      lido.rows.push(card);
+      created++;
+      by_repo[repo].created++;
+      try {
+        if (Log) {
+          await Log.create({
+            ticket_id: card.id, user_id: eu.id,
+            action: "ticket_created",
+            details: {
+              dev_ticket_number: numeroDev,
+              origem: "github_sync",
+              github_repo: repo,
+              github_issue_number: num,
+              github_issue_url: issue.html_url || null,
+            },
+            created_at: now, visible_to_client: false,
+          });
+        }
+      } catch (eLog) {}
     }
   }
 
@@ -1751,8 +1902,9 @@ async function handler(ctx) {
 
 # ── Rota: atribuir produto (SGC|PDV|SGI|Geral) ───────────────────────────────
 PRODUTO = ("""// %s — POST /dev/tickets/:id/produto
-// Atribui product (SGC|PDV|SGI|Geral). Repos reais também alinham github_repo.
-""" % MARCA) + GUARDA + """
+// Atribui product (SGC|PDV|SGI|Geral). Repos reais também alinham github_repo
+// e recalculam github_issue_key quando o card já tem Issue vinculada.
+""" % MARCA) + IDEMPOTENCIA_GH + GUARDA + """
 var _PRODUTOS = { SGC: "SGC", PDV: "PDV", SGI: "SGI", GERAL: "Geral" };
 var _PRODUTOS_GH = { SGC: 1, PDV: 1, SGI: 1 };
 
@@ -1784,7 +1936,14 @@ async function handler(ctx) {
   var de = String(card.product || card.github_repo || "").trim() || null;
   var patch = { product: produto, updated_at: now };
   // Geral não é repo GitHub — não sobrescreve github_repo com um valor inválido.
-  if (_PRODUTOS_GH[produto]) patch.github_repo = produto;
+  if (_PRODUTOS_GH[produto]) {
+    patch.github_repo = produto;
+    if (card.github_issue_number != null && card.github_issue_number !== "") {
+      patch.github_issue_key = _chaveGh(produto, card.github_issue_number);
+    }
+  } else {
+    patch.github_issue_key = null;
+  }
   var row = await Ticket.update(id, patch);
 
   try {

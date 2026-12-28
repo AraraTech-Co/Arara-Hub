@@ -12,7 +12,7 @@ Tracking mínimo Portal ↔ GitHub (sem espelhar colunas dos dois Kanbans):
 | GitHub → Portal | Botão **Sincronização** (`POST /dev/github/sincronizar`) | Issues **abertas** → demandas internas no Kanban Dev |
 | GitHub → Portal | Botão **Vincular PRs** (`POST /dev/github/vincular-prs`) | PRs abertos/merged → `pull_request_url` nos cards **sem** link |
 
-Grava no card Dev: `github_repo`, `github_issue_*`, `github_sync_status`, e `product` (= repo). Vincular PRs grava só `pull_request_url`.
+Grava no card Dev: `github_repo`, `github_issue_*` (inclui `github_issue_key`, a chave canônica `<REPO>#<NUMERO>`), `github_sync_status`, e `product` (= repo). Vincular PRs grava só `pull_request_url`.
 
 **Não** há Project do GitHub nem sync de colunas/status intermediários. **Não** há webhook — a sync inversa é sob demanda. Vincular PRs **não** move o card de coluna.
 
@@ -29,12 +29,13 @@ Se o GitHub falhar na escalação/fechamento, a ação no Portal **não** é rev
 
 `POST /dev/github/sincronizar` (developer+):
 
-1. Lista Issues `state=open` em `AraraTech-Co/{SGC,PDV,SGI}` (paginado; ignora PRs).
-2. Indexa cards Dev por `github_repo` + `github_issue_number`.
-3. Para cada Issue sem match: cria demanda interna (`source: "github_sync"`, `status: no_status`, tipo default `desenvolvimento`, `github_sync_status: "ok"`). **Não** cria Issue de volta.
-4. Resposta: `{ created, skipped, scanned, by_repo, errors? }`.
+1. Toma a trava atômica `lock:github_sync` em `TicketSequence` (TTL 5 min, liberada no fim). Outra sync simultânea recebe `409`.
+2. Lista Issues `state=open` em `AraraTech-Co/{SGC,PDV,SGI}` (paginado; ignora PRs).
+3. Indexa cards Dev por `github_issue_key` (`<REPO>#<NUMERO>`), consultando também por filtro indexado e fazendo leitura completa sem o teto de 500 de `findMany` (particiona por status; se a leitura ficar incompleta, aborta com `500` em vez de arriscar duplicata).
+4. Para cada Issue sem match: cria demanda interna (`source: "github_sync"`, `status: no_status`, tipo default `desenvolvimento`, `github_sync_status: "ok"`, `github_issue_key`). **Não** cria Issue de volta.
+5. Resposta: `{ created, skipped, scanned, by_repo, errors? }`.
 
-Idempotente: clicar de novo só cria o que faltava. Cards da escalação (já com vínculo) são `skipped`.
+Idempotente: clicar de novo só cria o que faltava. Cards da escalação (já com vínculo) são `skipped`. A unicidade é reforçada no banco pelo índice único de `github_issue_key` (`packages/api/prisma/manual/2026-12-28-indices-github-issue-sync.sql`); um conflito de índice conta como `skipped`, nunca como novo card.
 
 UI: botão **Sincronização** no header do Kanban Dev (`kanbanDevApi.sincronizarGithub()`).
 
@@ -75,6 +76,18 @@ Espelho de Issues de um Project → **`ProjetoAtividade` somente leitura** sob u
 |------|------|-----|
 | GitHub Actions secret | `KEY_GITHUB` | CI |
 | AppSecret `portal-suporte` | `github_pat` | Runtime (`ctx.secrets.get`) — mesmo valor da PAT da org |
+
+### Saneamento e índice único (aplicar antes de usar a sync corrigida)
+
+O teto de 500 de `findMany` fez a sync antiga duplicar cards de Issues já vinculadas a cards antigos. Antes de criar o índice único no banco:
+
+1. Relatório (só leitura): `DATABASE_URL=... node packages/api/scripts/portal-suporte/github-kanban-duplicatas.mjs --relatorio` — lista grupos duplicados, o card canônico sugerido e duplicatas com histórico que exigem `--confirmar=<ids>`.
+2. Limpeza + backfill: `... --aplicar` (apaga só duplicatas seguras e grava `github_issue_key` nos cards canônicos) e, se houver pendentes, `... --aplicar --confirmar=<ids>`.
+3. Confirmação: `... --verificar` deve mostrar `duplicatas por Issue=0, sem github_issue_key=0, chave divergente=0`.
+4. Aplicar à mão, fora do pico e sem `BEGIN`, `packages/api/prisma/manual/2026-12-28-indices-github-issue-sync.sql` (`CREATE UNIQUE INDEX CONCURRENTLY` para a chave da Issue e para a trava de sync).
+5. Garantir o campo no model `Ticket`: `python3 apps/portal-suporte/scripts/kanban-dev-modelo.py --aplicar` (passos 3 e 4 podem ser feitos em qualquer ordem, mas antes da sync).
+
+Regressão: `node apps/portal-suporte/scripts/testes-handlers/sync-github-sem-duplicar.test.js`.
 
 ### Permissões do `github_pat`
 
