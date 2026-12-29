@@ -310,9 +310,8 @@ async function alocarNumeroDev(Ticket, Seq, todos) {
   var tickets = todos;
   if (!todos) {
     var _lido = await _lerTodosOsChamados(Ticket);
-    // `incompleto` só avisa que a leitura foi parcial (tabela >= 500, teto do
-    // `findMany`): não trava a alocação — o counter Seq + o loop de até 80
-    // tentativas já evitam colisão na prática.
+    // Leitura parcial (tabela >= 500) só serve de ponto de partida: quem
+    // garante que o número está livre é a consulta filtrada logo abaixo.
     tickets = _lido.rows;
   }
   var max = 0;
@@ -326,21 +325,31 @@ async function alocarNumeroDev(Ticket, Seq, todos) {
     }
   }
   var next = max + 1;
+  // O contador é lido por filtro: a linha dele não depende de caber nas 500
+  // linhas mais novas da tabela de sequências (cada card grava uma linha ali).
+  var contadores = [];
   if (Seq) {
     try {
-      var rows = await Seq.findMany({});
-      for (var i = 0; i < (rows || []).length; i++) {
-        if (String(rows[i].key || "") === "dev_ticket_number") {
-          var sn = Number(rows[i].next || 0);
-          if (sn > next) next = sn;
-        }
-      }
-    } catch (e) {}
+      contadores = (await Seq.findMany({ key: "dev_ticket_number" })) || [];
+    } catch (e) { contadores = []; }
+    for (var i = 0; i < contadores.length; i++) {
+      var sn = Number(contadores[i].next || 0);
+      if (sn > next) next = sn;
+    }
   }
   for (var attempt = 0; attempt < 80; attempt++) {
     var candidate = next + attempt;
     var num = PREFIX + String(candidate).padStart(PAD, "0");
     if (used[num]) continue;
+    // Número já usado por um chamado fora da leitura parcial: a consulta por
+    // igualdade acha em qualquer ponto da tabela. Sem como conferir, não aloca.
+    var jaUsado;
+    try {
+      jaUsado = (await Ticket.findMany({ dev_ticket_number: num, limit: 1 })) || [];
+    } catch (e) {
+      throw new Error("Não foi possível conferir se " + num + " está livre");
+    }
+    if (jaUsado.length) continue;
     if (Seq) {
       try {
         await Seq.create({
@@ -351,10 +360,9 @@ async function alocarNumeroDev(Ticket, Seq, todos) {
         });
       } catch (e) { continue; }
       try {
-        var seqRows = await Seq.findMany({});
         var seq = null;
-        for (var k = 0; k < (seqRows || []).length; k++) {
-          if (String(seqRows[k].key || "") === "dev_ticket_number") { seq = seqRows[k]; break; }
+        for (var k = 0; k < contadores.length; k++) {
+          if (!seq || Number(contadores[k].next || 0) > Number(seq.next || 0)) seq = contadores[k];
         }
         if (seq) {
           var cur = Number(seq.next || 0);
