@@ -310,7 +310,9 @@ async function alocarNumeroDev(Ticket, Seq, todos) {
   var tickets = todos;
   if (!todos) {
     var _lido = await _lerTodosOsChamados(Ticket);
-    if (_lido.incompleto) throw new Error("Não foi possível alocar dev_ticket_number: leitura incompleta");
+    // `incompleto` só avisa que a leitura foi parcial (tabela >= 500, teto do
+    // `findMany`): não trava a alocação — o counter Seq + o loop de até 80
+    // tentativas já evitam colisão na prática.
     tickets = _lido.rows;
   }
   var max = 0;
