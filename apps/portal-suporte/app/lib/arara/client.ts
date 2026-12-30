@@ -273,13 +273,6 @@ export const arara = {
       { auth: 'appKey' },
     ),
 
-  publicReply: (body: Record<string, unknown>) =>
-    request<Record<string, unknown>>('/api/tickets/public/reply', {
-      method: 'POST',
-      body: JSON.stringify(body),
-      auth: 'appKey',
-    }),
-
   rateGet: (token: string) =>
     request<Record<string, unknown>>(`/api/rate/${encodeURIComponent(token)}`, {
       auth: 'appKey',
@@ -347,6 +340,36 @@ export const arara = {
       method: 'POST',
       body: JSON.stringify({ senha }),
       auth: 'jwt',
+    }),
+}
+
+/**
+ * Token público do portal. Ele NÃO é segredo: só satisfaz o modo
+ * `webhook_secret` da plataforma nas rotas de quem não tem login. A prova de
+ * posse do chamado é o par número + código, conferido no servidor.
+ */
+export const TOKEN_PUBLICO_DO_PORTAL = 'portal-suporte-recuperacao-publica'
+
+/**
+ * Acompanhamento pelo link (página /acompanhar): ler o chamado e responder.
+ *
+ * As duas vão só com o token público (`auth: 'none'`): sem JWT e sem chave de
+ * app, com ou sem login no navegador. O `x-portal-sessao` ainda pode ir junto
+ * quando há sessão (bloco `isRuntime` de `request`); o servidor o ignora nessas
+ * rotas.
+ */
+export const acompanhamentoPublico = {
+  consultar: <T>(numero: string, codigo: string) =>
+    request<T>(`/api/tickets/acompanhar?token=${TOKEN_PUBLICO_DO_PORTAL}`, {
+      method: 'POST',
+      body: JSON.stringify({ numero, codigo }),
+      auth: 'none',
+    }),
+  responder: <T>(numero: string, codigo: string, mensagem: string) =>
+    request<T>(`/api/tickets/public/reply?token=${TOKEN_PUBLICO_DO_PORTAL}`, {
+      method: 'POST',
+      body: JSON.stringify({ numero, codigo, mensagem }),
+      auth: 'none',
     }),
 }
 

@@ -34,13 +34,13 @@ const ABERTAS = {
   'POST /whatsapp/inbound': 'webhook do WhatsApp (webhook_secret)',
   'GET /webhooks/whatsapp': '410 — rota aposentada',
   'POST /webhooks/whatsapp': '410 — rota aposentada',
-  'POST /tickets/acompanhar': 'relógio interno (webhook_secret)',
+  'POST /tickets/acompanhar': 'acompanhamento pelo link (webhook_secret)',
   'POST /whatsapp/plantao/varrer': 'relógio interno, prova de origem própria',
   'POST /whatsapp/manutencao/arquivar': 'relógio interno, prova de origem própria',
   'POST /dev/manutencao/arquivar-aplicados': 'relógio interno (agendador), prova de origem própria',
   'GET /rate/:token': 'avaliação pelo link do e-mail',
   'POST /rate/:token': 'avaliação pelo link do e-mail',
-  'POST /tickets/public/reply': 'resposta do cliente pelo link do chamado',
+  'POST /tickets/public/reply': 'resposta do cliente pelo link do chamado (webhook_secret)',
   // A única que identifica pessoa e fica aberta: sair tem de funcionar.
   'POST /auth/sessao/encerrar': 'sair do portal tem de funcionar para quem foi desativado',
 }
@@ -55,7 +55,8 @@ function rotas(texto) {
   while ((m = RE.exec(texto))) {
     const metodo = (m[1].match(/method:\s*"([^"]+)"/) || [])[1]
     const caminho = (m[1].match(/path:\s*"([^"]+)"/) || [])[1]
-    lista.push({ chave: `${metodo} ${caminho}`, literal: m[2] })
+    const authMode = (m[1].match(/authMode:\s*"([^"]+)"/) || [])[1]
+    lista.push({ chave: `${metodo} ${caminho}`, literal: m[2], authMode })
   }
   return lista
 }
@@ -165,6 +166,14 @@ async function varrer(lista, cenario) {
   const lista = rotas(TEXTO)
   const literais = (TEXTO.match(/compileController\(/g) || []).length
   ok('toda entrada do arquivo foi lida', lista.length === literais, { lidas: lista.length, literais })
+
+  // Quem diz "(webhook_secret)" no motivo tem de ser webhook_secret na entrada
+  // da rota: é o runtime que barra a chamada sem token, não o handler.
+  const porChave = new Map(lista.map((r) => [r.chave, r]))
+  const dizemWebhook = Object.keys(ABERTAS).filter((k) => /webhook_secret/.test(ABERTAS[k]))
+  const naoSao = dizemWebhook.filter((k) => !porChave.has(k) || porChave.get(k).authMode !== 'webhook_secret')
+  ok('toda rota de ABERTAS com motivo webhook_secret tem authMode webhook_secret', dizemWebhook.length >= 3 && naoSao.length === 0,
+    { dizemWebhook, naoSao: naoSao.map((k) => `${k} -> ${porChave.has(k) ? porChave.get(k).authMode : 'ausente'}`) })
 
   const DESATIVADO = { role: 'admin', active: false }
 
