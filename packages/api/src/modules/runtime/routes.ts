@@ -15,6 +15,7 @@ import { matchStaticRoute, type MatchedStatic } from '../../lib/route-matcher.js
 import { buildHandlerCtx } from '../../lib/build-handler-ctx.js'
 import { resolveStorageSlug } from '../../lib/app-slugs.js'
 import { enderecoDaChamada, limiteDaRotaPublica, muitasTentativas } from '../../lib/limite-de-chamadas.js'
+import { configDoRepasse, ehRotaDoServico, repassar } from '../../lib/repasse-whatsapp.js'
 
 /**
  * Code-first runtime: handlers live in packages/api/src/apps/<slug>.
@@ -122,9 +123,36 @@ export const runtimeRoutes: FastifyPluginAsync = async (app) => {
           : { type: 'apiKey', appSlug: actor.appSlug, scopes: actor.scopes }
     }
 
+    const headers = requestHeadersForSandbox(request)
+
+    // WhatsApp Service (desligado sem WA_SERVICO=1): a rota já casada e
+    // autenticada aqui é executada lá. Rota que o serviço não tem segue abaixo.
+    const repasse = configDoRepasse()
+    if (repasse && ehRotaDoServico(storageSlug, matched.route.path)) {
+      const r = await repassar(repasse, {
+        method,
+        caminhoDaRota: matched.route.path,
+        params: matched.params,
+        query: request.query as Record<string, unknown>,
+        body,
+        rawBody,
+        files,
+        filesTruncated,
+        headers,
+        user: userInfo,
+      })
+      if (r.tipo === 'resposta') {
+        for (const [nome, valor] of Object.entries(r.headers)) reply.header(nome, valor)
+        return reply.status(r.status).send(r.body)
+      }
+      if (r.tipo === 'falhou') {
+        request.log.error({ motivo: r.motivo, rota: matched.route.path }, '[whatsapp-service] repasse falhou')
+        return reply.status(502).send({ success: false, error: 'Serviço do WhatsApp indisponível' })
+      }
+    }
+
     // Model storage still uses the DB/storage slug (time-management-*), not the public alias.
     const models = await modelsDoApp(app.prisma, found.id, storageSlug)
-    const headers = requestHeadersForSandbox(request)
     const ctx = await buildHandlerCtx({
       method,
       params: matched.params,

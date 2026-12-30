@@ -1,0 +1,107 @@
+# WhatsApp Service (mesma VPS da API)
+#
+# Ninguém de fora alcança estes contêineres: o nginx do host fala só com a API,
+# e a API chama o `wa-api` pelo nome, dentro da rede `arara_net`.
+#
+#   wa-api      HTTP interno + agendador          redes: arara_net, wa_net
+#   wa-worker   consome as filas por conversa     redes: arara_net, wa_net
+#   wa-redis    filas (Redis Streams)             rede:  wa_net (interna)
+#   wa-migrate  aplica as migrations e sai        rede:  arara_net
+#
+# O banco é o database `whatsapp` no cluster Postgres que já existe; ver
+# services/whatsapp/db/criar-banco.sql (roda uma vez, por quem administra o banco).
+#
+# Env no servidor: ~/arara-whatsapp/wa.env (criado pelo workflow no primeiro
+# deploy e nunca sobrescrito). Ver .github/workflows/deploy-whatsapp.yml.
+name: arara-whatsapp
+
+x-servico: &servico
+  image: ${WA_IMAGE:-arara-whatsapp:local}
+  restart: unless-stopped
+  env_file:
+    - ${WA_ENV_FILE:-wa.env}
+  environment:
+    NODE_ENV: production
+    REDIS_URL: redis://wa-redis:6379
+    ARQUIVOS_DIR: /data/arquivos
+  volumes:
+    # O mesmo diretório de arquivos da API: anexos do WhatsApp continuam ali.
+    - ${ARQUIVOS_HOST_DIR:-../arara-platform-api/arquivos}:/data/arquivos
+  networks:
+    - arara
+    - wa
+
+services:
+  wa-migrate:
+    <<: *servico
+    restart: "no"
+    command: ["node", "dist/services/whatsapp/src/main.js", "migrate"]
+    networks:
+      - arara
+
+  wa-api:
+    <<: *servico
+    container_name: arara-whatsapp-api
+    command: ["node", "dist/services/whatsapp/src/main.js", "api"]
+    depends_on:
+      wa-redis:
+        condition: service_healthy
+      wa-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:4200/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  wa-worker:
+    <<: *servico
+    command: ["node", "dist/services/whatsapp/src/main.js", "worker"]
+    deploy:
+      replicas: ${WA_WORKERS:-2}
+    depends_on:
+      wa-redis:
+        condition: service_healthy
+      wa-migrate:
+        condition: service_completed_successfully
+
+  wa-redis:
+    image: redis:7.4-alpine
+    container_name: arara-whatsapp-redis
+    restart: unless-stopped
+    # Fila não pode perder mensagem por falta de memória: `noeviction` faz o
+    # Redis recusar a escrita (o webhook responde erro e a Avisa reenvia) em
+    # vez de apagar mensagem enfileirada.
+    command:
+      [
+        "redis-server",
+        "--appendonly", "yes",
+        "--appendfsync", "everysec",
+        "--maxmemory", "${WA_REDIS_MAXMEMORY:-256mb}",
+        "--maxmemory-policy", "noeviction",
+      ]
+    volumes:
+      - wa-redis-dados:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - wa
+
+volumes:
+  wa-redis-dados:
+
+networks:
+  arara:
+    external: true
+    name: arara_net
+  wa:
+    name: wa_net
+    internal: true
