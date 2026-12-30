@@ -1,6 +1,7 @@
 import {
   getAppApiKey,
   getJwt,
+  getJwtRecebidoEm,
   getRefreshToken,
   getSessaoToken,
   setAppApiKey,
@@ -43,6 +44,41 @@ function rewrite(path: string): string {
   return rewriteAraraPath(path)
 }
 
+/** Margem máxima antes do vencimento para renovar o token de acesso. */
+const MARGEM_MAXIMA_MS = 5 * 60 * 1000
+
+/** `iat` e `exp` (em ms) lidos do token, sem conferir assinatura: só para a conta do prazo. */
+function prazoDoToken(token: string): { iat: number | null; exp: number } | null {
+  try {
+    const parte = token.split('.')[1]
+    if (!parte) return null
+    const b64 = parte.replace(/-/g, '+').replace(/_/g, '/')
+    const claims = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)))
+    if (typeof claims.exp !== 'number') return null
+    return { iat: typeof claims.iat === 'number' ? claims.iat * 1000 : null, exp: claims.exp * 1000 }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * O token está perto de vencer?
+ *
+ * A validade é `exp - iat`, contada a partir do horário LOCAL em que o token foi
+ * gravado: assim um relógio da máquina adiantado ou atrasado não muda a conta.
+ * Token gravado antes de existir esse horário usa o relógio local contra o `exp`.
+ * Margem = min(5 min, validade/4): com validade curta, uma margem fixa faria
+ * renovar a cada chamada.
+ */
+export function jwtPertoDeVencer(token: string, recebidoEm: number | null, agora: number): boolean {
+  const prazo = prazoDoToken(token)
+  if (!prazo) return false
+  const validade = prazo.iat !== null && prazo.exp > prazo.iat ? prazo.exp - prazo.iat : null
+  const margem = validade !== null ? Math.min(MARGEM_MAXIMA_MS, validade / 4) : MARGEM_MAXIMA_MS
+  if (validade !== null && recebidoEm !== null) return agora - recebidoEm > validade - margem
+  return agora > prazo.exp - margem
+}
+
 async function request<T>(path: string, init?: RequestInit & { auth?: AuthMode }): Promise<T> {
   const { auth = 'auto', headers: initHeaders, ...rest } = init || {}
   const baseHeaders = new Headers(initHeaders)
@@ -50,8 +86,18 @@ async function request<T>(path: string, init?: RequestInit & { auth?: AuthMode }
     baseHeaders.set('Content-Type', 'application/json')
   }
 
-  const jwt = getJwt()
+  let jwt = getJwt()
   const appKey = getAppApiKey(ARARA_SLUG)
+
+  // Renova ANTES de vencer, nunca depois. Um 401 não prova que nada foi
+  // gravado (handlers do portal devolvem 401 eles mesmos), então nenhuma chamada
+  // é repetida por causa de prazo. Se a renovação falha (rede, 5xx, refresh
+  // recusado), a chamada segue com o token atual, que ainda vale.
+  const usaJwt = auth !== 'none' && !(auth === 'appKey' && appKey)
+  if (usaJwt && jwt && getRefreshToken() && jwtPertoDeVencer(jwt, getJwtRecebidoEm(), Date.now())) {
+    await renovarSessaoPlataforma()
+    jwt = getJwt()
+  }
   const isRuntime = path.startsWith('/api/') || path.includes(`/v1/r/${ARARA_SLUG}`)
 
   // Ordem de credenciais. O JWT vem primeiro no runtime porque a chave de API
